@@ -4,7 +4,7 @@ A coding agent that runs on your own computer with local models through [Ollama]
 You describe a task, OMNI reads your project, proposes edits as diffs, runs the tests, and you approve or undo each change.
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
-Status: early release (v0.3.4). See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Status: early release (v0.4.0). See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Download
 
@@ -25,7 +25,9 @@ Click **More info → Run anyway**.
 
 ## Using it
 
-1. Open **Settings**: choose the project folder, the model and how much the agent may do on its own:
+1. Open **Settings**: choose the project folder (**Choose…** opens the folder dialog), the model and how much the agent may
+   do on its own. Settings also shows whether your context size fits in GPU memory and recommends one.
+   Approvals:
    - **Ask first**: every edit and command waits for your approval.
    - **Auto**: allowed actions run; dangerous ones stay blocked.
    - **Read-only**: questions only.
@@ -37,6 +39,15 @@ What the agent can and cannot do:
 - It cannot leave the project folder, run a shell, delete files, use the network, install packages, or `git push`/`reset`/`clean`.
 - Every changed file is backed up under `.omni/backups/` in the project.
 - The app listens only on `127.0.0.1` and uses a fresh random token each launch, so websites can't control it.
+
+**Online models (optional).** Under *Model source*, pick OpenAI, Gemini, Claude, Mistral, Groq, OpenRouter or DeepSeek,
+turn on **Allow remote models**, and set your API key as an environment variable (for example `OPENAI_API_KEY`) before
+starting OMNI. Your task and project files are then sent to that provider, and usage is billed to your account.
+ChatGPT Plus or Claude Pro subscriptions cannot be used; you need an API key. Local servers (LM Studio, llama.cpp, vLLM,
+Jan…) work without a key.
+
+**Speed bar.** While a task runs, the bar above the task box shows tokens per second, step time, context use and how much of
+the model sits on the GPU.
 
 Settings are saved in `%APPDATA%\OMNI\settings.json` on Windows and `~/.config/omni/` on Linux.
 
@@ -95,7 +106,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 ## Releasing
 
 Set `VERSION` in `scripts/build_app.py`, add a CHANGELOG entry, then commit and push `main`. After that, push a tag on its own:
-`git tag -a v0.3.5 -m "OMNI v0.3.5"` and `git push origin v0.3.5`. GitHub Actions tests the code, builds both packages and publishes the release.
+`git tag -a v0.4.1 -m "OMNI v0.4.1"` and `git push origin v0.4.1`. GitHub Actions tests the code, builds both packages and publishes the release.
 
 ## License
 

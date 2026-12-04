@@ -119,6 +119,9 @@ class OllamaClient:
                 raise ToolsUnsupported(body) from exc
             if exc.code == 404:
                 raise LLMError(f"model '{self.model}' not found; run: ollama pull {self.model}") from exc
+            if "more system memory" in body:
+                raise LLMError("not enough free memory to load the model (" + body[:160] + "). Close other apps or "
+                               "choose a smaller model, then try again") from exc
             raise LLMError(f"Ollama returned HTTP {exc.code}: {body[:300]}") from exc
         except TimeoutError as exc:  # raised while waiting for the answer; connect failures arrive as URLError
             raise LLMTimeout(f"the model did not answer within {self.timeout}s") from exc
@@ -161,8 +164,9 @@ class OllamaClient:
         if self.json_mode:
             parsed = parse_json_reply(content)
             if parsed:
+                parsed.usage = usage
                 return parsed
-            return ChatReply(content=strip_think(content), raw=content, truncated=truncated)
+            return ChatReply(content=strip_think(content), raw=content, truncated=truncated, usage=usage)
         calls = []
         for item in message.get("tool_calls") or []:
             fn = item.get("function", {})
@@ -176,8 +180,10 @@ class OllamaClient:
         if not calls and "{" in content:
             parsed = parse_json_reply(content)
             if parsed and parsed.tool_calls:
+                parsed.usage = usage
                 return parsed
-        return ChatReply(content=strip_think(content), tool_calls=calls, raw=content, truncated=truncated and not calls)
+        return ChatReply(content=strip_think(content), tool_calls=calls, raw=content, truncated=truncated and not calls,
+                         usage=usage)
 
     def _with_json_prompt(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
         listing = "\n".join(f"- {t['function']['name']}: {t['function']['description']} "

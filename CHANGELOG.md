@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-05 — v0.4.0 visible and choosable
+### Added
+- **Model source picker** (Settings): Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, KoboldCpp, TabbyAPI, or online
+  providers (OpenAI, Gemini, Mistral, Groq, OpenRouter, DeepSeek, Claude). Online providers need the "Allow remote models"
+  switch and an API key in an environment variable; keys are never stored or shown by OMNI.
+- **Live speed bar** under the transcript: tokens/s (last and average), step time, context used vs the limit,
+  total tokens and time, and how much of the model is on the GPU.
+- **Native folder picker**: "Choose…" opens the Windows/Linux folder dialog (in the app window).
+- **GPU-fit planner**: Settings shows whether the chosen context fits in GPU memory and recommends one
+  (qwen3:4b on a 4 GB GPU → 4096; 8192 or qwen3:8b would spill to the CPU).
+- **WebView2 check**: if the Windows WebView2 runtime is missing, OMNI explains it and offers Microsoft's download page
+  instead of silently opening a browser. Linux prints which package to install.
+### Fixed
+- Session history was never saved in the app (the store class was passed instead of an instance). Found in the in-app test.
+- "Not enough memory" from Ollama is now a readable message.
+- Model list for online providers no longer shows results from a provider you already switched away from.
+
 ## 2026-12-05 — v0.3.4 documentation, security check, clearer downloads
 - README rewritten for the current app: download table, first-run steps, what the agent may and may not do, measured accuracy,
   developer setup. Removed the `<your-username>` placeholder and outdated sections. `PREREQUISITES.md` and `AGENTS.md` updated.

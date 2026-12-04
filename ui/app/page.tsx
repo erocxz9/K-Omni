@@ -7,6 +7,7 @@ import {
 } from "@/lib/api";
 import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
+import { MetricsBar } from "@/components/MetricsBar";
 
 const ACTIVE = new Set(["running", "waiting"]);
 
@@ -42,7 +43,7 @@ export default function Home() {
         setHealth(h);
         setSettings(h.settings);
         setBackendDown(false);
-        if (!h.settings.model || !h.settings.workspace) setShowSettings(true);
+        if ((!h.settings.model && h.settings.provider !== "anthropic") || !h.settings.workspace) setShowSettings(true);
       } catch {
         setBackendDown(true);
       }
@@ -140,7 +141,9 @@ export default function Home() {
           ))}
         </div>
         <div className="side-foot">
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{settings?.model || "no model"}</span>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {settings?.provider && settings.provider !== "ollama" ? `${settings.provider} · ` : ""}{settings?.model || "no model"}
+          </span>
           <span className="spacer" />
           <button className="iconbtn" onClick={openSettings} aria-label="Settings" title="Settings">⚙</button>
         </div>
@@ -183,6 +186,7 @@ export default function Home() {
           )}
         </div>
 
+        {current && <MetricsBar events={events} active={!!running} model={current.model} />}
         <div className="composer-wrap">
           <div className="composer">
             <textarea
@@ -194,7 +198,7 @@ export default function Home() {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
             />
             <div className="bar">
-              <select className="pill" value={settings?.model ?? ""} disabled={!settings}
+              <select className="pill" value={settings?.model ?? ""} disabled={!settings || (settings.provider ?? "ollama") !== "ollama"}
                 onChange={(e) => quickSet({ model: e.target.value })} title="Base model">
                 {!settings?.model && <option value="">Choose model…</option>}
                 {settings?.model && !models.some((m) => m.name === settings.model) && <option value={settings.model}>{settings.model}</option>}

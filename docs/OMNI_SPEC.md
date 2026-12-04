@@ -457,6 +457,20 @@ languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python
   Security checks: pip-audit, npm audit → no known vulnerabilities; bandit → no high-severity findings; git-history secret scan → none.
   `pytest -q` → 125 passed, 1 skipped.
 
+**v0.4.0 (2026-12-05): review items E1, E2, E3, E7, E10.**
+- E1 provider picker in Settings (`provider`, `base_url`, `allow_remote` settings; remote presets refused unless opted in;
+  keys only from environment variables, D-024). E2 per-step `metrics` events + speed bar + `/runtime` (GPU, loaded models).
+  E3 native folder dialog via pywebview (`/capabilities`, `/pick-folder`; app window only). E7 `agent/gpu.py` planner
+  (nvidia-smi + model shape): qwen3:4b on the 4 GB RTX 3050 → recommends 4096, flags 8192 and qwen3:8b as spilling.
+  E10 WebView2 registry check with an explanation dialog.
+- In-app test (packaged exe, native window): model source list, opt-in switch, key message, Choose… opened the Windows
+  folder dialog, GPU notice for qwen3:4b (fits) and qwen3:8b (spills, 5.8 GB). Speed bar checked with a scripted model
+  (30 tok/s, context meter, totals). A real-model run was not possible: the PC had 0.7 GB of 7.7 GB RAM free
+  (Ollama: "model requires more system memory").
+- Bugs found by the in-app test and fixed: session history was never saved in the app (since v0.3); unreadable
+  low-memory error; stale provider model list.
+- `pytest -q` → 138 passed, 1 skipped. UI build OK. Windows build self-check OK.
+
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
 
@@ -532,6 +546,7 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 | D-021 | 2026-12-04 | Packaged app = one Python process serving a static UI export; no Node.js at runtime; legacy control plane (litellm) left out of the app (Claude) | `omni_desktop.py`, `scripts/build_app.py`; dev mode (`scripts/start.py`) unchanged |
 | D-022 | 2026-12-04 | Remote and paid API setup (keys, billing) is the user's responsibility; OMNI only reads keys from the environment (owner) | Supersedes asking for keys in-session |
 | D-023 | 2026-12-05 | Users download the packaged app from GitHub Releases, built by CI from a version tag; built binaries are never committed to git (Claude, owner asked for a download without cloning) | `release` job in `omni-ci.yml`; README download link; code signing not done yet |
+| D-024 | 2026-12-05 | v0.4 reads remote API keys from environment variables only; OS keychain storage waits for the owner's decision (review §11) | Settings shows whether the key variable is set, never the key |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
 ## 10. Risks and open issues

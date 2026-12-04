@@ -8,7 +8,6 @@ from typing import Any
 
 from agent.events import Event
 from agent.languages import detect, output_language_guidance
-from agent.llm import OllamaClient
 from agent.loop import Agent, AgentResult, ApprovalRequest
 from agent.settings import Settings, validate_workspace
 from agent.tools import Toolbox
@@ -51,16 +50,16 @@ class Session:
 
 
 class SessionManager:
-    def __init__(self, client_factory=OllamaClient, store=None) -> None:
+    def __init__(self, client_factory=None, store=None) -> None:
         self._store = store  # a Store, a zero-argument factory for one (opened on first use), or None (FR-11)
         self.sessions: dict[str, Session] = {}
-        self.client_factory = client_factory
+        self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
 
     def start(self, task: str, settings: Settings) -> Session:
         if not task.strip():
             raise ValueError("task is empty")
-        if not settings.model:
+        if not settings.model and settings.provider != "anthropic":
             raise ValueError("choose a model first")
         if not settings.workspace:
             raise ValueError("choose a project folder first")
@@ -99,9 +98,9 @@ class SessionManager:
         s.push("info", "waiting for the model to be free")
         with self._lock:
             try:
-                client = self.client_factory(model=settings.model, num_ctx=settings.num_ctx,
-                                             temperature=settings.temperature, tool_mode=settings.tool_mode,
-                                             think=settings.think, num_predict=settings.num_predict)
+                client = self._client(settings)
+                if getattr(client, "remote", False) or settings.provider != "ollama":
+                    s.push("info", f"model: {settings.provider} / {settings.model}")
                 s.toolbox = Toolbox(s.workspace, session_id=s.id)
                 detected = detect(s.workspace)
                 guidance = output_language_guidance(settings.output_language, detected)
@@ -122,9 +121,23 @@ class SessionManager:
             s.push("end", s.result["summary"], **s.result)
             self._persist(s)
 
+    def _client(self, settings: Settings):
+        if self.client_factory is not None:
+            return self.client_factory(model=settings.model, num_ctx=settings.num_ctx,
+                                       temperature=settings.temperature, tool_mode=settings.tool_mode,
+                                       think=settings.think, num_predict=settings.num_predict)
+        from agent.providers import PRESETS, make_client
+        if PRESETS[settings.provider].remote and not settings.allow_remote:
+            raise ValueError("remote models are turned off in Settings")
+        return make_client(settings.provider, settings.model, settings.base_url, temperature=settings.temperature,
+                           num_ctx=settings.num_ctx, think=settings.think, num_predict=settings.num_predict,
+                           tool_mode=settings.tool_mode)
+
     @property
     def store(self):
-        if callable(self._store) and not hasattr(self._store, "save_session"):
+        # a class or factory is opened on first use; an instance is used as is (passing the Store class
+        # itself used to skip this check and call save_session unbound, so history was never saved)
+        if isinstance(self._store, type) or (callable(self._store) and not hasattr(self._store, "save_session")):
             self._store = self._store()
         return self._store
 

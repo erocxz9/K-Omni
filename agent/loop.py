@@ -1,5 +1,6 @@
 """The agent loop: the model picks tools, sees results, and continues until the task is done."""
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -76,6 +77,15 @@ class Agent:
         self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
 
+    def _metrics(self, step: int, reply: ChatReply, seconds: float) -> None:
+        """Per-step speed figures for the UI (E2): tokens, tokens/s, step time, context use."""
+        u = getattr(reply, "usage", None) or {}
+        gen, prompt, gen_ns = int(u.get("gen_tokens") or 0), int(u.get("prompt_tokens") or 0), int(u.get("gen_ns") or 0)
+        rate = gen / (gen_ns / 1e9) if gen and gen_ns else (gen / seconds if gen and seconds else 0.0)
+        self._emit("metrics", "", step=step, seconds=round(seconds, 2), prompt_tokens=prompt, gen_tokens=gen,
+                   tokens_per_s=round(rate, 1), num_ctx=int(getattr(self.llm, "num_ctx", 0) or 0),
+                   truncated=bool(getattr(reply, "truncated", False)))
+
     def _emit(self, kind: str, message: str = "", **data: Any) -> None:
         self.sink(Event(kind, message, data))
 
@@ -111,8 +121,10 @@ class Agent:
         for step in range(1, self.max_steps + 1):
             compact_messages(messages, int(self.llm.num_ctx * 3 * 0.7))
             self._emit("info", f"step {step}: asking the model", step=step)
+            started = time.perf_counter()
             try:
                 reply = self.llm.chat(messages, tools)
+                self._metrics(step, reply, time.perf_counter() - started)
             except LLMTimeout as exc:
                 if timeout_retries < MAX_TIMEOUT_RETRIES:
                     timeout_retries += 1

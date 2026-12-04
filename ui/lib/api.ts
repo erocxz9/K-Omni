@@ -13,6 +13,46 @@ export interface Settings {
   output_language?: string;
   think?: "off" | "on" | "low" | "medium" | "high" | "default";
   num_predict?: number;
+  provider?: string;
+  base_url?: string;
+  allow_remote?: boolean;
+}
+
+export interface Provider {
+  name: string;
+  kind: "ollama" | "openai" | "anthropic";
+  base_url: string;
+  remote: boolean;
+  key_env: string;
+  key_set: boolean;
+}
+
+export interface GpuInfo { name: string; total_bytes: number; used_bytes: number }
+
+export interface Runtime {
+  gpu: GpuInfo | null;
+  loaded: { name: string; size_bytes: number; vram_bytes: number; gpu_percent: number; context_length?: number }[];
+}
+
+export interface GpuPlan {
+  model: string;
+  gpu: GpuInfo | null;
+  recommended_ctx: number;
+  fits: boolean | null;
+  current_fits: boolean | null;
+  estimate_bytes: number | null;
+  current_estimate_bytes?: number;
+  reason: string;
+}
+
+export interface StepMetrics {
+  step: number;
+  seconds: number;
+  prompt_tokens: number;
+  gen_tokens: number;
+  tokens_per_s: number;
+  num_ctx: number;
+  truncated: boolean;
 }
 
 export interface ModelInfo {
@@ -69,6 +109,15 @@ export const api = {
     call(`sessions/${id}/approval`, { method: "POST", body: JSON.stringify({ answer }) }),
   stop: (id: string) => call(`sessions/${id}/stop`, { method: "POST" }),
   undo: (id: string) => call<{ restored: string[] }>(`sessions/${id}/undo`, { method: "POST" }),
+  providers: () => call<{ providers: Provider[] }>("providers").then((r) => r.providers),
+  providerModels: (name: string, baseUrl = "") =>
+    call<{ models: string[] }>(`providers/${encodeURIComponent(name)}/models?base_url=${encodeURIComponent(baseUrl)}`)
+      .then((r) => r.models),
+  runtime: () => call<Runtime>("runtime"),
+  gpuPlan: (model: string, numCtx: number) =>
+    call<GpuPlan>(`runtime/plan?model=${encodeURIComponent(model)}&num_ctx=${numCtx}`),
+  capabilities: () => call<{ folder_picker: boolean }>("capabilities"),
+  pickFolder: () => call<{ folder: string | null }>("pick-folder", { method: "POST" }).then((r) => r.folder),
 };
 
 /** Read a server-sent-event stream from a fetch response, calling onData for each JSON payload. */

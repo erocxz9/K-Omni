@@ -31,6 +31,9 @@ class Settings:
     output_language: str = ""      # preferred language for new code, e.g. "Python 3.12" or "Rust" (OL-01)
     think: str = "default"         # default | on | off | low | medium | high (PF-02); qwen3 does worse with off
     num_predict: int = 4096        # max tokens per model step, thinking included (PF-03)
+    provider: str = "ollama"       # a preset from agent/providers.py (PR-01..09)
+    base_url: str = ""             # optional server address for local OpenAI-compatible servers
+    allow_remote: bool = False     # remote/paid APIs send code off this PC: explicit opt-in (D-016)
 
 
 def validate_workspace(path: str) -> Path:
@@ -58,6 +61,17 @@ def validate(s: Settings) -> Settings:
         raise ValueError("think must be off, on, low, medium, high or default")
     if not 64 <= int(s.num_predict) <= 32768:
         raise ValueError("num_predict must be between 64 and 32768")
+    from agent.providers import PRESETS
+    if s.provider not in PRESETS:
+        raise ValueError(f"provider must be one of {', '.join(PRESETS)}")
+    if PRESETS[s.provider].remote and not s.allow_remote:
+        raise ValueError("this provider sends your code to a remote service; turn on 'Allow remote models' first")
+    if s.base_url:
+        from agent.llm import LLMError, http_url
+        try:
+            s.base_url = http_url(s.base_url)
+        except LLMError as exc:
+            raise ValueError(str(exc)) from exc
     if len(s.output_language) > 80:
         raise ValueError("output_language must be at most 80 characters")
     if s.workspace:
@@ -79,7 +93,7 @@ def load() -> Settings:
     try:
         return validate(s)
     except ValueError:
-        return Settings(model=s.model)
+        return Settings(model=s.model if s.provider == "ollama" else "")
 
 
 def save(s: Settings) -> Settings:

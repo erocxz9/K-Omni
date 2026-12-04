@@ -47,6 +47,9 @@ class SettingsIn(BaseModel):
     output_language: str = Field("", max_length=80)
     think: str = "default"
     num_predict: int = 4096
+    provider: str = "ollama"
+    base_url: str = Field("", max_length=300)
+    allow_remote: bool = False
 
 
 class TaskIn(BaseModel):
@@ -112,6 +115,68 @@ def put_settings(body: SettingsIn) -> dict[str, Any]:
         return asdict(settings_store.save(settings_store.Settings(**body.model_dump())))
     except ValueError as exc:
         raise _bad(exc) from exc
+
+
+@router.get("/providers")
+def providers() -> dict[str, Any]:
+    from agent.providers import provider_list
+    return {"providers": provider_list()}
+
+
+@router.get("/providers/{name}/models")
+def provider_models(name: str, base_url: str = "") -> dict[str, Any]:
+    from agent.llm import LLMError
+    from agent.providers import PRESETS, list_provider_models
+    if name not in PRESETS:
+        raise HTTPException(404, "unknown provider")
+    if PRESETS[name].remote and not settings_store.load().allow_remote:
+        raise HTTPException(403, "turn on 'Allow remote models' first")
+    try:
+        return {"models": list_provider_models(name, base_url)}
+    except (LLMError, OSError, ValueError) as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@router.get("/runtime")
+def runtime() -> dict[str, Any]:
+    """GPU and loaded-model placement for the metrics panel (E2)."""
+    from agent.gpu import detect_gpu
+    try:
+        loaded = ollama_admin.running()
+    except (OSError, ValueError):
+        loaded = []
+    return {"gpu": detect_gpu(), "loaded": loaded}
+
+
+@router.get("/runtime/plan")
+def gpu_plan(model: str, num_ctx: int = 0) -> dict[str, Any]:
+    """Recommended context size that keeps an Ollama model on the GPU (E7)."""
+    from agent import gpu
+    try:
+        shape = ollama_admin.model_shape(model)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(404, f"cannot read model details: {exc}") from exc
+    card = gpu.detect_gpu()
+    out = gpu.plan(shape["size_bytes"], gpu.kv_bytes_per_token(shape["model_info"]),
+                   card["total_bytes"] if card else None, shape["context_length"], num_ctx or None)
+    return {"model": model, "gpu": card, **out}
+
+
+@router.get("/capabilities")
+def capabilities() -> dict[str, Any]:
+    from agent import desktop_bridge
+    return desktop_bridge.capabilities()
+
+
+@router.post("/pick-folder")
+async def pick_folder() -> dict[str, Any]:
+    from agent import desktop_bridge
+    start = settings_store.load().workspace
+    try:
+        folder = await asyncio.to_thread(desktop_bridge.pick_folder, start)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"folder": folder}
 
 
 @router.get("/history")

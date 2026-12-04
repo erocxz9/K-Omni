@@ -149,6 +149,61 @@ def serve(port: int, token: str):
     raise RuntimeError("OMNI server did not start")
 
 
+WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
+WEBVIEW2_KEYS = (  # Evergreen runtime registration (machine-wide 64/32-bit, per-user)
+    (r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "HKLM"),
+    (r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "HKLM"),
+    (r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "HKCU"),
+)
+
+
+def webview2_version() -> str | None:
+    """Installed Microsoft Edge WebView2 runtime version on Windows; None if missing (or not Windows)."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+    for key, hive in WEBVIEW2_KEYS:
+        root = winreg.HKEY_LOCAL_MACHINE if hive == "HKLM" else winreg.HKEY_CURRENT_USER
+        try:
+            with winreg.OpenKey(root, key) as k:
+                version = str(winreg.QueryValueEx(k, "pv")[0])
+                if version and version != "0.0.0.0":
+                    return version
+        except OSError:
+            continue
+    return None
+
+
+def explain_missing_window(reason: str) -> None:
+    """Tell the user why OMNI opens in the browser instead of its own window (review E10)."""
+    if sys.platform == "win32":
+        import ctypes
+        text = ("OMNI's window needs the Microsoft Edge WebView2 Runtime, which is not installed on this PC.\n\n"
+                "OMNI will open in your web browser for now. Open the Microsoft download page to install WebView2?")
+        if reason != "webview2":
+            text = (f"OMNI's app window could not start ({reason[:200]}).\n\n"
+                    "OMNI will open in your web browser instead. Open the WebView2 download page?")
+        yes = ctypes.windll.user32.MessageBoxW(None, text, "OMNI", 0x04 | 0x30) == 6  # MB_YESNO | MB_ICONWARNING
+        if yes:
+            webbrowser.open(WEBVIEW2_URL)
+    else:
+        print(f"[WARN] app window unavailable ({reason}). Install the GTK WebKit2 package for your distribution "
+              "(e.g. gir1.2-webkit2-4.1 on Debian/Ubuntu/Kali); opening the browser for now.", file=sys.stderr, flush=True)
+
+
+def window_folder_picker(window):
+    """Folder chooser shown by the app window, for the API's /pick-folder (review E3)."""
+    import webview  # type: ignore[import-not-found]
+
+    def pick(start: str) -> str | None:
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+        chosen = window.create_file_dialog(kind, directory=start or "")
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
+    return pick
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="omni", description="OMNI local coding agent")
     ap.add_argument("--port", type=int, default=int(os.environ.get("OMNI_PORT", "0")), help="0 = pick a free port")
@@ -179,12 +234,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.no_window:
             raise ImportError("window disabled")
+        if sys.platform == "win32" and webview2_version() is None:
+            raise RuntimeError("webview2")
         import webview  # type: ignore[import-not-found]
-        webview.create_window("OMNI", url, width=1280, height=840, min_size=(820, 560))
+
+        from agent import desktop_bridge
+        window = webview.create_window("OMNI", url, width=1280, height=840, min_size=(820, 560))
+        desktop_bridge.set_folder_picker(window_folder_picker(window))
         webview.start()
+        desktop_bridge.set_folder_picker(None)
     except Exception as exc:  # no pywebview / no GUI backend: use the browser
         if not args.no_window:
             print(f"[WARN] app window unavailable ({exc}); opening the browser", flush=True)
+            explain_missing_window(str(exc))
         webbrowser.open(url)
         print("[INFO] press Ctrl+C to stop OMNI", flush=True)
         try:

@@ -124,7 +124,9 @@ class OpenAICompatClient:
             tc.id = item.get("id") or self._ids.new_id()  # type: ignore[attr-defined]
             calls.append(tc)
         return ChatReply(content=strip_think(msg.get("content") or ""), tool_calls=calls, raw=msg.get("content") or "",
-                         truncated=choices[0].get("finish_reason") == "length" and not calls)
+                         truncated=choices[0].get("finish_reason") == "length" and not calls,
+                         usage={"prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                                "gen_tokens": int(usage.get("completion_tokens") or 0), "gen_ns": elapsed})
 
     def assistant_message(self, reply: ChatReply) -> dict[str, Any]:
         if not reply.tool_calls:
@@ -260,14 +262,35 @@ class AnthropicClient:
 
 
 # --------------------------------------------------------------------------------------- factory
+def provider_list() -> list[dict[str, Any]]:
+    """Presets for the Settings picker. Says whether the key variable is set; never returns the key."""
+    return [{"name": n, "kind": p.kind, "base_url": p.base_url, "remote": p.remote, "key_env": p.key_env,
+             "key_set": bool(p.key_env and os.environ.get(p.key_env))} for n, p in PRESETS.items()]
+
+
+def list_provider_models(provider: str, base_url: str = "") -> list[str]:
+    """Model names a provider reports (best effort; an empty list means 'type the name')."""
+    p = PRESETS[provider]
+    if p.kind == "anthropic":
+        return []
+    if p.kind == "ollama":
+        return OllamaClient(model="x", base_url=base_url or None).list_models()
+    key = os.environ.get(p.key_env, "") if p.key_env else ""
+    if p.key_env and not key:
+        raise LLMError(f"set the {p.key_env} environment variable to use '{provider}'")
+    return OpenAICompatClient("x", base_url or p.base_url, key, timeout=15).list_models()
+
+
 def make_client(provider: str, model: str, base_url: str = "", seed: int | None = None, temperature: float = 0.2,
-                num_ctx: int = 8192, effort: str = "low") -> Any:
+                num_ctx: int = 8192, effort: str = "low", think: str = "default", num_predict: int = 4096,
+                tool_mode: str = "auto") -> Any:
     """Build a client for a provider preset. Raises LLMError with a helpful message when a key is missing."""
     if provider not in PRESETS:
         raise LLMError(f"unknown provider '{provider}'. Choose one of: {', '.join(PRESETS)}")
     p = PRESETS[provider]
     if p.kind == "ollama":
-        return OllamaClient(model=model, base_url=base_url or None, temperature=temperature, num_ctx=num_ctx, seed=seed)
+        return OllamaClient(model=model, base_url=base_url or None, temperature=temperature, num_ctx=num_ctx, seed=seed,
+                            think=think, num_predict=num_predict, tool_mode=tool_mode)
     if p.kind == "anthropic":
         return AnthropicClient(model=model or "claude-opus-5-5", effort=effort)
     key = os.environ.get(p.key_env, "") if p.key_env else ""
@@ -275,4 +298,5 @@ def make_client(provider: str, model: str, base_url: str = "", seed: int | None 
         raise LLMError(f"set the {p.key_env} environment variable to use '{provider}'")
     if not model:
         raise LLMError(f"give a model name for '{provider}'")
-    return OpenAICompatClient(model, base_url or p.base_url, key, temperature=temperature, num_ctx=num_ctx, seed=seed)
+    return OpenAICompatClient(model, base_url or p.base_url, key, temperature=temperature, num_ctx=num_ctx, seed=seed,
+                              max_tokens=num_predict)

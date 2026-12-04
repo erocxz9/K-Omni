@@ -139,3 +139,17 @@ select.pill option { background: var(--panel); color: var(--text); }
 .notice { font-size: 12.5px; padding: 8px 10px; border-radius: 6px; background: var(--raised); color: var(--muted); }
 .notice.err { color: var(--err); }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--border); padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 20; }
+
+/* v0.4: metrics bar, remote opt-in, GPU notice */
+.metrics { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 20px; font-size: 12px;
+  color: var(--muted); border-top: 1px solid var(--border); }
+.metrics b { color: var(--text); font-weight: 600; }
+.metrics .dim { opacity: .7; }
+.meter { display: inline-block; width: 60px; height: 5px; margin-left: 6px; vertical-align: middle; border-radius: 3px;
+  background: var(--border); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--ok); }
+.meter.hot > span { background: var(--warn); }
+.warnline { color: var(--warn); }
+.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 13px; font-weight: 400; cursor: pointer; }
+.check input { margin-top: 2px; }
+.notice.warn { border-color: var(--warn); }
