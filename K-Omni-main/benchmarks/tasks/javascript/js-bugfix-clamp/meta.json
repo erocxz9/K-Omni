@@ -1,0 +1,19 @@
+{
+  "category": "bug fix",
+  "toolchain": "node",
+  "check": [
+    "node",
+    "--test"
+  ],
+  "protected": [
+    "test/clamp.test.js"
+  ],
+  "quick": true,
+  "reference": [
+    {
+      "path": "src/clamp.js",
+      "old": "Math.max(max, Math.min(min, value))",
+      "new": "Math.min(max, Math.max(min, value))"
+    }
+  ]
+}

@@ -111,9 +111,9 @@ No privileged or automatic system installs. Minimal dependencies: SQLite/FTS5 ra
 | FR-08 | Settings: pick any installed Ollama model (size, parameters, quantization shown); pull a model by name with progress | ✅ |
 | FR-09 | Settings: project folder (the jail), context size, temperature, step limit, tool-calling mode; saved per user | ✅ |
 | FR-10 | Command-line interface for the same engine (`python -m agent.cli`) | ✅ |
-| FR-11 | Sessions, events and metrics persist across restarts (SQLite) | ⬜ 2.1 |
-| FR-12 | Language awareness: detect project language/build system and its test command; repository map within a token budget | ⬜ 2.1 |
-| FR-13 | Multi-language support: Python, Java, Rust, JS/TS, Go, C/C++, C#, extensible | ⬜ 2.1–2.2 |
+| FR-11 | Sessions, events and metrics persist across restarts (SQLite) | 🟡 2.1: `agent/store.py`; finished sessions + events + benchmark runs saved, `/api/agent/history`; UI history view ⬜ 2.4 |
+| FR-12 | Language awareness: detect project language/build system and its test command; repository map within a token budget | 🟡 2.1: detection + test command (`agent/languages.py`, `/api/agent/projects/languages`); repo map ⬜ 3.1 |
+| FR-13 | Multi-language support: Python, Java, Rust, JS/TS, Go, C/C++, C#, extensible | 🟡 2.1: detection for all; tasks for Python, JS/TS, Java, Rust, C#; Go/C/C++ tasks ⬜ 2.2 |
 | FR-14 | Resume an interrupted session; checkpoint before edit batches; branch-per-task git workflow | ⬜ Phase 3 |
 | FR-15 | Conversation compaction when the context fills (basic trimming exists) | 🟡 |
 | FR-16 | Packaged app (`omni.exe` / Linux binary) that starts on a clean machine | ⬜ Phase 4 |
@@ -155,18 +155,18 @@ Verified in docs on 2026-12-04:
 ### 5.3 Accuracy, benchmark and dashboard
 | ID | Requirement | Status |
 |---|---|---|
-| AC-01 | Benchmark tasks in `benchmarks/tasks/<lang>/<id>/` (fixture, `task.md`, `check`, `meta.json`); ≥ 40 tasks; categories: bug fix, add function, refactor, add test, explain | ⬜ 2.1–2.2 |
+| AC-01 | Benchmark tasks in `benchmarks/tasks/<lang>/<id>/` (fixture, `task.md`, `check`, `meta.json`); ≥ 40 tasks; categories: bug fix, add function, refactor, add test, explain | 🟡 9 tasks (bug fix, add function); check lives in `meta.json`; protected test files restored before checking |
 | AC-02 | Languages and network-free checks: Python `pytest`, Java `mvn -o test` / `gradle --offline test`, Rust `cargo test --offline`, JS/TS `node --test` / `npm test`, Go `go test ./...`, C/C++ `ctest` / `make test`, C# `dotnet test --no-restore` | ⬜ |
-| AC-03 | Fixtures have no third-party dependencies; missing toolchains are reported as **skipped**, never as failed | ⬜ |
+| AC-03 | Fixtures have no third-party dependencies; missing toolchains are reported as **skipped**, never as failed | ✅ |
 | AC-04 | 20% held-out tasks that prompt optimisation never sees | ⬜ 2.2 |
-| AC-05 | Runner: temp copy inside the jail, auto mode, fixed seed, sequential, cancellable, shows remaining time; quick set (1 per language) and full set | ⬜ 2.1 |
-| AC-06 | Metrics: pass/fail, steps, tool calls, invalid calls, first-try edit match, tokens, tokens/s, time, peak RAM, token confidence (when `n_probs` is available) | ⬜ 2.1 |
+| AC-05 | Runner: temp copy inside the jail, auto mode, fixed seed, sequential, cancellable, shows remaining time; quick set (1 per language) and full set | ✅ `python -m benchmarks` (temp copy is the agent's jail) |
+| AC-06 | Metrics: pass/fail, steps, tool calls, invalid calls, first-try edit match, tokens, tokens/s, time, peak RAM, token confidence (when `n_probs` is available) | 🟡 all but peak RAM (2.4) and token confidence (2.5) |
 | AC-07 | Right-side collapsible **Accuracy** panel; tabs Live · Benchmark · Trends | ⬜ 2.4 |
 | AC-08 | Live tab: current-session metrics from the event stream | ⬜ 2.4 |
 | AC-09 | Benchmark tab: run quick/full, filter by language and category; pass rate by language × category; A/B of two models, profiles or neural controls; click a failure to open its transcript | ⬜ 2.4 |
 | AC-10 | Trends tab: pass rate over time, labelled by profile, neural controls and learning methods | ⬜ 2.4 |
 | AC-11 | Fewer than 5 results → "not enough data"; every metric links to its definition | ⬜ 2.4 |
-| AC-12 | CI runs the benchmark against a scripted fake model | ⬜ 2.1 |
+| AC-12 | CI runs the benchmark against a scripted fake model | ✅ |
 | AC-13 | **Calibration impact:** for any change of profile, neural control, methodology, plugin or output language, show before/after differences in pass rate, first-try edit match, tool validity, time, tokens and RAM, with sample counts and confidence ranges | ⬜ 2.4 |
 | AC-14 | **Preview before apply:** while editing calibration, run the same prompt or 1–3 quick tasks with current vs new settings side by side (outputs, diffs, metrics); save only after seeing it | ⬜ 2.4 |
 | AC-15 | **Sensitivity sweeps:** vary one setting (temperature, top_p, steering strength −2…+2, LoRA scale, context size, best-of-N) over the quick set; chart metric vs value and suggest the best value | ⬜ 2.4 |
@@ -243,7 +243,7 @@ Steering from feedback (LM-05) and the evaluation gate (LM-08) apply on top of a
 | SR-01 | All agent and MCP file access is jailed to the chosen folder (`core/workspace/jail.py`); drive roots and the home folder are refused as project folders | ✅ |
 | SR-02 | Commands never run through a shell; chaining, pipes and redirects are rejected | ✅ |
 | SR-03 | Denied in Read-only, Ask and Auto modes: shells, deletion, network tools, package installs/fetches, `git push/reset/clean/rebase/remote/config/gc` (lifted only in Full access, SR-12) | ✅ |
-| SR-04 | Language test runners are allowed only in their network-free forms (FR-13); builds need approval | ⬜ 2.1 |
+| SR-04 | Language test runners are allowed only in their network-free forms (FR-13); builds need approval | ✅ |
 | SR-05 | Backend and UI bind to 127.0.0.1; a random token per launch, held only server-side; loopback Host + Origin/Sec-Fetch-Site checks | ✅ |
 | SR-06 | MCP filesystem root comes from `OMNI_WORKSPACE`, never from the caller; Docker only with `OMNI_ENABLE_DOCKER=1`, context jailed, no container network | ✅ |
 | SR-07 | Self-builder pytest arguments filtered to an allowlist | ✅ |
@@ -318,9 +318,9 @@ Large tasks are split into modules that sub-agents build separately and the orch
 ### 5.10 Output language preferences
 | ID | Requirement | Status |
 |---|---|---|
-| OL-01 | Settings: preferred **programming language(s)** for new code, with version and toolchain (e.g. Python 3.12, Java 21 + Gradle, Rust edition, TypeScript + Node, Go, C++20 + CMake, C# .NET) and preferred frameworks | ⬜ 2.1 |
+| OL-01 | Settings: preferred **programming language(s)** for new code, with version and toolchain (e.g. Python 3.12, Java 21 + Gradle, Rust edition, TypeScript + Node, Go, C++20 + CMake, C# .NET) and preferred frameworks | 🟡 2.1: `output_language` setting + API; UI field ⬜ 2.3 |
 | OL-02 | Per-task override from a language chip in the message box; per-module choice in sub-agent plans (SA-03), so one task can mix languages (e.g. Rust core + TypeScript UI) | ⬜ 2.3 |
-| OL-03 | In an existing project the detected language (FR-12) wins by default; a conflicting preference triggers a question, never a silent rewrite into another language | ⬜ 2.1 |
+| OL-03 | In an existing project the detected language (FR-12) wins by default; a conflicting preference triggers a question, never a silent rewrite into another language | ✅ (system prompt rule) |
 | OL-04 | **Port/translate** task type: convert a file or module to another language, port its tests, run both test suites, report differences | ⬜ 3.3 |
 | OL-05 | Style per language: formatter, linter, naming and test framework (ruff/black, rustfmt, gofmt, prettier, google-java-format, clang-format, dotnet format); applied and checked after edits when installed | ⬜ 2.3 |
 | OL-06 | **Natural language** of responses, explanations and code comments is selectable (e.g. English, Hindi, Telugu, Spanish); code identifiers stay in the chosen programming convention | ⬜ 2.3 |
@@ -385,7 +385,11 @@ Users extend OMNI with what they need, including paid third-party services they 
 **Phase 0 findings, all fixed in v0.2:** unrestricted shell MCP tool; host Docker socket use; caller-chosen filesystem root; unfiltered
 self-builder test args; 5 Windows-only test failures; WAL/SHM files in tree; missing bootstrap/doctor/start scripts; documentation drift.
 
-**Not verified.** A task with a real model (none installed). Linux/WSL2 on a real machine. A packaged executable.
+**Step 2.1 (2026-12-04):** store, language detection, safe test runners, output-language setting, benchmark harness with 9 tasks in 5
+languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python -m benchmarks --fake --set full` → 6/6 runnable pass,
+3 skipped (this PC has Python and Node; no JDK, Rust or .NET SDK). A no-op model fails all six, so the checks are real.
+
+**Not verified.** A task with a real model (none installed; real baseline for 2.1 still owed). Linux/WSL2 on a real machine. A packaged executable.
 
 **Phase tracker** (master directive phases → status): 0 audit ✅ · 1 portable foundation ✅ (Linux run pending) · 2 inference provider ✅ (no real
 model run yet) · 3 MCP 🟡 (servers hardened; Claude Code ↔ MCP worker not wired) · 4 orchestration 🟡 (sessions/approvals; no complexity router) ·

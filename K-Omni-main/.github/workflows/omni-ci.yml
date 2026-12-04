@@ -22,6 +22,8 @@ jobs:
         run: uv sync --frozen --python 3.12
       - name: Run test suite
         run: uv run --python 3.12 pytest -q
+      - name: Benchmark with scripted fake model (AC-12)
+        run: uv run --python 3.12 python -m benchmarks --fake --set full --no-store
 
   ui:
     strategy:

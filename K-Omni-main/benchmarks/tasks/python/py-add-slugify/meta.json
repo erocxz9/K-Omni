@@ -1,0 +1,24 @@
+{
+  "category": "add function",
+  "toolchain": "python",
+  "check": [
+    "python",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-q"
+  ],
+  "protected": [
+    "tests/test_text_utils.py"
+  ],
+  "quick": false,
+  "reference": [
+    {
+      "path": "text_utils.py",
+      "old": "def shout(text):\n    return text.upper() + \"!\"\n",
+      "new": "import re\n\n\ndef shout(text):\n    return text.upper() + \"!\"\n\n\ndef slugify(text):\n    return re.sub(r\"[^a-z0-9]+\", \"-\", text.lower()).strip(\"-\")\n"
+    }
+  ]
+}

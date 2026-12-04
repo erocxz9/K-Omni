@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent.events import Event
+from agent.languages import detect, output_language_guidance
 from agent.llm import OllamaClient
 from agent.loop import Agent, AgentResult, ApprovalRequest
 from agent.settings import Settings, validate_workspace
@@ -50,7 +51,8 @@ class Session:
 
 
 class SessionManager:
-    def __init__(self, client_factory=OllamaClient) -> None:
+    def __init__(self, client_factory=OllamaClient, store=None) -> None:
+        self._store = store  # a Store, a zero-argument factory for one (opened on first use), or None (FR-11)
         self.sessions: dict[str, Session] = {}
         self.client_factory = client_factory
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
@@ -100,8 +102,9 @@ class SessionManager:
                 client = self.client_factory(model=settings.model, num_ctx=settings.num_ctx,
                                              temperature=settings.temperature, tool_mode=settings.tool_mode)
                 s.toolbox = Toolbox(s.workspace, session_id=s.id)
+                guidance = output_language_guidance(settings.output_language, detect(s.workspace))
                 s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
-                                sink=self._sink(s), max_steps=settings.max_steps)
+                                sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance)
                 result: AgentResult = s.agent.run(s.task)
                 s.status = result.status
                 s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
@@ -114,6 +117,24 @@ class SessionManager:
                 s.status = "error"
                 s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}", "changed_files": []}
             s.push("end", s.result["summary"], **s.result)
+            self._persist(s)
+
+    @property
+    def store(self):
+        if callable(self._store) and not hasattr(self._store, "save_session"):
+            self._store = self._store()
+        return self._store
+
+    def _persist(self, s: Session) -> None:
+        if self.store is None:
+            return
+        try:
+            self.store.save_session({**s.summary(), "finished": time.time()}, s.events)
+        except Exception as exc:  # persistence must never break a session
+            s.push("warn", f"could not save session history: {exc}")
+
+    def history(self, limit: int = 100) -> list[dict[str, Any]]:
+        return self.store.sessions(limit) if self.store else []
 
     def get(self, sid: str) -> Session:
         if sid not in self.sessions:

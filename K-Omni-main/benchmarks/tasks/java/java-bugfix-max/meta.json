@@ -1,0 +1,30 @@
+{
+  "category": "bug fix",
+  "toolchain": "java",
+  "check": [
+    [
+      "javac",
+      "-d",
+      "out",
+      "src/MathUtil.java",
+      "test/MathUtilTest.java"
+    ],
+    [
+      "java",
+      "-cp",
+      "out",
+      "MathUtilTest"
+    ]
+  ],
+  "protected": [
+    "test/MathUtilTest.java"
+  ],
+  "quick": true,
+  "reference": [
+    {
+      "path": "src/MathUtil.java",
+      "old": "int best = 0;",
+      "new": "int best = values[0];"
+    }
+  ]
+}

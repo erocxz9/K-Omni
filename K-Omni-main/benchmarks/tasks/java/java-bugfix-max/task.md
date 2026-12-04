@@ -1,0 +1,1 @@
+MathUtil.max() in src/MathUtil.java returns the wrong value for some inputs. Fix it. The test is test/MathUtilTest.java (compile with 'javac -d out src/MathUtil.java test/MathUtilTest.java', run with 'java -cp out MathUtilTest').

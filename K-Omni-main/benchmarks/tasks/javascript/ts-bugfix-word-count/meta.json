@@ -1,0 +1,19 @@
+{
+  "category": "bug fix",
+  "toolchain": "node",
+  "check": [
+    "node",
+    "--test"
+  ],
+  "protected": [
+    "test/words.test.mjs"
+  ],
+  "quick": false,
+  "reference": [
+    {
+      "path": "src/words.mjs",
+      "old": "return text.split(\" \").length;",
+      "new": "return text.split(/\\s+/).filter(Boolean).length;"
+    }
+  ]
+}

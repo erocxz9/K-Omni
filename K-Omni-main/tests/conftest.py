@@ -6,6 +6,7 @@ def isolate_live_runtime_dbs(tmp_path, monkeypatch) -> None:
     """Prevent any pytest run from writing mock traces/tasks/models into live memory/sqlite/."""
     iso_dir = tmp_path / "omni_test_runtime"
     iso_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("OMNI_CONFIG_DIR", str(iso_dir / "config"))  # settings.json and omni.db stay out of %APPDATA%
     monkeypatch.setattr("core.orchestrator.planner_api.DEFAULT_TASKS_DB", iso_dir / "tasks.db", raising=False)
     monkeypatch.setattr("dashboard.app.DEFAULT_WORKSPACE", iso_dir / "workspace", raising=False)
 

@@ -1,0 +1,21 @@
+{
+  "category": "bug fix",
+  "toolchain": "dotnet",
+  "check": [
+    "dotnet",
+    "run",
+    "--project",
+    "."
+  ],
+  "protected": [
+    "Program.cs"
+  ],
+  "quick": true,
+  "reference": [
+    {
+      "path": "Text.cs",
+      "old": "        var chars = s.ToCharArray();\n        System.Array.Reverse(chars);\n        return new string(chars) == s;",
+      "new": "        var letters = new System.Text.StringBuilder();\n        foreach (var c in s) if (char.IsLetterOrDigit(c)) letters.Append(char.ToLowerInvariant(c));\n        var t = letters.ToString();\n        var chars = t.ToCharArray();\n        System.Array.Reverse(chars);\n        return new string(chars) == t;"
+    }
+  ]
+}

@@ -28,6 +28,7 @@ class Settings:
     temperature: float = 0.2
     tool_mode: str = "auto"        # auto | native | json
     max_steps: int = 25
+    output_language: str = ""      # preferred language for new code, e.g. "Python 3.12" or "Rust" (OL-01)
 
 
 def validate_workspace(path: str) -> Path:
@@ -51,6 +52,8 @@ def validate(s: Settings) -> Settings:
         raise ValueError("temperature must be between 0 and 2")
     if not 1 <= int(s.max_steps) <= 200:
         raise ValueError("max_steps must be between 1 and 200")
+    if len(s.output_language) > 80:
+        raise ValueError("output_language must be at most 80 characters")
     if s.workspace:
         s.workspace = str(validate_workspace(s.workspace))
     return s

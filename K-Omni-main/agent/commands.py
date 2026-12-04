@@ -71,4 +71,5 @@ def is_safe_command(argv: list[str]) -> bool:
     if _exe_name(argv[0]) == "git":
         sub = next((a for a in argv[1:] if not a.startswith("-")), "")
         return sub in SAFE_GIT
-    return False
+    from agent.languages import is_safe_test_form  # network-free test runners (SR-04)
+    return is_safe_test_form(_exe_name(argv[0]), argv[1:])

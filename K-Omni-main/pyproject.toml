@@ -19,6 +19,7 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
+norecursedirs = ["benchmarks/tasks", "node_modules", ".venv", "ui", ".git"]
 filterwarnings = [
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning",
 ]

@@ -64,8 +64,10 @@ def compact_messages(messages: list[dict[str, Any]], budget_chars: int) -> None:
 
 class Agent:
     def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
-                 sink: EventSink = null_sink, max_steps: int = 25) -> None:
+                 sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "") -> None:
         self.llm, self.toolbox, self.mode = llm, toolbox, mode
+        self.system_extra = system_extra
+        self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
 
     def _emit(self, kind: str, message: str = "", **data: Any) -> None:
@@ -94,7 +96,8 @@ class Agent:
         return self.toolbox.run(name, args).output
 
     def run(self, task: str) -> AgentResult:
-        messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT},
+        system = SYSTEM_PROMPT + ("\n" + self.system_extra if self.system_extra else "")
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system},
                                           {"role": "user", "content": task}]
         tools = native_tool_schemas()
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
@@ -132,6 +135,8 @@ class Agent:
                 failed = output.startswith(("error:", "DENIED", "The user declined"))
                 invalid_streak = invalid_streak + 1 if output.startswith("error: invalid") or \
                     output.startswith("error: unknown tool") else 0
+                if invalid_streak:
+                    self.invalid_calls += 1
                 if repeats >= 3:
                     output += "\n[You have made this exact call 3 times. Change your approach.]"
                 self._emit("tool_result", output[:300], tool=call.name, ok=not failed)

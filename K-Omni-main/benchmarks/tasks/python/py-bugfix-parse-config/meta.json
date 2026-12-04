@@ -1,0 +1,24 @@
+{
+  "category": "bug fix",
+  "toolchain": "python",
+  "check": [
+    "python",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-q"
+  ],
+  "protected": [
+    "tests/test_config.py"
+  ],
+  "quick": false,
+  "reference": [
+    {
+      "path": "config.py",
+      "old": "line.split(\"=\")",
+      "new": "line.split(\"=\", 1)"
+    }
+  ]
+}

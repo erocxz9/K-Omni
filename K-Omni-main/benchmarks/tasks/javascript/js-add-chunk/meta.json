@@ -1,0 +1,19 @@
+{
+  "category": "add function",
+  "toolchain": "node",
+  "check": [
+    "node",
+    "--test"
+  ],
+  "protected": [
+    "test/arrays.test.js"
+  ],
+  "quick": false,
+  "reference": [
+    {
+      "path": "src/arrays.js",
+      "old": "module.exports = { last };",
+      "new": "function chunk(array, size) {\n  if (!Number.isInteger(size) || size <= 0) throw new RangeError(\"size must be a positive integer\");\n  const out = [];\n  for (let i = 0; i < array.length; i += size) out.push(array.slice(i, i + size));\n  return out;\n}\n\nmodule.exports = { last, chunk };"
+    }
+  ]
+}

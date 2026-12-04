@@ -1,0 +1,1 @@
+Add and export a function chunk(array, size) in src/arrays.js that splits an array into consecutive pieces of length size (the last piece may be shorter). It throws a RangeError when size is not a positive integer.

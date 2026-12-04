@@ -1,0 +1,21 @@
+{
+  "category": "bug fix",
+  "toolchain": "cargo",
+  "check": [
+    "cargo",
+    "test",
+    "--offline",
+    "-q"
+  ],
+  "protected": [
+    "tests/fizz.rs"
+  ],
+  "quick": true,
+  "reference": [
+    {
+      "path": "src/lib.rs",
+      "old": "    if n % 3 == 0 {\n        \"Fizz\".to_string()\n    } else if n % 5 == 0 {\n        \"Buzz\".to_string()\n    } else if n % 15 == 0 {\n        \"FizzBuzz\".to_string()",
+      "new": "    if n % 15 == 0 {\n        \"FizzBuzz\".to_string()\n    } else if n % 3 == 0 {\n        \"Fizz\".to_string()\n    } else if n % 5 == 0 {\n        \"Buzz\".to_string()"
+    }
+  ]
+}

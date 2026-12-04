@@ -19,7 +19,9 @@ from agent import ollama_admin, settings as settings_store
 from agent.service import SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
-manager = SessionManager()
+from agent.store import Store
+
+manager = SessionManager(store=Store)
 
 
 def require_local_client(request: Request) -> None:
@@ -42,6 +44,7 @@ class SettingsIn(BaseModel):
     temperature: float = 0.2
     tool_mode: str = "auto"
     max_steps: int = 25
+    output_language: str = Field("", max_length=80)
 
 
 class TaskIn(BaseModel):
@@ -107,6 +110,19 @@ def put_settings(body: SettingsIn) -> dict[str, Any]:
         return asdict(settings_store.save(settings_store.Settings(**body.model_dump())))
     except ValueError as exc:
         raise _bad(exc) from exc
+
+
+@router.get("/history")
+def history(limit: int = 100) -> dict[str, Any]:
+    return {"sessions": manager.history(min(max(limit, 1), 500))}
+
+
+@router.get("/projects/languages")
+def project_languages() -> dict[str, Any]:
+    from agent import settings as settings_mod
+    from agent.languages import detect
+    ws = settings_mod.load().workspace
+    return {"workspace": ws, "languages": detect(ws) if ws else []}
 
 
 @router.get("/sessions")

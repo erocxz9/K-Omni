@@ -30,6 +30,7 @@ class ChatReply:
     content: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     raw: str = ""
+    usage: dict[str, int] = field(default_factory=dict)  # prompt_tokens, gen_tokens, gen_ns
 
 
 def strip_think(text: str) -> str:
@@ -76,7 +77,9 @@ JSON_MODE_PROMPT = (
 
 class OllamaClient:
     def __init__(self, model: str | None = None, base_url: str | None = None, temperature: float = 0.2,
-                 num_ctx: int = 4096, timeout: int = 600, tool_mode: str = "auto") -> None:
+                 num_ctx: int = 4096, timeout: int = 600, tool_mode: str = "auto", seed: int | None = None) -> None:
+        self.seed = seed
+        self.totals = {"prompt_tokens": 0, "gen_tokens": 0, "gen_ns": 0, "calls": 0}
         self.model = resolve_model(model)
         self.base_url = (base_url or os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE)).rstrip("/")
         self.temperature = temperature
@@ -104,6 +107,8 @@ class OllamaClient:
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatReply:
         payload: dict[str, Any] = {"model": self.model, "messages": messages, "stream": False,
                                    "options": {"temperature": self.temperature, "num_ctx": self.num_ctx}}
+        if self.seed is not None:
+            payload["options"]["seed"] = self.seed
         if self.json_mode:
             payload["format"] = "json"
             payload["messages"] = self._with_json_prompt(messages, tools)
@@ -116,6 +121,11 @@ class OllamaClient:
                 raise
             self.json_mode = True
             return self.chat(messages, tools)
+        usage = {"prompt_tokens": int(data.get("prompt_eval_count") or 0), "gen_tokens": int(data.get("eval_count") or 0),
+                 "gen_ns": int(data.get("eval_duration") or 0)}
+        for k, v in usage.items():
+            self.totals[k] += v
+        self.totals["calls"] += 1
         message = data.get("message", {})
         content = message.get("content", "") or ""
         if self.json_mode:
