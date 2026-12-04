@@ -101,7 +101,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 | `tests/` | Test suite |
 | `skills/`, `mcp_servers/` | Skill guides and MCP tool servers (filesystem, git, diagnostics) |
 | `core/`, `dashboard/`, `learning/`, `evolution/` | Earlier Docker-tool generator and learning modules; still tested, not part of the desktop app |
-| `docs/` | Specification and plan ([OMNI_SPEC.md](docs/OMNI_SPEC.md)), engineering directive, benchmark results |
+| `docs/` | Specification and plan ([OMNI_SPEC.md](docs/OMNI_SPEC.md)), project history ([PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md)), engineering directive, benchmark results |
 
 ## Releasing
 
