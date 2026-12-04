@@ -30,12 +30,16 @@ class Session:
     _stop: bool = False
     toolbox: Toolbox | None = field(default=None, repr=False)
     agent: Agent | None = field(default=None, repr=False)
+    on_event: Any = field(default=None, repr=False)   # persists each event as it happens (OMNI-TASK-001)
+    stored: bool = False                               # loaded from history (read-only)
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
-            self.events.append({"seq": len(self.events), "kind": kind, "message": message,
-                                "data": data, "time": time.time()})
+            event = {"seq": len(self.events), "kind": kind, "message": message, "data": data, "time": time.time()}
+            self.events.append(event)
             self._cond.notify_all()
+        if self.on_event:
+            self.on_event(self, event)
 
     def wait_events(self, after: int, timeout: float) -> list[dict[str, Any]]:
         with self._cond:
@@ -55,6 +59,7 @@ class SessionManager:
         self.sessions: dict[str, Session] = {}
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
+        self.interrupted: list[str] = []
 
     def start(self, task: str, settings: Settings) -> Session:
         if not task.strip():
@@ -65,7 +70,9 @@ class SessionManager:
             raise ValueError("choose a project folder first")
         root = validate_workspace(settings.workspace)
         s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root))
+        s.on_event = self._record
         self.sessions[s.id] = s
+        self._save(s, "running", "started")
         threading.Thread(target=self._run, args=(s, settings), daemon=True).start()
         return s
 
@@ -133,12 +140,51 @@ class SessionManager:
                            num_ctx=settings.num_ctx, think=settings.think, num_predict=settings.num_predict,
                            tool_mode=settings.tool_mode)
 
+    # ---- persistence: lifecycle, events, audit (OMNI-TASK-001/002, OMNI-SEC-010)
+    AUDITED = ("tool_call", "approval", "approval_result")
+
+    def _save(self, s: Session, status: str, reason: str = "") -> None:
+        st = self.store
+        if st is None:
+            return
+        try:
+            if not s.stored:
+                st.save_session({**s.summary(), "status": status})
+                s.stored = True
+            st.transition(s.id, status, reason)
+        except Exception:  # persistence must never break a session
+            pass
+
+    def _record(self, s: Session, event: dict[str, Any]) -> None:
+        st = self.store
+        if st is None:
+            return
+        try:
+            st.add_event(s.id, event)
+            kind, data = event["kind"], event.get("data", {})
+            if kind in self.AUDITED:
+                detail = {"args": data.get("args")} if kind != "approval_result" else {}
+                decision = {"tool_call": "requested", "approval": "asked"}.get(kind, event["message"])
+                st.audit(s.id, kind, str(data.get("tool", "")), decision, detail)
+            elif kind == "warn" and event["message"].startswith("blocked "):
+                st.audit(s.id, "denied", str(data.get("tool", "")), "deny", {"reason": event["message"][:300]})
+            if kind == "approval":
+                st.transition(s.id, "waiting", event["message"][:120])
+            elif kind == "approval_result":
+                st.transition(s.id, "running", event["message"])
+        except Exception:
+            pass
+
     @property
     def store(self):
         # a class or factory is opened on first use; an instance is used as is (passing the Store class
         # itself used to skip this check and call save_session unbound, so history was never saved)
         if isinstance(self._store, type) or (callable(self._store) and not hasattr(self._store, "save_session")):
             self._store = self._store()
+            try:
+                self.interrupted = self._store.interrupt_unfinished()  # never replayed (OMNI-TASK-002)
+            except Exception:
+                self.interrupted = []
         return self._store
 
     def _persist(self, s: Session) -> None:
@@ -146,6 +192,7 @@ class SessionManager:
             return
         try:
             self.store.save_session({**s.summary(), "finished": time.time()}, s.events)
+            self.store.transition(s.id, s.status, (s.result or {}).get("summary", "")[:200])
         except Exception as exc:  # persistence must never break a session
             s.push("warn", f"could not save session history: {exc}")
 
@@ -153,9 +200,27 @@ class SessionManager:
         return self.store.sessions(limit) if self.store else []
 
     def get(self, sid: str) -> Session:
-        if sid not in self.sessions:
+        if sid in self.sessions:
+            return self.sessions[sid]
+        row = self.store.session(sid) if self.store else None  # a past session, read-only
+        if row is None:
             raise KeyError(sid)
-        return self.sessions[sid]
+        s = Session(row["id"], row["task"], row["model"], row["workspace"], status=row["status"],
+                    result=row["result"], created=row["created"] or 0.0, stored=True)
+        s.events = self.store.events(sid)
+        for i, e in enumerate(s.events):
+            e["seq"] = i
+        return s
+
+    def listing(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Sessions of this run plus earlier ones from history (newest first)."""
+        live = {s.id: s.summary() for s in self.sessions.values()}
+        past = [] if self.store is None else self.store.sessions(limit)
+        for r in past:
+            live.setdefault(r["id"], {"id": r["id"], "task": r["task"], "model": r["model"], "workspace": r["workspace"],
+                                      "status": r["status"], "result": r["result"], "created": r["created"] or 0,
+                                      "events": 0})
+        return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
 
     def answer(self, sid: str, answer: str) -> None:
         if answer not in ("yes", "no", "always"):
@@ -175,6 +240,9 @@ class SessionManager:
         s = self.get(sid)
         if s.status in ("running", "waiting"):
             raise ValueError("stop the session before undoing its changes")
+        if s.toolbox is None and s.stored:
+            raise ValueError("one-click undo is only available while OMNI is still open after the task; the original "
+                             f"files are kept in {s.workspace}/.omni/backups/{s.id}")
         restored = s.toolbox.undo_all() if s.toolbox else []
         s.push("info", f"undid changes to {len(restored)} file(s)", restored=restored)
         return restored
@@ -195,6 +263,8 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
             return True, ""  # nothing edited (e.g. a question): nothing to verify
         out = toolbox.run("run_command", {"command": detected[0]["test_command"], "timeout": 300}).output
         return out.startswith("exit code 0"), out
+    verify.command = detected[0]["test_command"]  # type: ignore[attr-defined]  # shown when asking for approval
+    verify.needs_run = lambda: bool(toolbox.changed)  # type: ignore[attr-defined]
     return verify
 
 

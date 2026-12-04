@@ -13,7 +13,8 @@
 | Workspace jail | `resolve_inside` resolves symlinks and `..`; drive root/home refused | `test_agent.py` (symlink test runs on Linux CI; skipped on Windows), `test_security.py` |
 | No shell | argv parsing, `shell=False` | `test_agent.py` |
 | Deny-list | shells, delete, network tools, package managers, `git push/reset/clean` | `test_agent.py`, `test_mcp_servers.py` |
-| Approvals | read = allow; write and command = ask (Ask mode), allow (Auto), deny (Read-only) | `test_agent.py` |
+| Approvals | read = allow; write and command = ask (Ask), allow (Auto), deny (Read-only); test runs ask once per task (Ask), deny (Read-only) | `test_agent.py`, `test_v05_foundations.py` |
+| Audit log | append-only `audit` table (triggers), `/api/audit` | `test_v05_foundations.py` |
 | Backups and undo | `.omni/backups/`, `undo_all` | `test_agent.py`, `test_agent_api.py` |
 | Local API | loopback bind, per-launch token, Host/Origin checks | `test_desktop.py`, `test_agent_api.py` |
 | Remote providers | opt-in, env-only keys, never returned | `test_v04.py`, `test_providers.py` |
@@ -23,8 +24,8 @@
 ## Threats and gaps
 | Threat | Status | Planned mitigation |
 |---|---|---|
-| **Malicious project tests** run in Ask mode without approval and without a sandbox | **Open (high)** | v0.5a: approval (decision B2) + optional no-network sandbox |
-| Prompt injection via repo files or tool output | Policy is enforced in code; no tests | v0.5a: injection fixtures |
+| Malicious project tests | **Mitigated v0.5.0**: approval once per task in Ask mode, denied in Read-only; Auto mode runs them (user's choice) | No-network sandbox (D-033) |
+| Prompt injection via repo files or tool output | Policy enforced in code; injection fixture test (v0.5.0) | Extend fixtures per new tool |
 | Path traversal / symlink escape | Mitigated | Keep the tests |
 | Local API abuse (CSRF, DNS rebinding) | Mitigated | — |
 | Secret exposure in logs | Partial (keys never returned; `omni.log` not redacted) | Redacting logger and diagnostics export |
@@ -38,6 +39,6 @@
 | Level | Status |
 |---|---|
 | Read-only | ✅ |
-| Ask-first | ✅ (gap above) |
+| Ask-first | ✅ (tests approved once per task since v0.5.0) |
 | Supervised task | ✅ as "Auto" with the deny-list |
 | Automation profile | Future; needs audit log, budgets and an emergency stop |

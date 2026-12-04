@@ -5,7 +5,8 @@
 ## Current
 - Only **task sessions** exist. Each one runs the agent in the chosen folder under the selected approval mode.
 - "Read-only" mode is the nearest thing to chat: it can read files and run tests, but never edit.
-- Sessions are listed in the sidebar for the current app run. Completed sessions are stored in SQLite (`/api/history`).
+- Sessions are listed in the sidebar, including earlier runs from history (read-only). Since v0.5.0 every status change and event is
+  saved as it happens; a task that was running when OMNI closed shows as *Interrupted* and is never resumed automatically.
 
 ## Proposed (OMNI-CHAT-001..007, OMNI-TASK-001/002)
 - **Conversations:**

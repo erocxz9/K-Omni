@@ -76,7 +76,7 @@ export interface SessionSummary {
   task: string;
   model: string;
   workspace: string;
-  status: "running" | "waiting" | "done" | "error" | "max_steps" | "stopped";
+  status: "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
 }

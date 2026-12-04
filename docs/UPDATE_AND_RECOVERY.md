@@ -10,7 +10,7 @@
   |---|---|
   | Settings and history | `%APPDATA%\OMNI` or `~/.config/omni` (`settings.json`, SQLite, `omni.log`) |
   | Per-project backups | `.omni/backups/` |
-- No schema versioning yet (see OMNI-DATA-001).
+- Since v0.5.0: schema versions (`PRAGMA user_version`); before an upgrade a copy `omni.db.bak-v<old>-<time>` is written next to the database; a failed migration is rolled back and the data is unchanged.
 
 ## Proposed
 - **Update check (OMNI-DESK-012):** prompted, never silent. Shows version, notes, size and SHA-256. The download is

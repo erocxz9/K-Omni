@@ -47,7 +47,7 @@ button:disabled { cursor: default; opacity: .45; }
 
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
 .dot.running { background: var(--accent); animation: pulse 1.2s infinite; }
-.dot.waiting { background: var(--warn); }
+.dot.waiting, .dot.interrupted { background: var(--warn); }
 .dot.done, .dot.ok { background: var(--ok); }
 .dot.error, .dot.bad { background: var(--err); }
 @keyframes pulse { 50% { opacity: .35; } }

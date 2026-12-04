@@ -166,6 +166,7 @@ export default function Home() {
           ) : current ? (
             <Transcript session={current} events={events}
               onAnswer={async (a) => { try { await api.answer(current.id, a); } catch (e) { flash((e as Error).message); } }}
+              onRerun={() => { setTask(current.task); flash("Review the request, then press Enter to run it again"); }}
               onUndo={async () => {
                 try { const r = await api.undo(current.id); flash(`Restored ${r.restored.length} file(s)`); await open(current.id); }
                 catch (e) { flash((e as Error).message); }

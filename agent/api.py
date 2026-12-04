@@ -179,6 +179,19 @@ async def pick_folder() -> dict[str, Any]:
     return {"folder": folder}
 
 
+@router.get("/audit")
+def audit(session_id: str = "", limit: int = 200) -> dict[str, Any]:
+    """Append-only record of tool calls, approvals and denials (OMNI-SEC-010)."""
+    st = manager.store
+    return {"entries": st.audit_entries(session_id or None, min(max(limit, 1), 1000)) if st else []}
+
+
+@router.get("/sessions/{sid}/transitions")
+def transitions(sid: str) -> dict[str, Any]:
+    st = manager.store
+    return {"transitions": st.transitions(sid) if st else []}
+
+
 @router.get("/history")
 def history(limit: int = 100) -> dict[str, Any]:
     return {"sessions": manager.history(min(max(limit, 1), 500))}
@@ -194,8 +207,7 @@ def project_languages() -> dict[str, Any]:
 
 @router.get("/sessions")
 def list_sessions() -> dict[str, Any]:
-    items = sorted(manager.sessions.values(), key=lambda s: s.created, reverse=True)
-    return {"sessions": [s.summary() for s in items]}
+    return {"sessions": manager.listing()}
 
 
 @router.post("/sessions")

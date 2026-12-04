@@ -233,9 +233,9 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
             ))}
           </div>
           <div className="help">
-            {draft.mode === "ask" && "Reading is free; every edit and command waits for your approval."}
+            {draft.mode === "ask" && "Reading is free; every edit and command waits for your approval. Running the project tests is approved once per task."}
             {draft.mode === "auto" && "Edits and allowed commands run without asking. Dangerous commands stay blocked."}
-            {draft.mode === "readonly" && "The agent can look but never change files or run non-test commands."}
+            {draft.mode === "readonly" && "The agent can read files and git history; it never changes files or runs commands, including tests."}
           </div>
         </div>
 

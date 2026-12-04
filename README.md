@@ -4,7 +4,7 @@ A coding agent that runs on your own computer with local models through [Ollama]
 You describe a task, OMNI reads your project, proposes edits as diffs, runs the tests, and you approve or undo each change.
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
-Status: early release (v0.4.0). See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Status: early release (v0.5.0). See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Download
 
@@ -28,9 +28,9 @@ Click **More info → Run anyway**.
 1. Open **Settings**: choose the project folder (**Choose…** opens the folder dialog), the model and how much the agent may
    do on its own. Settings also shows whether your context size fits in GPU memory and recommends one.
    Approvals:
-   - **Ask first**: every edit and command waits for your approval.
+   - **Ask first**: every edit and command waits for your approval; running the project's tests is approved once per task.
    - **Auto**: allowed actions run; dangerous ones stay blocked.
-   - **Read-only**: questions only.
+   - **Read-only**: questions only; reads files and git history, never runs commands or tests.
 2. Type a task, e.g. "fix the failing test in tests/test_math.py".
 3. Review each proposed edit, approve or deny it, and use **Undo** to restore every file the run changed.
 
@@ -106,7 +106,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 ## Releasing
 
 Set `VERSION` in `scripts/build_app.py`, add a CHANGELOG entry, then commit and push `main`. After that, push a tag on its own:
-`git tag -a v0.4.1 -m "OMNI v0.4.1"` and `git push origin v0.4.1`. GitHub Actions tests the code, builds both packages and publishes the release.
+`git tag -a v0.5.1 -m "OMNI v0.5.1"` and `git push origin v0.5.1`. GitHub Actions tests the code, builds both packages and publishes the release.
 
 ## License
 

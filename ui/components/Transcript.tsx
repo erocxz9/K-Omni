@@ -36,11 +36,12 @@ function group(events: AgentEvent[]): (AgentEvent | Item)[] {
   return out;
 }
 
-export function Transcript({ session, events, onAnswer, onUndo }: {
+export function Transcript({ session, events, onAnswer, onUndo, onRerun }: {
   session: SessionSummary;
   events: AgentEvent[];
   onAnswer: (a: "yes" | "no" | "always") => void;
   onUndo: () => void;
+  onRerun?: () => void;
 }) {
   const lastApproval = [...events].reverse().find((e) => e.kind === "approval");
   const pending = session.status === "waiting" && lastApproval &&
@@ -105,12 +106,18 @@ export function Transcript({ session, events, onAnswer, onUndo }: {
             const files = (e.data.changed_files as string[] | undefined) ?? [];
             return (
               <div key={e.seq} className="summary-card">
-                <span className={`dot ${e.data.status === "done" ? "done" : "error"}`} />
-                <span>{e.data.status === "done" ? "Finished" : `Ended: ${String(e.data.status)}`}</span>
+                <span className={`dot ${e.data.status === "done" ? "done" : e.data.status === "interrupted" ? "waiting" : "error"}`} />
+                <span>{e.data.status === "done" ? "Finished" : e.data.status === "interrupted" ? "Interrupted"
+                  : `Ended: ${String(e.data.status)}`}</span>
                 {e.data.steps !== undefined && <span>· {String(e.data.steps)} steps</span>}
                 {files.length > 0 && <span>· changed {files.map((f) => <code key={f}>{f}</code>)}</span>}
                 <span className="spacer" />
                 {files.length > 0 && <button className="btn" onClick={onUndo}>Undo changes</button>}
+                {e.data.status === "interrupted" && onRerun && (
+                  <button className="btn" onClick={onRerun} title="Starts a new task with the same request; nothing from the interrupted run is replayed">
+                    Run again
+                  </button>
+                )}
                 {e.data.status !== "done" && <span style={{ width: "100%" }}>{e.message}</span>}
               </div>
             );

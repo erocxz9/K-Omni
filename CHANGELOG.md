@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-05 — v0.5.0 foundations (master requirements milestone v0.5a)
+### Security
+- **Project tests now need approval in "Ask first" mode**, once per task. Test files are project code, so a repository
+  could run anything through them. The final test check before "done" asks too; declining skips it and says so. Auto mode
+  is unchanged. **Read-only mode no longer runs tests** (it still reads files and git history).
+- **Append-only audit log** of tool calls, approval requests, decisions and policy denials (SQLite triggers block edits
+  and deletes). `GET /api/audit`.
+- New security regression tests: a repository README with injected instructions cannot make the agent use the network,
+  delete files, write outside the folder, read system files or push; API token/Host checks.
+### Reliability
+- **Database migrations**: schema version tracking, a backup copy before upgrading, and rollback on failure. A v0.4
+  history database upgrades with nothing lost.
+- **Task state saved as it happens**: every status change and event is written immediately, not only at the end.
+- **No replay after a restart**: a task that was running when OMNI closed is shown as *Interrupted* and never resumed
+  automatically. *Run again* only fills in the request; you press Enter to start a new run.
+- Past tasks from earlier runs appear in the sidebar and can be opened (read-only).
+
 ## 2026-12-05 — v0.4.0 visible and choosable
 ### Added
 - **Model source picker** (Settings): Ollama, LM Studio, llama.cpp, vLLM, Jan, LocalAI, KoboldCpp, TabbyAPI, or online

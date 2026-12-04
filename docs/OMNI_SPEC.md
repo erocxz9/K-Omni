@@ -471,6 +471,11 @@ languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python
   low-memory error; stale provider model list.
 - `pytest -q` → 138 passed, 1 skipped. UI build OK. Windows build self-check OK.
 
+**v0.5.0 (2026-12-05): master-requirements milestone v0.5a Foundations.** Migrations (`PRAGMA user_version`, backup,
+rollback); task transitions and events saved as they happen; restart → Interrupted, never replayed; test commands ask
+once per task (Ask) and are denied (Read-only); append-only audit log; injection/API security tests. `pytest -q` →
+149 passed, 1 skipped. Checked in the packaged app with a seeded v0.4 database. See CHANGELOG and docs/TASK_STATE.md.
+
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
 

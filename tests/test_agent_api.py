@@ -112,7 +112,16 @@ def test_session_edit_with_approval_then_undo(env):
     assert (project / "app.py").read_text(encoding="utf-8") == "x = 1\n"  # nothing applied before approval
 
     assert client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "yes"}).status_code == 200
+    # Ask mode: the final test check runs project code, so it asks once (D-029); declining skips the check
+    end = time.time() + 10
+    while time.time() < end and sum(e["kind"] == "approval" for e in manager.get(sid).events) < 2:
+        time.sleep(0.02)
+    test_ask = [e for e in manager.get(sid).events if e["kind"] == "approval"][-1]
+    assert test_ask["data"]["tool"] == "run_command" and "test" in test_ask["message"]
+    wait_status(manager, sid, {"waiting"})
+    assert client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no"}).status_code == 200
     s = wait_status(manager, sid, {"done"})
+    assert any("final test check was skipped" in e["message"] for e in s.events)
     assert s.result["changed_files"] == ["app.py"]
     assert (project / "app.py").read_text(encoding="utf-8") == "x = 2\n"
 

@@ -64,6 +64,15 @@ def denial_reason(argv: list[str]) -> str | None:
     return None
 
 
+def is_test_command(argv: list[str]) -> bool:
+    """A safe command that executes project code (a test runner), as opposed to reading git state."""
+    if not argv or not is_safe_command(argv):
+        return False
+    if _exe_name(argv[0]) == "git" or argv[1:] == ["--version"]:
+        return False
+    return True
+
+
 def is_safe_command(argv: list[str]) -> bool:
     """Commands that only run tests or read git state may run without approval."""
     if argv[0] == sys.executable:

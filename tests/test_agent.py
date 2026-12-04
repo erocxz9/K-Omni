@@ -151,9 +151,13 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(decide("write", "edit_file", {}, "ask").action, "ask")
         self.assertEqual(decide("write", "edit_file", {}, "auto").action, "allow")
         self.assertEqual(decide("write", "edit_file", {}, "readonly").action, "deny")
-        test_cmd = {"command": "python -m unittest"}
+        test_cmd = {"command": "python -m unittest"}  # runs project code (D-029)
+        self.assertEqual(decide("command", "run_command", test_cmd, "ask").action, "ask")
+        self.assertEqual(decide("command", "run_command", test_cmd, "ask").tag, "test")
+        self.assertEqual(decide("command", "run_command", test_cmd, "auto").action, "allow")
+        self.assertEqual(decide("command", "run_command", test_cmd, "readonly").action, "deny")
         for mode in ("ask", "auto", "readonly"):
-            self.assertEqual(decide("command", "run_command", test_cmd, mode).action, "allow")
+            self.assertEqual(decide("command", "run_command", {"command": "git status"}, mode).action, "allow")
         other = {"command": "python script.py"}
         self.assertEqual(decide("command", "run_command", other, "ask").action, "ask")
         self.assertEqual(decide("command", "run_command", other, "auto").action, "allow")

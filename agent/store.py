@@ -1,5 +1,11 @@
-"""SQLite persistence for sessions, events and benchmark results (FR-11). Standard library only."""
+"""SQLite persistence for sessions, events, task lifecycle, audit log and benchmark results. Standard library only.
+
+Schema versions are tracked with PRAGMA user_version and applied by ordered migrations (OMNI-DATA-001). Before an
+existing database is migrated, a copy is written next to it; a failed migration is rolled back (SQLite DDL is
+transactional) and the error is raised, so the old data is never half-converted.
+"""
 import json
+import shutil
 import sqlite3
 import threading
 import time
@@ -28,6 +34,33 @@ def default_path() -> Path:
     return config_dir() / "omni.db"
 
 
+MIGRATIONS: list[tuple[int, str]] = [
+    (1, SCHEMA),
+    (2, """
+ALTER TABLE sessions ADD COLUMN updated REAL;
+CREATE TABLE IF NOT EXISTS task_transitions (
+    session_id TEXT, seq INTEGER, state TEXT, reason TEXT, time REAL, PRIMARY KEY (session_id, seq));
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, session_id TEXT, kind TEXT, tool TEXT, decision TEXT,
+    detail_json TEXT);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
+    BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
+    BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+"""),
+]
+LATEST = MIGRATIONS[-1][0]
+
+# lifecycle state shown in history for each session status (OMNI-TASK-001); draft/planned arrive with workflows
+LIFECYCLE = {"running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
+             "error": "blocked", "max_steps": "blocked", "interrupted": "blocked"}
+UNFINISHED = ("running", "waiting")
+
+
+class MigrationError(RuntimeError):
+    pass
+
+
 class Store:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else default_path()
@@ -36,9 +69,92 @@ class Store:
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
+        self.backup_path: Path | None = None
+        self._migrate()
+
+    def schema_version(self) -> int:
+        return int(self._db.execute("PRAGMA user_version").fetchone()[0])
+
+    def _migrate(self) -> None:
         with self._lock:
-            self._db.executescript(SCHEMA)
+            version = self.schema_version()
+            has_tables = self._db.execute("SELECT count(*) FROM sqlite_master WHERE name='sessions'").fetchone()[0]
+            if version == 0 and has_tables:
+                version = 1  # a v0.3/v0.4 database: created by SCHEMA without a version number
+            pending = [(v, sql) for v, sql in MIGRATIONS if v > version]
+            if not pending:
+                return
+            if has_tables and str(self.path) != ":memory:":
+                self.backup_path = self.path.with_name(f"{self.path.name}.bak-v{version}-{int(time.time())}")
+                shutil.copy2(self.path, self.backup_path)
+            for v, sql in pending:
+                try:
+                    self._db.execute("BEGIN")
+                    for statement in [s.strip() for s in _split_sql(sql) if s.strip()]:
+                        self._db.execute(statement)
+                    self._db.execute(f"PRAGMA user_version = {int(v)}")
+                    self._db.execute("COMMIT")
+                except sqlite3.Error as exc:
+                    self._db.execute("ROLLBACK")
+                    raise MigrationError(f"database migration to version {v} failed ({exc}); "
+                                         f"your data is unchanged; a copy is at {self.backup_path}") from exc
+
+    # ---- task lifecycle (OMNI-TASK-001/002)
+    def add_event(self, session_id: str, e: dict[str, Any]) -> None:
+        self._exec("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?)",
+                   (session_id, e["seq"], e["kind"], e["message"], json.dumps(e.get("data", {}), default=str), e["time"]))
+
+    def transition(self, session_id: str, status: str, reason: str = "") -> None:
+        """Record a status change and keep the session row's status current."""
+        now = time.time()
+        with self._lock:
+            seq = self._db.execute("SELECT count(*) FROM task_transitions WHERE session_id=?", (session_id,)).fetchone()[0]
+            self._db.execute("INSERT INTO task_transitions VALUES (?,?,?,?,?)",
+                             (session_id, seq, LIFECYCLE.get(status, status), reason[:300], now))
+            self._db.execute("UPDATE sessions SET status=?, updated=? WHERE id=?", (status, now, session_id))
             self._db.commit()
+
+    def transitions(self, session_id: str) -> list[dict[str, Any]]:
+        return self._all("SELECT seq, state, reason, time FROM task_transitions WHERE session_id=? ORDER BY seq",
+                         (session_id,))
+
+    def interrupt_unfinished(self) -> list[str]:
+        """After a restart, tasks that were running are marked interrupted (blocked). They are never resumed or
+        replayed automatically; the user decides what to do next."""
+        ids = [r["id"] for r in self._all(f"SELECT id FROM sessions WHERE status IN {UNFINISHED}")]
+        for sid in ids:
+            with self._lock:
+                seq = self._db.execute("SELECT coalesce(max(seq), -1) + 1 FROM events WHERE session_id=?",
+                                       (sid,)).fetchone()[0]
+            msg = "interrupted: OMNI was closed while this task was running. It was not resumed automatically."
+            self.add_event(sid, {"seq": seq, "kind": "end", "message": msg, "time": time.time(),
+                                 "data": {"status": "interrupted", "summary": msg, "changed_files": []}})
+            self._exec("UPDATE sessions SET result_json=? WHERE id=?",
+                       (json.dumps({"status": "interrupted", "summary": msg, "changed_files": []}), sid))
+            self.transition(sid, "interrupted", "app restarted")
+        return ids
+
+    def session(self, session_id: str) -> dict[str, Any] | None:
+        rows = self._all("SELECT * FROM sessions WHERE id=?", (session_id,))
+        if not rows:
+            return None
+        r = rows[0]
+        r["result"] = json.loads(r.pop("result_json") or "null")
+        return r
+
+    # ---- audit log (append-only; OMNI-SEC-010)
+    def audit(self, session_id: str, kind: str, tool: str = "", decision: str = "", detail: dict | None = None) -> None:
+        self._exec("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json) VALUES (?,?,?,?,?,?)",
+                   (time.time(), session_id, kind, tool, decision, json.dumps(detail or {}, default=str)[:2000]))
+
+    def audit_entries(self, session_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+        if session_id:
+            rows = self._all("SELECT * FROM audit WHERE session_id=? ORDER BY id DESC LIMIT ?", (session_id, limit))
+        else:
+            rows = self._all("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))
+        for r in rows:
+            r["detail"] = json.loads(r.pop("detail_json") or "{}")
+        return rows
 
     def close(self) -> None:
         self._db.close()
@@ -55,9 +171,10 @@ class Store:
 
     # ---- sessions
     def save_session(self, s: dict[str, Any], events: list[dict[str, Any]] | None = None) -> None:
-        self._exec("INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?)",
+        self._exec("INSERT OR REPLACE INTO sessions (id, task, model, workspace, status, result_json, created, finished, "
+                   "updated) VALUES (?,?,?,?,?,?,?,?,?)",
                    (s["id"], s["task"], s["model"], s["workspace"], s["status"],
-                    json.dumps(s.get("result")), s.get("created", time.time()), s.get("finished")))
+                    json.dumps(s.get("result")), s.get("created", time.time()), s.get("finished"), time.time()))
         for e in events or []:
             self._exec("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?)",
                        (s["id"], e["seq"], e["kind"], e["message"], json.dumps(e.get("data", {}), default=str),
@@ -103,3 +220,19 @@ class Store:
         for r in rows:
             r["metrics"] = json.loads(r.pop("metrics_json") or "{}")
         return rows
+
+
+def _split_sql(sql: str) -> list[str]:
+    """Split a migration script into statements, keeping CREATE TRIGGER ... END; blocks whole."""
+    out, buf, in_trigger = [], [], False
+    for line in sql.splitlines():
+        buf.append(line)
+        upper = line.strip().upper()
+        if upper.startswith("CREATE TRIGGER"):
+            in_trigger = True
+        if (in_trigger and upper.endswith("END;")) or (not in_trigger and upper.endswith(";")):
+            out.append("\n".join(buf).rstrip(";"))
+            buf, in_trigger = [], False
+    if "".join(buf).strip():
+        out.append("\n".join(buf))
+    return out

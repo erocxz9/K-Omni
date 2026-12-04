@@ -6,7 +6,7 @@ from typing import Any, Callable, Protocol
 
 from agent.events import Event, EventSink, null_sink
 from agent.llm import ChatReply, LLMError, LLMTimeout
-from agent.policy import decide
+from agent.policy import Decision, decide
 from agent.schema import validate_args
 from agent.tools import SPECS_BY_NAME, TOOL_SPECS, Toolbox, native_tool_schemas
 
@@ -71,11 +71,28 @@ class Agent:
     def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
                  sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "",
                  verifier: Callable[[], tuple[bool, str]] | None = None) -> None:
-        self.verifier = verifier  # runs the project's tests when the model says it is done (LM-03, PF-06)
+        self.verifier = verifier
+        self.tests_approved = False  # Ask mode: test runs execute project code, so they are approved once per task  # runs the project's tests when the model says it is done (LM-03, PF-06)
         self.llm, self.toolbox, self.mode = llm, toolbox, mode
         self.system_extra = system_extra
         self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
+
+    def _may_verify(self) -> bool:
+        """In Ask mode the final test check also needs the once-per-task approval (D-029)."""
+        command = getattr(self.verifier, "command", "")
+        changed = getattr(self.verifier, "needs_run", lambda: True)()
+        if self.mode != "ask" or not command or self.tests_approved or not changed:
+            return True
+        args = {"command": command}
+        self._emit("approval", "approval needed: run the project's tests to check the result", tool="run_command",
+                   args=args, preview=f"$ {command}")
+        req = ApprovalRequest("run_command", args, f"$ {command}", "runs the project's test code; approved once for this task")
+        if self.approver and self.approver(req):
+            self.tests_approved = True
+            return True
+        self._emit("warn", "the final test check was skipped because test runs were not approved")
+        return False
 
     def _metrics(self, step: int, reply: ChatReply, seconds: float) -> None:
         """Per-step speed figures for the UI (E2): tokens, tokens/s, step time, context use."""
@@ -97,6 +114,8 @@ class Agent:
         if errors:
             return "error: invalid arguments: " + "; ".join(errors)
         decision = decide(spec["kind"], name, args, self.mode)
+        if decision.tag == "test" and self.tests_approved:
+            decision = Decision("allow", "test runs approved for this task")
         if decision.action == "deny":
             self._emit("warn", f"blocked {name}: {decision.reason}", tool=name)
             return f"DENIED by policy: {decision.reason}"
@@ -109,6 +128,8 @@ class Agent:
                 req = ApprovalRequest(name, args, preview.text, decision.reason)
                 if not (self.approver and self.approver(req)):
                     return "The user declined this action. Do not retry it; explain what you wanted or propose another way."
+                if decision.tag == "test":
+                    self.tests_approved = True
         return self.toolbox.run(name, args).output
 
     def run(self, task: str) -> AgentResult:
@@ -152,7 +173,8 @@ class Agent:
                 continue
             truncated_streak = 0
             if not reply.tool_calls:
-                if reply.content.strip() and self.verifier is not None and verify_retries < MAX_VERIFY_RETRIES:
+                if reply.content.strip() and self.verifier is not None and verify_retries < MAX_VERIFY_RETRIES \
+                        and self._may_verify():
                     ok, output = self.verifier()
                     if not ok:
                         verify_retries += 1

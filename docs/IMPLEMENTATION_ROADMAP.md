@@ -8,7 +8,7 @@ first. Every new surface consumes those services.
 | Milestone | Focus | Exit criteria | Status |
 |---|---|---|---|
 | v0.4.0 | Provider picker, speed bar, folder picker, GPU plan, WebView2 check | Released and checked | ✅ |
-| **v0.5a Foundations** | DB migrations; persisted task lifecycle; restart never replays; test-command approval (+ sandbox where available); audit log; threat-model tests | Old DB migrates with history intact; restart mid-task → Blocked + resume prompt; Ask mode asks before tests; injection fixtures can't trigger denied tools | **Next, awaiting approval** |
+| **v0.5a Foundations** | DB migrations; persisted task lifecycle; restart never replays; test-command approval (+ sandbox where available); audit log; threat-model tests | Old DB migrates with history intact; restart mid-task → Blocked + resume prompt; Ask mode asks before tests; injection fixtures can't trigger denied tools | ✅ v0.5.0 (sandbox split out, D-033) |
 | v0.5b Performance | Prompt reuse, fewer calls, time budgets, cap-doubling measurement, qwen3:8b, more tasks + held-out set, RAM/disk detection | Benchmark report vs 3/6 in 58 min, no regression | Planned |
 | v0.6 Desktop experience | Separate chat + promote-to-task; app icon/menu, readiness, single instance; diagnostics export; companion prototype; notifications | Chat can't use tools; companion reads state only; redacted export | Planned |
 | v0.7 Workflow engine | Schema, validator, stage execution, methodology selector with the ten authoritative methodologies | Each definition validated with run and failure tests | Planned |
