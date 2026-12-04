@@ -58,5 +58,12 @@ def test_security_no_hardcoded_secrets_or_paid_cloud_endpoints() -> None:
         content = path.read_text(encoding="utf-8", errors="ignore")
         for pat in secret_patterns:
             assert not pat.search(content), f"Potential hardcoded secret in {path}"
+        if path == repo / "agent" / "providers.py":
+            continue  # D-016: remote providers live only here, opt-in and marked remote (checked below)
         for host in banned_hosts:
             assert host not in content, f"Paid cloud endpoint {host} found in {path}"
+
+    from agent.providers import PRESETS
+    for name, preset in PRESETS.items():
+        if any(h in preset.base_url for h in banned_hosts) or preset.kind == "anthropic":
+            assert preset.remote and preset.key_env, f"remote provider {name} must be opt-in with a user key"

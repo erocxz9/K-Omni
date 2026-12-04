@@ -45,3 +45,32 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
       - run: npm run build
+  package:
+    needs: [backend, ui]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install dependencies
+        run: uv sync --frozen --python 3.12
+      - name: Build desktop app (UI export + PyInstaller + self-check)
+        run: uv run --frozen --python 3.12 python scripts/build_app.py --console
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omni-${{ runner.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz

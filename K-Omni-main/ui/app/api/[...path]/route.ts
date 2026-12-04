@@ -26,7 +26,7 @@ function refuse(request: Request): string | null {
   return null;
 }
 
-async function forward(request: Request, ctx: RouteContext<"/api/[...path]">): Promise<Response> {
+async function forward(request: Request, ctx: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const why = refuse(request);
   if (why) return Response.json({ detail: why }, { status: 403 });
   const { path } = await ctx.params;

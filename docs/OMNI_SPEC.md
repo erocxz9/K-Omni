@@ -117,7 +117,7 @@ No privileged or automatic system installs. Minimal dependencies: SQLite/FTS5 ra
 | FR-13 | Multi-language support: Python, Java, Rust, JS/TS, Go, C/C++, C#, extensible | 🟡 2.1: detection for all; tasks for Python, JS/TS, Java, Rust, C#; Go/C/C++ tasks ⬜ 2.2 |
 | FR-14 | Resume an interrupted session; checkpoint before edit batches; branch-per-task git workflow | ⬜ Phase 3 |
 | FR-15 | Conversation compaction when the context fills (basic trimming exists) | 🟡 |
-| FR-16 | Packaged app (`omni.exe` / Linux binary) that starts on a clean machine | ⬜ Phase 4 |
+| FR-16 | Packaged app (`omni.exe` / Linux binary) that starts on a clean machine | 🟡 v0.3: `scripts/build_app.py` → Windows zip (built + self-checked + UI smoke-tested here, 23 MB); Linux tar.gz + per-user `install.sh` built in CI only (not run on a real Linux machine yet); clean-machine test ⬜ |
 
 ### 5.2 Model behaviour and neural controls
 A trained model's architecture is fixed. These are the levels of change OMNI offers:
@@ -415,7 +415,20 @@ self-builder test args; 5 Windows-only test failures; WAL/SHM files in tree; mis
 languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python -m benchmarks --fake --set full` → 6/6 runnable pass,
 3 skipped (this PC has Python and Node; no JDK, Rust or .NET SDK). A no-op model fails all six, so the checks are real.
 
-**Not verified.** A task with a real model (none installed; real baseline for 2.1 still owed). Linux/WSL2 on a real machine. A packaged executable.
+**v0.3 (2026-12-04):**
+- **Providers** (`agent/providers.py`): OpenAI-compatible client for local servers (LM Studio, llama.cpp, vLLM, Jan, LocalAI,
+  KoboldCpp, TabbyAPI, Ollama `/v1`) and remote APIs (OpenAI, Gemini, Mistral, Groq, OpenRouter, DeepSeek); Claude via the official
+  `anthropic` SDK (optional install). Remote use needs `--yes-remote` and a key from the environment (D-016). Tested offline with fakes;
+  **no real remote run yet** (no keys on this PC; Claude Pro login cannot be reused for API calls).
+- **Desktop app** (`omni_desktop.py`): one process serves the static UI export and only the agent API; per-launch token kept server-side;
+  same loopback/same-origin rules as the Next proxy. `dist/omni/omni.exe` launched here: Ollama connected, models listed, settings saved.
+- `pytest -q` → **118 passed, 1 skipped**.
+- **First real-model numbers (qwen3:4b Q4_K_M, partial, run still in progress at commit time):** of the first 5 runnable tasks, 2 passed
+  (js-add-chunk, py-bugfix-average), 3 failed; 5–23 min per task because the model spills from the 4 GB GPU to the CPU (§5.12).
+  Full results are in the OMNI database (`python -m benchmarks` history) once the run ends. qwen3:8b not run yet.
+
+**Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (packaging runs in CI only). Packaged app on a clean machine.
+A full agent task inside the packaged app with a real model (owner will test).
 
 **Phase tracker** (master directive phases → status): 0 audit ✅ · 1 portable foundation ✅ (Linux run pending) · 2 inference provider ✅ (no real
 model run yet) · 3 MCP 🟡 (servers hardened; Claude Code ↔ MCP worker not wired) · 4 orchestration 🟡 (sessions/approvals; no complexity router) ·
@@ -485,6 +498,8 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 | D-018 | 2026-12-04 | Ten user-selectable learning and working methodologies, incl. RLHF and RACD (owner) | §5.4, LM-15; each measured and gated |
 | D-019 | 2026-12-04 | Calibration preview and efficiency dashboard (owner) | AC-13..20; Calibrate and Efficiency tabs |
 | D-020 | 2026-12-04 | Speed is a first-class goal; speed work moves ahead of more benchmark tasks (owner) | §5.12; step 2.2 is now speed, task expansion becomes 2.2b; every later step reports time as well as quality |
+| D-021 | 2026-12-04 | Packaged app = one Python process serving a static UI export; no Node.js at runtime; legacy control plane (litellm) left out of the app (Claude) | `omni_desktop.py`, `scripts/build_app.py`; dev mode (`scripts/start.py`) unchanged |
+| D-022 | 2026-12-04 | Remote and paid API setup (keys, billing) is the user's responsibility; OMNI only reads keys from the environment (owner) | Supersedes asking for keys in-session |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
 ## 10. Risks and open issues

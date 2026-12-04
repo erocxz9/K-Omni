@@ -1,13 +1,5 @@
+# Thin launcher: builds the OMNI desktop app (dist\omni\omni.exe + zip). Logic lives in build_app.py.
 $ErrorActionPreference = "Stop"
 $RepoDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $RepoDir
-
-uv run --with pyinstaller pyinstaller `
-  --noconfirm --clean --onedir `
-  --name omni `
-  --add-data "core/gateway/litellm_config.yaml;core/gateway" `
-  --add-data "skills;skills" `
-  omni_app.py
-
-Compress-Archive -Path "dist\omni\*" -DestinationPath "dist\omni-win64.zip" -Force
-Write-Host "Built dist\omni-win64.zip"
+uv run --frozen --python 3.12 python scripts/build_app.py @args

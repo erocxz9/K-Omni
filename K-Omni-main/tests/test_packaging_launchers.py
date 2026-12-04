@@ -52,8 +52,12 @@ def test_onedir_and_multi_distro_installers_exist_and_valid_utf8() -> None:
     install_sh = (repo / "scripts" / "install.sh").read_text(encoding="utf-8")
     install_ps1 = (repo / "scripts" / "install.ps1").read_text(encoding="utf-8")
 
-    assert "--onedir" in build_sh and "omni-linux-x64.tar.gz" in build_sh
-    assert "--onedir" in build_ps1 and "omni-win64.zip" in build_ps1
+    build_py = (repo / "scripts" / "build_app.py").read_text(encoding="utf-8")
+    assert "build_app.py" in build_sh and "build_app.py" in build_ps1  # thin launchers
+    assert "--onedir" in build_py and "windows-x64.zip" in build_py and "linux-{arch}.tar.gz" in build_py
+    install_lines = build_py.split("LINUX_INSTALL")[1].split('"""')[1].splitlines()
+    assert not any("sudo" in ln for ln in install_lines if not ln.lstrip().startswith("#"))  # per-user install only
+    assert "omni_desktop.py" in build_py
     for pkg_mgr in ("apt-get", "dnf", "pacman", "zypper", "apk"):
         assert pkg_mgr in install_sh
     assert "uv sync" in install_ps1

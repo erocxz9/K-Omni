@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-04 — v0.3 benchmark, providers and packaged app
+### Added
+- Phase 2.1: SQLite store (`agent/store.py`), language detection and network-free test runners (`agent/languages.py`),
+  `output_language` setting, benchmark harness (`python -m benchmarks`) with 9 tasks in Python, JS/TS, Java, Rust and C#,
+  fake-model benchmark in CI.
+- Providers (`agent/providers.py`): local OpenAI-compatible servers, remote APIs (OpenAI, Gemini, Mistral, Groq, OpenRouter,
+  DeepSeek) and Claude (official SDK, optional). `python -m benchmarks --provider ...`.
+- Packaged desktop app: `omni_desktop.py` + `scripts/build_app.py` (Windows zip / Linux tar.gz with per-user `install.sh`);
+  CI `package` job builds both.
+- Spec: speed and time optimisation (§5.12, PF-01..12), sub-agents, output languages, plugins, 10 methodologies, calibration
+  dashboard; decisions D-015..D-022.
+### Changed
+- UI builds in two modes (`OMNI_EXPORT=1` for the static desktop export).
+- Security test allows remote endpoints only in `agent/providers.py`, which must mark them opt-in.
+
 ## 2026-12-04 — v0.2 desktop app and repository repair
 ### Added
 - Desktop app: Next.js UI (`K-Omni-main/ui/`) with sessions sidebar, live transcript, diff-based approval cards,

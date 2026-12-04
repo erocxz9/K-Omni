@@ -1,0 +1,133 @@
+"""Build the OMNI desktop app for the current OS (FR-16).
+
+Windows -> dist/omni/omni.exe + dist/omni-<version>-windows-x64.zip
+Linux   -> dist/omni/omni     + dist/omni-<version>-linux-x64.tar.gz (contains install.sh: per-user install, no sudo)
+
+Steps: static UI export (Next.js) -> PyInstaller one-folder bundle -> archive. PyInstaller is fetched into a temporary
+uv environment for the build only; it is not added to the project. Node.js is needed to build, not to run.
+
+Usage: python scripts/build_app.py [--skip-ui] [--console]
+"""
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _common import PYTHON_VERSION, ROOT, UI_DIR, say, which  # noqa: E402
+
+VERSION = "0.3.0"
+SEP = ";" if os.name == "nt" else ":"
+
+
+def run(cmd: list[str], cwd: Path, env: dict | None = None) -> None:
+    say("INFO", " ".join(cmd))
+    subprocess.run(cmd, cwd=str(cwd), env=env, check=True, shell=False)
+
+
+def build_ui() -> None:
+    npm = which("npm")
+    if not npm:
+        raise SystemExit("npm not found: install Node.js 20+ to build the UI")
+    if not (UI_DIR / "node_modules").exists():
+        run([npm, "ci"], UI_DIR)
+    env = dict(os.environ, OMNI_EXPORT="1", NEXT_TELEMETRY_DISABLED="1")
+    shutil.rmtree(UI_DIR / "out", ignore_errors=True)
+    run([npm, "run", "build"], UI_DIR, env)
+    if not (UI_DIR / "out" / "index.html").exists():
+        raise SystemExit("UI export failed: ui/out/index.html missing")
+
+
+def build_bundle(console: bool) -> Path:
+    uv = which("uv")
+    if not uv:
+        raise SystemExit("uv not found: run scripts/bootstrap first")
+    data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks")]
+    cmd = [uv, "run", "--frozen", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller",
+           "--noconfirm", "--clean", "--onedir", "--name", "omni",
+           "--collect-submodules", "uvicorn", "--collect-submodules", "agent", "--collect-submodules", "benchmarks",
+           "--collect-submodules", "webview",
+           "--exclude-module", "tkinter", "--exclude-module", "litellm", "--exclude-module", "dashboard",
+           "--exclude-module", "core.orchestrator", "--exclude-module", "core.gateway", "--exclude-module", "learning", "--exclude-module", "evolution"]
+    if not console:
+        cmd.append("--windowed")
+    for src, dst in data:
+        if (ROOT / src).exists():
+            cmd += ["--add-data", f"{src}{SEP}{dst}"]
+    cmd.append("omni_desktop.py")
+    run(cmd, ROOT)
+    out = ROOT / "dist" / "omni"
+    if not out.exists():
+        raise SystemExit("PyInstaller did not produce dist/omni")
+    return out
+
+
+LINUX_INSTALL = """#!/bin/sh
+# Per-user install of OMNI: no sudo, nothing outside your home folder.
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEST="${XDG_DATA_HOME:-$HOME/.local/share}/omni"
+BIN="$HOME/.local/bin"
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p "$DEST" "$BIN" "$APPS"
+rm -rf "$DEST/app"
+cp -R "$HERE/omni" "$DEST/app"
+chmod +x "$DEST/app/omni"
+ln -sf "$DEST/app/omni" "$BIN/omni"
+cat > "$APPS/omni.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=OMNI
+Comment=Local AI coding agent
+Exec=$DEST/app/omni
+Terminal=false
+Categories=Development;
+EOF
+echo "OMNI installed. Run 'omni' (make sure $BIN is on your PATH) or open it from your applications menu."
+echo "Needs Ollama (or another local model server) running: https://ollama.com"
+echo "Uninstall: rm -rf \\"$DEST\\" \\"$BIN/omni\\" \\"$APPS/omni.desktop\\""
+"""
+
+
+def archive(bundle: Path) -> Path:
+    dist = bundle.parent
+    if os.name == "nt":
+        path = dist / f"omni-{VERSION}-windows-x64.zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in bundle.rglob("*"):
+                z.write(f, Path("omni") / f.relative_to(bundle))
+        return path
+    install = dist / "install.sh"
+    install.write_text(LINUX_INSTALL, encoding="utf-8", newline="\n")
+    install.chmod(0o755)
+    arch = platform.machine().lower().replace("amd64", "x64").replace("x86_64", "x64")
+    path = dist / f"omni-{VERSION}-linux-{arch}.tar.gz"
+    with tarfile.open(path, "w:gz") as t:
+        t.add(bundle, arcname="omni-dist/omni")
+        t.add(install, arcname="omni-dist/install.sh")
+    return path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Build the OMNI desktop app")
+    ap.add_argument("--skip-ui", action="store_true", help="reuse an existing ui/out export")
+    ap.add_argument("--console", action="store_true", help="keep a console window (debugging)")
+    args = ap.parse_args()
+    if not args.skip_ui:
+        build_ui()
+    bundle = build_bundle(args.console)
+    exe = bundle / ("omni.exe" if os.name == "nt" else "omni")
+    say("INFO", f"self-check: {exe} --check")
+    subprocess.run([str(exe), "--check", "--no-window"], check=True, timeout=180, shell=False)
+    out = archive(bundle)
+    say("OK", f"built {out} ({out.stat().st_size / 1e6:.0f} MB)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
