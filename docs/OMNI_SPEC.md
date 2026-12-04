@@ -442,7 +442,18 @@ languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python
 - **Bugs fixed in this round:** the harness dropped the agent's error message; a request timeout ended the whole task; a capped
   reply counted as "done"; the agent could finish without passing tests; a connect failure was mislabelled as a slow model (caught by tests).
 
-**Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (packaging runs in CI only). Packaged app on a clean machine.
+**v0.3.2 / v0.3.3 (2026-12-05): repository and distribution.**
+- Repository published at https://github.com/erocxz9/K-Omni. The nested `K-Omni-main/` folder was flattened, which also moved the CI
+  workflow to `.github/workflows/` at the root, where GitHub runs it (it had never run before). First GitHub CI run: tests and UI build
+  pass on Ubuntu and Windows.
+- Distribution (D-023): pushing a `v*` tag runs the `release` job, which builds the Windows and Linux packages on GitHub and attaches
+  them to a GitHub Release with stable names. README download link:
+  `https://github.com/erocxz9/K-Omni/releases/latest/download/omni-windows-x64.zip`.
+- Clean-up: local user names removed from stored benchmark results; Next.js starter README removed. Local Windows build of v0.3.2 passed
+  its self-check after the flatten; `pytest -q` → 124 passed, 1 skipped.
+- The v0.3.2 tag did not start a workflow run (pushed together with `main`); v0.3.3 is the first tag released through CI.
+
+**Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
 
 **Phase tracker** (master directive phases → status): 0 audit ✅ · 1 portable foundation ✅ (Linux run pending) · 2 inference provider ✅ (no real
@@ -515,6 +526,7 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 | D-020 | 2026-12-04 | Speed is a first-class goal; speed work moves ahead of more benchmark tasks (owner) | §5.12; step 2.2 is now speed, task expansion becomes 2.2b; every later step reports time as well as quality |
 | D-021 | 2026-12-04 | Packaged app = one Python process serving a static UI export; no Node.js at runtime; legacy control plane (litellm) left out of the app (Claude) | `omni_desktop.py`, `scripts/build_app.py`; dev mode (`scripts/start.py`) unchanged |
 | D-022 | 2026-12-04 | Remote and paid API setup (keys, billing) is the user's responsibility; OMNI only reads keys from the environment (owner) | Supersedes asking for keys in-session |
+| D-023 | 2026-12-05 | Users download the packaged app from GitHub Releases, built by CI from a version tag; built binaries are never committed to git (Claude, owner asked for a download without cloning) | `release` job in `omni-ci.yml`; README download link; code signing not done yet |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
 ## 10. Risks and open issues
@@ -534,17 +546,25 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 - Sub-agents and costly methodologies (best-of-N, tree search) multiply run time on CPU. Mitigations: cost estimates before running, presets, RAM-aware scheduling.
 - Methodology combinations can interact badly. Mitigations: compatibility rules in the selector and ablation results (AC-17).
 
-**Known issues (v0.2)**
-1. No real-model run yet.
-2. Sessions are in memory only (fixed by FR-11).
+**Known issues**
+1. ~~No real-model run yet~~: qwen3:4b runs recorded in §7.
+2. ~~Sessions in memory only~~: SQLite store since step 2.1.
 3. Force-killing `start.py` can leave the Node server holding its port; Ctrl+C or closing the window is clean.
 4. Legacy Docker pipeline uses LangGraph and Kali-specific prompts.
 5. `AGENTS.md` and `PREREQUISITES.md` partly describe the older Kali/CLI focus.
 6. ~~Nested folder~~: flattened in v0.3.2.
+7. The Windows exe is not code-signed (SmartScreen warning on first run).
 
-**Owner actions pending:** approve Phase 2 (and the Phase 3 outline) · pull models · decide on flattening · optionally install the runtimes you want supported first (llama.cpp, LM Studio, Foundry Local, …) for 2.5+.
+**Owner actions pending:** approve Phase 2 (and the Phase 3 outline) · pull models · optionally install the runtimes you want supported first (llama.cpp, LM Studio, Foundry Local, …) for 2.5+.
 
 ## 11. How to run, test and contribute
+**Users:** download `omni-windows-x64.zip` from the latest GitHub Release, unzip, run `omni\omni.exe` (Ollama required).
+Linux: `omni-linux-x64.tar.gz`, then `./install.sh` (per-user, no sudo).
+
+**Releasing:** set `VERSION` in `scripts/build_app.py`, add a CHANGELOG entry, commit, then push a tag on its own:
+`git tag -a vX.Y.Z -m "OMNI vX.Y.Z"; git push origin vX.Y.Z`. CI tests, builds both packages and publishes the Release.
+
+**Developers:**
 ```powershell
 .\scripts\bootstrap.ps1          # once: Python env (uv, 3.12) + UI install/build
 .\scripts\doctor.ps1             # read-only diagnostics
