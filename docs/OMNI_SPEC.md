@@ -21,7 +21,7 @@ files. They remain in git history (commit `62573f7` and earlier).
 3. Roles
 4. Environment and constraints
 5. Requirements (functional, model behaviour, accuracy & calibration dashboard, methodologies, non-functional, security, runtimes,
-   frontier-class capabilities, sub-agents, output languages, connectors/skills/plugins)
+   frontier-class capabilities, sub-agents, output languages, connectors/skills/plugins, speed and time optimisation)
 6. Current architecture
 7. Current status and verification
 8. Development plan (Phase 2 in detail, Phase 3 capability parity and extensibility, later phases)
@@ -34,7 +34,7 @@ files. They remain in git history (commit `62573f7` and earlier).
 
 ## 1. How to use this document
 - **Starting a session:** read §7 (status) and §8 (the next step), then the requirements that step touches.
-- **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`, `PR-…`, `FC-…`, `SA-…`, `OL-…`, `PL-…`) are stable. Refer to them in commits and tests.
+- **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`, `PR-…`, `FC-…`, `SA-…`, `OL-…`, `PL-…`, `PF-…`) are stable. Refer to them in commits and tests.
 - **Status values:** ✅ Done (verified) · 🟡 Partial · ⬜ Planned · ⛔ Out of scope.
 - **Updating:** when a step finishes, update its requirement statuses, §7 and §8, and add a §9 entry for any decision. Keep the CHANGELOG
   for release notes. Don't create new planning files; extend this one.
@@ -60,6 +60,7 @@ from their own machine, with no paid APIs, and lets users tune, measure and impr
 9. **User choice everywhere:** output programming and natural languages (§5.10); learning and working methodologies (§5.4);
    connectors, skills and plugins, including paid services the user chooses (§5.11).
 10. **Calibration you can see:** a preview and efficiency dashboard showing how each setting changes results (§5.3).
+11. **Fast enough to use:** a quick task in minutes, not tens of minutes, on an 8 GB laptop with a 4 GB GPU (§5.12).
 
 **How we compete with frontier models (honest framing).** On an 8 GB laptop a local 2B–9B model doesn't reason as well as a frontier model.
 OMNI closes the gap where it can be closed:
@@ -344,6 +345,31 @@ Users extend OMNI with what they need, including paid third-party services they 
 | PL-11 | Usage and cost tracking for paid connectors (calls, tokens, estimated cost from rates the user enters) shown on the dashboard, with optional budget limits | ⬜ 3.8 |
 | PL-12 | Plugin output is untrusted: it can't change permission modes, approve actions or alter other plugins' permissions (prompt-injection defence) | ⬜ 3.7 |
 
+### 5.12 Speed and time optimisation
+Measured on the reference PC (i5-12500H, 8 GB RAM, RTX 3050 Laptop 4 GB): `qwen3:4b` Q4_K_M with `num_ctx` 8192 loads as 4.2 GB, of
+which only 2.7 GB fits in VRAM. The rest runs on the CPU, and benchmark tasks take 13–16 minutes each. Main causes: CPU/GPU split, qwen3's
+default thinking output, a large context re-read every step, and long tool schemas. Targets: a quick-set task under 3 minutes with a 4B model,
+first token under 5 s on a warm model.
+
+| ID | Requirement | Status |
+|---|---|---|
+| PF-01 | **Fit-to-GPU planner:** from model size, quantization, `num_ctx` and KV-cache type, estimate VRAM/RAM; pick the largest context that keeps the model fully on the GPU; warn when layers would spill to the CPU and show the expected slowdown | ⬜ 2.2 |
+| PF-02 | **Thinking control:** `think` off / low / medium / high per profile and per task (Ollama `think`; `/no_think` fallback for models without it). Default *off* for tool steps, *on* for planning and hard retries | ⬜ 2.2 |
+| PF-03 | **Runtime speed settings** surfaced and explained: flash attention and KV cache q8_0/q4_0 (`OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`), `num_gpu` layers, `num_thread`, `num_batch`, `keep_alive` (model stays loaded between steps), `num_predict` cap per step | ⬜ 2.2 |
+| PF-04 | **Prompt-prefix reuse:** stable system prompt + tool list first so the runtime's prompt cache is reused; compact tool schemas; tool outputs trimmed to what the step needs | ⬜ 2.2 |
+| PF-05 | **Context discipline:** small default context (4096) with retrieval/compaction instead of a large window (FC-16); context grows only when a step needs it | ⬜ 2.2 |
+| PF-06 | **Fewer model calls:** batch read-only tool calls in one step; deterministic actions (running tests after an edit, listing files at start) done by OMNI without a model round-trip; early stop when tests pass | ⬜ 2.2 |
+| PF-07 | **Model routing by step:** a small fast model for reading, searching and summaries; the larger model only for edits and planning (FC-09). One model loaded at a time unless both fit in memory | ⬜ 3.5 |
+| PF-08 | **Speculative decoding** with a draft model where the runtime supports it (llama.cpp `--spec-draft-model`, vLLM) — measured, not assumed | ⬜ 2.5 |
+| PF-09 | **Time budgets:** per-task wall-clock budget and per-step token budget; the UI shows elapsed time, ETA and tokens/s live; a budget hit stops cleanly with partial results | ⬜ 2.2 |
+| PF-10 | **Speed benchmark mode:** prompt tokens/s, generation tokens/s, first-token latency, load time and VRAM/RAM split per model and setting, saved to the store and shown on the Efficiency tab (AC-16) | ⬜ 2.2 |
+| PF-11 | **Speed presets:** *Fastest* (think off, 4K context, q8 KV cache, fully on GPU), *Balanced*, *Best quality*; the preview (AC-14) shows the time/quality trade-off before applying | ⬜ 2.3 |
+| PF-12 | Methodology cost control: best-of-N, tree search and sub-agents show estimated time before running and respect the time budget (LM-15, SA-04) | ⬜ 2.7 |
+
+**Quick wins to try now (owner, no code needed):** set the user environment variables `OLLAMA_FLASH_ATTENTION=1` and
+`OLLAMA_KV_CACHE_TYPE=q8_0`, then restart Ollama; use a 4096 context; prefer `qwen3:4b` over `qwen3:8b` on this GPU (8B Q4 is 5.2 GB and
+cannot fit in 4 GB VRAM).
+
 ## 6. Current architecture
 ```
  pywebview window / browser
@@ -404,12 +430,13 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 | Step | Delivers | Requirements | Done when |
 |---|---|---|---|
 | 2.1 | SQLite store; language detection + test-runner policy; output-language preference (basic); benchmark harness; Python, Java, Rust, JS/TS tasks; CI fake-model run | FR-11, FR-12, FR-13, SR-04, OL-01, OL-03, AC-01..03, AC-05, AC-06, AC-12 | Same seed gives the same results; **real baseline for qwen3.5:4b and 2b** on installed toolchains |
-| 2.2 | Go, C/C++, C# tasks; held-out set | FR-13, AC-01..04 | ≥ 40 tasks; missing toolchains reported as skipped |
-| 2.3 | Profiles, Model tab, capability check, memory estimate, `/api/create` builds; language chip, style tools, response language | MB-01..05, MB-10, OL-02, OL-05, OL-06 | Each option round-trips; unsupported options hidden |
+| 2.2 | **Speed first:** fit-to-GPU planner, thinking control, runtime speed settings, prompt-prefix reuse, small context, fewer model calls, time budgets, speed benchmark | PF-01..06, PF-09, PF-10 | Quick-set task time on qwen3:4b cut by at least 3× against the 2.1 baseline with pass rate not lower; model fully on GPU at the chosen context |
+| 2.2b | Go, C/C++, C# tasks; held-out set | FR-13, AC-01..04 | ≥ 40 tasks; missing toolchains reported as skipped |
+| 2.3 | Profiles, Model tab, capability check, memory estimate, `/api/create` builds; language chip, style tools, response language; speed presets | MB-01..05, MB-10, OL-02, OL-05, OL-06, PF-11 | Each option round-trips; unsupported options hidden |
 | 2.4 | Dashboard panel: Live, **Calibrate** (preview before apply, sweeps, impact), Benchmark A/B, **Efficiency**, Trends; per-language results; export | AC-07..16, AC-20, OL-07 | Numbers match the database; a preview and a sweep run end-to-end in the UI |
-| 2.5 | Provider interface + runtimes (llama.cpp, LM Studio, vLLM, Foundry Local, KoboldCpp/llamafile, Jan/LocalAI, TabbyAPI, generic OpenAI-compatible); runtime picker; capability report; model catalogue; llama.cpp advanced samplers, KV cache, RoPE, LoRA strength | PR-01..09, PR-11..16, MB-06, MB-07, MB-09 | Same benchmark task runs on every installed runtime; LoRA strength changes per request; catalogue filled from measured results |
+| 2.5 | Provider interface + runtimes (incl. speculative decoding, PF-08) (llama.cpp, LM Studio, vLLM, Foundry Local, KoboldCpp/llamafile, Jan/LocalAI, TabbyAPI, generic OpenAI-compatible); runtime picker; capability report; model catalogue; llama.cpp advanced samplers, KV cache, RoPE, LoRA strength | PR-01..09, PR-11..16, MB-06, MB-07, MB-09 | Same benchmark task runs on every installed runtime; LoRA strength changes per request; catalogue filled from measured results |
 | 2.6 | Steering-vector builder, strength and layer controls | MB-08 | Preset vector built, applied, A/B-measured, removed cleanly |
-| 2.7 | Methodology selector; in-context/skills, RACD, verify & retry, best-of-N, Reflexion | LM-01..03, LM-10, LM-11, LM-15 | Each one measured against the baseline, with the result recorded |
+| 2.7 | Methodology selector; in-context/skills, RACD, verify & retry, best-of-N, Reflexion; time estimates and budgets | LM-01..03, LM-10, LM-11, LM-15, PF-12 | Each one measured against the baseline, with the result recorded |
 | 2.8 | Prompt optimisation, steering from feedback, preference data, plan-and-execute, tree search, evaluation gate, methodology attribution | LM-04..06, LM-08, LM-12, LM-13, AC-17, SR-10 | Promotion happens only through the gate; held-out results recorded |
 | 2.9 | Fine-tuning tiers A–D (export/import first); RLHF pipeline; teacher→student distillation | LM-07, LM-09, LM-14, SR-09 | Tier detected correctly (this PC = B); import path benchmarked |
 
@@ -457,6 +484,7 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 | D-017 | 2026-12-04 | Users choose output programming language(s) and the natural language of responses (owner) | §5.10; project's detected language wins unless the user confirms otherwise |
 | D-018 | 2026-12-04 | Ten user-selectable learning and working methodologies, incl. RLHF and RACD (owner) | §5.4, LM-15; each measured and gated |
 | D-019 | 2026-12-04 | Calibration preview and efficiency dashboard (owner) | AC-13..20; Calibrate and Efficiency tabs |
+| D-020 | 2026-12-04 | Speed is a first-class goal; speed work moves ahead of more benchmark tasks (owner) | §5.12; step 2.2 is now speed, task expansion becomes 2.2b; every later step reports time as well as quality |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
 ## 10. Risks and open issues
