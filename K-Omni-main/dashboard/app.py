@@ -17,7 +17,23 @@ from mcp_servers.desktop_ops.server import (
     list_listening_ports,
 )
 
+from agent.api import LOOPBACK_HOSTS, router as agent_router
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
 app = FastAPI(title="OMNI Local Control Plane")
+
+
+@app.middleware("http")
+async def loopback_only(request: Request, call_next):
+    """Reject requests whose Host is not loopback (blocks DNS-rebinding access to legacy endpoints)."""
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].lower()
+    if host and host not in LOOPBACK_HOSTS and host != "testserver":
+        return JSONResponse({"detail": "requests must target a loopback host"}, status_code=403)
+    return await call_next(request)
+
+
+app.include_router(agent_router)
 app.include_router(planner_router)
 app.include_router(extensions_router)
 REPO_ROOT = Path(__file__).resolve().parents[1]

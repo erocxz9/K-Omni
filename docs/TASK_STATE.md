@@ -2,45 +2,36 @@
 
 Last updated: 2026-12-04
 
-## Current phase
-Phase 0 audit complete — see `docs/PHASE0_AUDIT.md`. Phase 1 blocked on owner actions (audit §7).
+## Current state
+Repository repaired and v0.2 desktop app built (Windows verified). See `CHANGELOG.md`, `docs/DECISIONS.md`,
+`K-Omni-main/docs/DESKTOP_APP.md`. Phase 0 audit: `docs/PHASE0_AUDIT.md`.
 
-## Phase tracker
+## Phase tracker (master directive §11)
 | Phase | Name | Status |
 |---|---|---|
-| 0 | Repository and environment audit | Done 2026-12-04 |
-| 1 | Portable project foundation | Not started |
-| 2 | Local inference provider | Not started |
-| 3 | MCP integration | Not started |
-| 4 | Task orchestration and routing | Not started |
-| 5 | Restricted execution and validation | Not started |
-| 6 | Persistent memory | Not started |
+| 0 | Repository and environment audit | Done |
+| 1 | Portable project foundation | Done for Windows: bootstrap/doctor/start, `.python-version`, CI matrix. Linux run not yet verified on a machine |
+| 2 | Local inference provider | Done: `agent/llm.py` (native tools + JSON fallback), `agent/ollama_admin.py`. Not yet run on a real model here |
+| 3 | MCP integration | Existing servers hardened; Claude Code ↔ MCP worker wiring not built |
+| 4 | Task orchestration and routing | Agent sessions + approvals done; complexity/risk router not built |
+| 5 | Restricted execution and validation | Jail, deny rules, approvals, undo done; OS-level sandbox not built |
+| 6 | Persistent memory | Not started (sessions are in-memory) |
 | 7 | RACD | Not started |
-| 8 | Feedback and evaluation | Not started |
+| 8 | Feedback and evaluation | Not started (no coding benchmark yet) |
 | 9 | Advanced agents and GPU support | Not started |
 
-## Completed work
-- 2026-12-04: Split project instructions. Full directive preserved verbatim in
-  `docs/MASTER_ENGINEERING_DIRECTIVE.md`; `CLAUDE.md` reduced to identity, principles,
-  security, platform rules and a pointer to the directive. No application code changed.
+## Verified (2026-12-04, Windows 11)
+- `uv run --python 3.12 pytest -q` → 99 passed, 1 skipped.
+- `npm run build` (ui) succeeds; `scripts/doctor.ps1` reports ready.
+- Live UI run against a scripted fake Ollama: list → read → edit approval with diff → applied → Undo restored the file.
 
-## Initial observations (to confirm in Phase 0)
-- Existing code lives in a nested folder `K-Omni-main/K-Omni-main/` (core, dashboard, evolution,
-  learning, mcp_servers, memory, scripts, skills, tests, workspace; ~82 files). Workspace root holds
-  only `CLAUDE.md` and `docs/`. Not a Git repository yet.
-- Existing `K-Omni-main/AGENTS.md` (OMNI v0.2 rules) conflicts with the directive: Kali-specific
-  base images/launchers and `~/omni` paths, 4.5 GB VM baseline, "never use cloud APIs", LiteLLM
-  gateway, `graph.py` orchestration. Needs a migration decision in Phase 0, not silent removal.
-- Source archives in Downloads (files.zip, files (1).zip, K-Omni-main.zip, two .docx plans) not yet reviewed.
-
-- 2026-12-04: Phase 0 audit. Baseline tests (Python 3.12 via uv): 35 passed, 5 failed (Windows path/command
-  portability). No Qwen model installed; Docker/WSL absent; repo not under Git. 4 security defects logged.
-
-## Open decisions
-- `ollama pull qwen3.5:2b` (owner).
-- Approve `git init` + baseline commit before Phase 1.
-- Flatten the nested `K-Omni-main/` folder or keep it as the project root?
-- Reconcile `AGENTS.md`/`PREREQUISITES.md` ("no cloud", Kali-only) with the directive.
+## Open items
+- No Ollama model installed on this machine: owner to pull one (from Settings, or `ollama pull qwen3.5:4b`) and run a real task.
+- Linux verification (Kali/Ubuntu) and WSL2 not run.
+- Sessions not persisted (Phase 3 of plan v2 / directive Phase 6).
+- Legacy Docker pipeline still depends on LangGraph (D-006).
+- Code lives in nested `K-Omni-main/`; flattening not decided.
+- `AGENTS.md`/`PREREQUISITES.md` inside the project still describe the older Kali/agent CLI focus in places.
 
 ## Next step
-Phase 1 (portable foundation + filesystem jail fix), per `docs/PHASE0_AUDIT.md` §6, after Git baseline.
+Owner runs a real task with a pulled model; then benchmark (plan v2 Phase 2) and persistent sessions.

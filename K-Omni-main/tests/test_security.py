@@ -32,7 +32,8 @@ def test_security_desktop_action_rejects_forged_and_unapproved_tokens(tmp_path) 
         run_desktop_action("open_dashboard_url", "forged-token-999", tasks_db=str(db_file))
 
 
-def test_security_shell_injection_blocked_by_argument_list(tmp_path) -> None:
+def test_security_shell_injection_blocked_by_argument_list(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("OMNI_WORKSPACE", str(tmp_path))
     marker = tmp_path / "pwned.txt"
     cmd = f'"{sys.executable}" -c "print(123)"; echo injected > "{marker}"'
     res = run_kali_command(cmd, cwd=str(tmp_path))
@@ -47,12 +48,12 @@ def test_security_no_hardcoded_secrets_or_paid_cloud_endpoints() -> None:
         re.compile(r"hf_[A-Za-z0-9]{20,}"),
         re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     ]
-    banned_hosts = ("https://openai.com", "https://anthropic.com", "https://googleapis.com")
+    banned_hosts = ("api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com")
 
     for path in repo.rglob("*"):
-        if not path.is_file() or any(part in {".git", ".venv", "__pycache__", "dist", "build"} for part in path.parts):
+        if not path.is_file() or any(part in {".git", ".venv", "__pycache__", "dist", "build", "node_modules", ".next"} for part in path.parts):
             continue
-        if path.suffix not in {".py", ".yaml", ".yml", ".sh", ".ps1"} or path.name == "test_sdlc_security_audit.py":
+        if path.suffix not in {".py", ".yaml", ".yml", ".sh", ".ps1"} or path.name == Path(__file__).name:
             continue
         content = path.read_text(encoding="utf-8", errors="ignore")
         for pat in secret_patterns:

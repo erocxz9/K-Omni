@@ -1,0 +1,181 @@
+"""HTTP API for the desktop UI (mounted at /api/agent).
+
+Protection for a localhost service: every request must carry the per-launch token in
+X-OMNI-Token (set via OMNI_API_TOKEN by scripts/start.py) and a loopback Host header,
+so web pages in the user's browser cannot drive the agent (CSRF / DNS rebinding).
+"""
+import asyncio
+import hmac
+import json
+import os
+from dataclasses import asdict
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from agent import ollama_admin, settings as settings_store
+from agent.service import SessionManager
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+manager = SessionManager()
+
+
+def require_local_client(request: Request) -> None:
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].lower()
+    if host not in LOOPBACK_HOSTS:
+        raise HTTPException(403, "requests must target a loopback host")
+    expected = os.environ.get("OMNI_API_TOKEN", "")
+    if expected and not hmac.compare_digest(request.headers.get("x-omni-token", ""), expected):
+        raise HTTPException(401, "missing or wrong X-OMNI-Token")
+
+
+router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)])
+
+
+class SettingsIn(BaseModel):
+    model: str = ""
+    workspace: str = ""
+    mode: str = "ask"
+    num_ctx: int = 4096
+    temperature: float = 0.2
+    tool_mode: str = "auto"
+    max_steps: int = 25
+
+
+class TaskIn(BaseModel):
+    task: str = Field(..., min_length=1, max_length=20000)
+
+
+class AnswerIn(BaseModel):
+    answer: str
+
+
+class PullIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+
+
+def _bad(exc: Exception) -> HTTPException:
+    return HTTPException(400, str(exc))
+
+
+@router.get("/health")
+def health() -> dict[str, Any]:
+    return {"ollama": ollama_admin.health(), "settings": asdict(settings_store.load())}
+
+
+@router.get("/models")
+def models() -> dict[str, Any]:
+    try:
+        return {"models": ollama_admin.list_models()}
+    except OSError as exc:
+        raise HTTPException(503, f"Ollama is not reachable: {exc}") from exc
+
+
+@router.get("/models/{name:path}/details")
+def model_details(name: str) -> dict[str, Any]:
+    try:
+        return ollama_admin.model_details(name)
+    except OSError as exc:
+        raise HTTPException(404, f"cannot read model details: {exc}") from exc
+
+
+@router.post("/models/pull")
+def pull_model(body: PullIn) -> StreamingResponse:
+    if not ollama_admin.MODEL_NAME.match(body.name):
+        raise HTTPException(400, "invalid model name")
+
+    def stream():
+        try:
+            for item in ollama_admin.pull(body.name):
+                yield f"data: {json.dumps(item)}\n\n"
+            yield 'data: {"status": "done"}\n\n'
+        except (OSError, ValueError) as exc:
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+@router.get("/settings")
+def get_settings() -> dict[str, Any]:
+    return asdict(settings_store.load())
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn) -> dict[str, Any]:
+    try:
+        return asdict(settings_store.save(settings_store.Settings(**body.model_dump())))
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+@router.get("/sessions")
+def list_sessions() -> dict[str, Any]:
+    items = sorted(manager.sessions.values(), key=lambda s: s.created, reverse=True)
+    return {"sessions": [s.summary() for s in items]}
+
+
+@router.post("/sessions")
+def start_session(body: TaskIn) -> dict[str, Any]:
+    try:
+        return manager.start(body.task, settings_store.load()).summary()
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+def _session(sid: str):
+    try:
+        return manager.get(sid)
+    except KeyError as exc:
+        raise HTTPException(404, "no such session") from exc
+
+
+@router.get("/sessions/{sid}")
+def get_session(sid: str) -> dict[str, Any]:
+    s = _session(sid)
+    return {**s.summary(), "events": s.events}
+
+
+@router.get("/sessions/{sid}/events")
+async def session_events(sid: str, after: int = 0) -> StreamingResponse:
+    s = _session(sid)
+
+    async def stream():
+        seq = max(after, 0)
+        while True:
+            batch = await asyncio.to_thread(s.wait_events, seq, 15.0)
+            for ev in batch:
+                yield f"data: {json.dumps(ev, default=str)}\n\n"
+            seq += len(batch)
+            if not batch:
+                yield ": keep-alive\n\n"
+            if s.status not in ("running", "waiting") and seq >= len(s.events):
+                return
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.post("/sessions/{sid}/approval")
+def answer(sid: str, body: AnswerIn) -> dict[str, Any]:
+    _session(sid)
+    try:
+        manager.answer(sid, body.answer)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return {"ok": True}
+
+
+@router.post("/sessions/{sid}/stop")
+def stop(sid: str) -> dict[str, Any]:
+    _session(sid)
+    manager.stop(sid)
+    return {"ok": True}
+
+
+@router.post("/sessions/{sid}/undo")
+def undo(sid: str) -> dict[str, Any]:
+    _session(sid)
+    try:
+        return {"restored": manager.undo(sid)}
+    except ValueError as exc:
+        raise _bad(exc) from exc

@@ -1,0 +1,34 @@
+# OMNI agent: Windows demo guide (preview)
+
+The agent needs only **Python 3.11+** and **Ollama**. No `pip install` or `uv sync` is required for it.
+
+## One-time setup (Windows 10/11, 8 GB RAM)
+1. Install Python 3.12 from python.org (tick "Add python.exe to PATH").
+2. Install Ollama for Windows, then in a terminal: `ollama pull qwen3.5:4b`
+3. Copy or clone this repository, open a terminal in its folder.
+4. Check the setup: `scripts\omni-agent.cmd check`
+   It reports whether Ollama is reachable and the model is installed.
+
+Close heavy applications first (browsers, Docker Desktop). If replies are very slow or Ollama runs out of memory, use the smaller model: `--model qwen3.5:2b`.
+
+## Demo script (about 5 minutes)
+1. `scripts\omni-agent.cmd demo` creates a small project with failing tests in a temp folder and asks the agent to fix it.
+2. The agent lists and reads files, runs the tests, and proposes edits. **Each edit is shown as a diff and needs your approval** (`y` yes, `n` no, `a` approve everything from now on).
+3. It re-runs the tests and prints a summary. Original files are kept under `.omni\backups\` in that folder.
+4. On the client's own code: `scripts\omni-agent.cmd run "explain how login works" -w C:\path\to\project --readonly` (questions only, nothing can change), then without `--readonly` for a small edit.
+5. `--log session.jsonl` saves every step as a transcript to show afterwards.
+
+## What to be upfront about
+- This is a preview. It has been tested with scripted replies and a fake Ollama server, **not yet measured on a real model**, so success rate on real tasks is unknown until the Phase 2 benchmark exists.
+- A 4B model will make mistakes and is slow on CPU. The approval prompts and test runs are there to catch them.
+- It can run Python and test commands, edit files and use git inside the chosen folder. It blocks shells, deletion, network tools, package installs and `git push`. It cannot yet stop an approved script from touching files outside the folder, so only approve commands you understand.
+- No session resume, no multi-file refactor planning, no GUI yet.
+
+## Questions to ask the client
+- What do you want the agent to do first: explain code, fix bugs, write tests, make small edits, or generate whole features?
+- Which languages and frameworks matter? How big are the projects (files, lines)?
+- Must everything stay offline? Which machines will run it, and how much RAM do they have?
+- Which actions should always need approval, and which can run freely (editing, running tests, git commits)?
+- Is a terminal interface acceptable, or is a desktop window required?
+- What does a good result look like (tests pass, a reviewable diff, a commit)? What would make you stop trusting it?
+- Do you have example tasks we can use to build a benchmark?

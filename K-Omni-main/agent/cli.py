@@ -1,0 +1,148 @@
+"""Terminal interface: python -m agent.cli {check,run,demo}. Output uses [INFO]/[OK]/[WARN]/[ERR]."""
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from agent.demo import DEMO_TASK, create_demo_project
+from agent.events import Event
+from agent.llm import LLMError, OllamaClient, resolve_model
+from agent.loop import Agent, ApprovalRequest
+from agent.tools import Toolbox
+
+
+def say(tag: str, text: str) -> None:
+    print(f"[{tag}] {text}", flush=True)
+
+
+def make_sink(log_path: str | None):
+    log = open(log_path, "a", encoding="utf-8") if log_path else None
+
+    def sink(event: Event) -> None:
+        if log:
+            log.write(json.dumps({"kind": event.kind, "message": event.message, "data": event.data},
+                                 default=str) + "\n")
+            log.flush()
+        one_line = event.message.replace("\n", " ")[:160]
+        if event.kind == "tool_call":
+            say("INFO", f"tool: {one_line}")
+        elif event.kind == "tool_result":
+            say("OK" if event.data.get("ok") else "WARN", one_line)
+        elif event.kind == "warn":
+            say("WARN", one_line)
+        elif event.kind == "error":
+            say("ERR", event.message)
+        elif event.kind == "final":
+            say("OK", "finished:\n" + event.message)
+        elif event.kind in ("info", "assistant"):
+            say("INFO", one_line)
+    return sink
+
+
+def make_approver(holder: dict[str, Any]):
+    def approve(req: ApprovalRequest) -> bool:
+        print("\n--- proposed action: " + req.tool + " ---")
+        print(req.preview or json.dumps(req.args, indent=2))
+        try:
+            answer = input("Apply this? [y]es / [n]o / [a]ll from now on: ").strip().lower()
+        except EOFError:
+            return False
+        if answer.startswith("a"):
+            holder["agent"].mode = "auto"
+            return True
+        return answer.startswith("y")
+    return approve
+
+
+def build_client(args: argparse.Namespace) -> OllamaClient:
+    return OllamaClient(model=args.model, num_ctx=args.num_ctx, tool_mode=args.tool_mode)
+
+
+def run_task(args: argparse.Namespace, workspace: Path, task: str) -> int:
+    holder: dict[str, Any] = {}
+    mode = "readonly" if args.readonly else ("auto" if args.yes else "ask")
+    agent = Agent(build_client(args), Toolbox(workspace), mode=mode, approver=make_approver(holder),
+                  sink=make_sink(args.log), max_steps=args.max_steps)
+    holder["agent"] = agent
+    say("INFO", f"workspace: {agent.toolbox.root}")
+    say("INFO", f"model: {resolve_model(args.model)}  mode: {mode}")
+    result = agent.run(task)
+    if result.changed_files:
+        say("INFO", "files changed: " + ", ".join(result.changed_files))
+        say("INFO", f"originals are saved under {agent.toolbox.root / '.omni' / 'backups'}")
+    say("OK" if result.status == "done" else "WARN", f"status: {result.status} "
+                                                    f"({result.steps} steps, {result.tool_calls} tool calls)")
+    return 0 if result.status == "done" else 1
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    client = build_client(args)
+    say("INFO", f"python {sys.version.split()[0]}; Ollama at {client.base_url}")
+    try:
+        models = client.list_models()
+    except LLMError as exc:
+        say("ERR", str(exc))
+        return 1
+    say("OK", "Ollama is reachable. Installed models: " + (", ".join(models) or "none"))
+    if client.model not in models and f"{client.model}:latest" not in models:
+        say("WARN", f"model '{client.model}' is not installed; run: ollama pull {client.model}")
+        return 1
+    say("OK", f"model '{client.model}' is ready")
+    return 0
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    dest = Path(args.dir) if args.dir else Path(tempfile.mkdtemp(prefix="omni-demo-"))
+    create_demo_project(dest)
+    say("INFO", f"created demo project with failing tests in {dest}")
+    return run_task(args, dest, DEMO_TASK)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    return run_task(args, Path(args.workspace), args.task)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="omni-agent", description="OMNI local coding agent (preview)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--model", help="Ollama model (default: OMNI_MODEL or qwen3.5:4b)")
+        p.add_argument("--num-ctx", type=int, default=4096, help="context window in tokens")
+        p.add_argument("--tool-mode", choices=["auto", "native", "json"], default="auto")
+
+    def runopts(p: argparse.ArgumentParser) -> None:
+        common(p)
+        p.add_argument("--yes", action="store_true", help="apply changes without asking (blocked commands stay blocked)")
+        p.add_argument("--readonly", action="store_true", help="answer questions only; no edits or commands")
+        p.add_argument("--max-steps", type=int, default=25)
+        p.add_argument("--log", help="write every event to this JSONL file")
+
+    common(sub.add_parser("check", help="check Ollama and the model"))
+    d = sub.add_parser("demo", help="run the agent on a sample project with failing tests")
+    runopts(d)
+    d.add_argument("--dir", help="where to create the demo project (default: a temp folder)")
+    r = sub.add_parser("run", help="run a task in a project folder")
+    runopts(r)
+    r.add_argument("task", help="what you want done")
+    r.add_argument("-w", "--workspace", default=".", help="project folder (default: current folder)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = build_parser().parse_args(argv)
+    handlers = {"check": cmd_check, "demo": cmd_demo, "run": cmd_run}
+    try:
+        return handlers[args.command](args)
+    except KeyboardInterrupt:
+        say("WARN", "interrupted")
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

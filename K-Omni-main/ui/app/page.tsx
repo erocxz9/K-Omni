@@ -1,0 +1,227 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  api, streamEvents,
+  type AgentEvent, type Health, type Mode, type ModelInfo, type SessionSummary, type Settings,
+} from "@/lib/api";
+import { Transcript } from "@/components/Transcript";
+import { SettingsDrawer } from "@/components/SettingsDrawer";
+
+const ACTIVE = new Set(["running", "waiting"]);
+
+export default function Home() {
+  const [health, setHealth] = useState<Health | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [current, setCurrent] = useState<SessionSummary | null>(null);
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [task, setTask] = useState("");
+  const [showSettings, setShowSettings] = useState(false);
+  const [toast, setToast] = useState("");
+  const [backendDown, setBackendDown] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const streamAbort = useRef<AbortController | null>(null);
+
+  const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 3500); };
+
+  const refreshModels = useCallback(async () => {
+    try { setModels(await api.models()); } catch { setModels([]); }
+  }, []);
+
+  const refreshSessions = useCallback(async () => {
+    try { setSessions(await api.sessions()); } catch { /* backend down handled by health */ }
+  }, []);
+
+  // initial load
+  useEffect(() => {
+    (async () => {
+      try {
+        const h = await api.health();
+        setHealth(h);
+        setSettings(h.settings);
+        setBackendDown(false);
+        if (!h.settings.model || !h.settings.workspace) setShowSettings(true);
+      } catch {
+        setBackendDown(true);
+      }
+      await Promise.all([refreshModels(), refreshSessions()]);
+    })();
+  }, [refreshModels, refreshSessions]);
+
+  // follow the selected session's live events
+  const follow = useCallback((s: SessionSummary, from: AgentEvent[]) => {
+    streamAbort.current?.abort();
+    const ctrl = new AbortController();
+    streamAbort.current = ctrl;
+    const after = from.length;
+    streamEvents(s.id, after, (e) => {
+      setEvents((prev) => (prev.some((p) => p.seq === e.seq) ? prev : [...prev, e]));
+      setCurrent((c) => {
+        if (!c || c.id !== s.id) return c;
+        if (e.kind === "approval") return { ...c, status: "waiting" };
+        if (e.kind === "approval_result") return { ...c, status: "running" };
+        if (e.kind === "end") return { ...c, status: e.data.status as SessionSummary["status"] };
+        return c;
+      });
+      if (e.kind === "end") refreshSessions();
+    }, ctrl.signal).catch(() => { /* aborted or backend gone */ });
+  }, [refreshSessions]);
+
+  useEffect(() => () => streamAbort.current?.abort(), []);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [events.length]);
+
+  async function open(id: string) {
+    const s = await api.session(id);
+    setCurrent(s);
+    setEvents(s.events);
+    if (ACTIVE.has(s.status)) follow(s, s.events);
+    else streamAbort.current?.abort();
+  }
+
+  function newTask() {
+    streamAbort.current?.abort();
+    setCurrent(null);
+    setEvents([]);
+  }
+
+  async function send() {
+    const text = task.trim();
+    if (!text) return;
+    try {
+      const s = await api.start(text);
+      setTask("");
+      setCurrent(s);
+      setEvents([]);
+      follow(s, []);
+      refreshSessions();
+    } catch (e) {
+      flash((e as Error).message);
+      if (/model|folder/i.test((e as Error).message)) setShowSettings(true);
+    }
+  }
+
+  async function saveSettings(s: Settings) {
+    const saved = await api.saveSettings(s);
+    setSettings(saved);
+  }
+
+  async function quickSet(patch: Partial<Settings>) {
+    if (!settings) return;
+    try { await saveSettings({ ...settings, ...patch }); } catch (e) { flash((e as Error).message); }
+  }
+
+  async function openSettings() {
+    try { setHealth(await api.health()); } catch { /* keep last */ }
+    await refreshModels();
+    setShowSettings(true);
+  }
+
+  const running = current && ACTIVE.has(current.status);
+  const folderName = settings?.workspace ? settings.workspace.split(/[\\/]/).filter(Boolean).pop() : "";
+
+  return (
+    <div className="app">
+      <aside className="side">
+        <div className="brand"><b>OMNI</b><span className="spacer" />
+          <span className={`dot ${health?.ollama.ok ? "ok" : "bad"}`} title={health?.ollama.ok ? "Ollama connected" : "Ollama not reachable"} />
+        </div>
+        <button className="newbtn" onClick={newTask}>+ New task</button>
+        <div className="sessions">
+          {sessions.map((s) => (
+            <button key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`} onClick={() => open(s.id)} title={s.task}>
+              <span className={`dot ${s.status}`} />
+              <span className="label">{s.task}</span>
+            </button>
+          ))}
+        </div>
+        <div className="side-foot">
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{settings?.model || "no model"}</span>
+          <span className="spacer" />
+          <button className="iconbtn" onClick={openSettings} aria-label="Settings" title="Settings">⚙</button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <div className="topbar">
+          <span>{folderName || "No project folder"}</span>
+          {settings?.workspace && <span className="path" title={settings.workspace}>{settings.workspace}</span>}
+          <span className="spacer" />
+          {current && <span>{current.model}</span>}
+        </div>
+
+        <div className="scroll" ref={scrollRef}>
+          {backendDown ? (
+            <div className="empty">
+              <h1>OMNI backend is not running</h1>
+              <div className="hint">Start OMNI with <code>python scripts/start.py</code>.</div>
+            </div>
+          ) : current ? (
+            <Transcript session={current} events={events}
+              onAnswer={async (a) => { try { await api.answer(current.id, a); } catch (e) { flash((e as Error).message); } }}
+              onUndo={async () => {
+                try { const r = await api.undo(current.id); flash(`Restored ${r.restored.length} file(s)`); await open(current.id); }
+                catch (e) { flash((e as Error).message); }
+              }} />
+          ) : (
+            <div className="empty">
+              <h1>What should we build?</h1>
+              <div className="hint">OMNI reads your project, proposes edits and runs tests using a local model.</div>
+              {settings && (!settings.model || !settings.workspace || !health?.ollama.ok) && (
+                <div className="setup">
+                  <div><span className={`dot ${health?.ollama.ok ? "ok" : "bad"}`} /> Ollama {health?.ollama.ok ? "running" : "not reachable"}</div>
+                  <div><span className={`dot ${settings.model ? "ok" : "bad"}`} /> {settings.model ? `Model: ${settings.model}` : "Choose a base model"}</div>
+                  <div><span className={`dot ${settings.workspace ? "ok" : "bad"}`} /> {settings.workspace ? "Project folder set" : "Choose a project folder"}</div>
+                  <div><button className="btn" onClick={openSettings}>Open settings</button></div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="composer-wrap">
+          <div className="composer">
+            <textarea
+              placeholder={running ? "The agent is working…" : "Describe a task, e.g. “fix the failing test in tests/test_math.py”"}
+              value={task}
+              rows={2}
+              disabled={!!running || backendDown}
+              onChange={(e) => setTask(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+            />
+            <div className="bar">
+              <select className="pill" value={settings?.model ?? ""} disabled={!settings}
+                onChange={(e) => quickSet({ model: e.target.value })} title="Base model">
+                {!settings?.model && <option value="">Choose model…</option>}
+                {settings?.model && !models.some((m) => m.name === settings.model) && <option value={settings.model}>{settings.model}</option>}
+                {models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+              </select>
+              <select className="pill" value={settings?.mode ?? "ask"} disabled={!settings}
+                onChange={(e) => quickSet({ mode: e.target.value as Mode })} title="Approvals">
+                <option value="ask">Ask first</option>
+                <option value="auto">Auto</option>
+                <option value="readonly">Read-only</option>
+              </select>
+              <span className="spacer" />
+              {running ? (
+                <button className="send stop" onClick={() => api.stop(current!.id)} title="Stop" aria-label="Stop">■</button>
+              ) : (
+                <button className="send" onClick={send} disabled={!task.trim() || backendDown} title="Send" aria-label="Send">↑</button>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {showSettings && settings && (
+        <SettingsDrawer settings={settings} models={models} health={health}
+          onSave={saveSettings} onClose={() => setShowSettings(false)} onModelsChanged={refreshModels} />
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}

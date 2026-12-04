@@ -1,19 +1,24 @@
-# OMNI v0.2 Project Specification & Agent Rules
+# OMNI: rules for AI coding agents working in this repository
 
-## 1. Environment & Resource Guardrails (4.5 GB RAM / 57 GB Disk VM)
-- **Zero-Cost Local Inference:** Route all LLM calls through `litellm` using `core/gateway/litellm_config.yaml` (`http://127.0.0.1:11434`, active model `qwen3.5:2b`). Never use cloud APIs or paid keys.
-- **CPU & Freeze Prevention:** Ollama is pinned to `OLLAMA_NUM_THREADS=1`. Always pass `response_format={"type": "json_object"}` and strip `<think>...</think>` blocks before parsing JSON.
-- **Small-Model Discipline:** Keep functions under 60 lines, use Python type hints + Pydantic v2 models, and execute all Python/test commands via `uv run` inside `~/omni`.
-- **MCP SDK v2.x Rule:** Always import `from mcp.server.mcpserver import MCPServer` (never `FastMCP`).
-- **Container & Disk Hygiene:** Cap Docker build containers at `2560m` (`2.5 GB`), enforce `<= 600s` timeouts, base images on `kalilinux/kali-rolling`, and prune dangling images (`dangling=True`). Control plane runs on `http://127.0.0.1:8090`.
+OMNI is currently a Docker-tool generator with a local web control plane (see `README.md`). The planned direction is in `docs/ROADMAP.md`. Do not describe planned features as existing in code or docs.
 
-## 2. Build & Verification Discipline
-1. Build **one phase at a time** in the exact order below.
-2. Write offline `pytest` unit tests in `tests/` (mocking `litellm.completion` and Docker daemon calls) for every phase.
-3. Verify `uv run pytest -v` passes 100% before committing: `git add . && git commit -m "feat(phaseX): <summary>"`.
+## Environment
+- All LLM calls go through `litellm` using `core/gateway/` (`resolve_model_params`). Default endpoint is Ollama at `http://127.0.0.1:11434`, default model `qwen3.5:2b`. No cloud APIs or paid keys.
+- The development VM described in the original handoff has about 4.5 GB RAM, so keep memory use low. Ollama is pinned to `OLLAMA_NUM_THREADS=1` there. The real target hardware is unconfirmed.
+- Model replies may contain `<think>...</think>` blocks: strip them before parsing JSON (see `_extract_json` in `core/orchestrator/graph.py`).
+- Run Python and tests through `uv run --python 3.12`.
 
-## 3. OMNI v0.2 Roadmap (Baseline Stages 1–4 Done)
-- **Phase 1:** `core/orchestrator/planner_api.py` + `dashboard/app.py` + `tests/test_upgrade_phase1_plan_stream.py` — `POST /api/plan` (`AWAITING_APPROVAL` 3–5 step JSON plan), `POST /api/approve/{task_id}`, and `GET /api/stream/{task_id}` live SSE streaming.
-- **Phase 2:** `dashboard/app.py` + `tests/test_upgrade_phase2_gui.py` — Codex-style single-file dark interactive GUI on `http://127.0.0.1:8090` (vanilla HTML/CSS/JS, companion status header, interactive step approval cards, live `EventSource` SSE drawer, and workspace/status inspector).
-- **Phase 3:** `mcp_servers/desktop_ops/server.py` + `tests/test_upgrade_phase3_desktop_ops.py` — `MCPServer("omni-desktop-ops")` read-only RAM/swap/disk, `ss -tulpn` port, and X11/Wayland session diagnostics + approval-gated mutating desktop actions.
-- **Phase 4:** `core/orchestrator/graph.py` + `scripts/launch_gui.sh` + `scripts/omni-gui.desktop` + `tests/test_upgrade_phase4_launcher_racd.py` — Auto-trigger `distill_dpo_dataset()` when self-healing retries succeed (`retries > 0` and `build_success`), plus native Kali desktop launcher (`~/.local/share/applications/omni-gui.desktop`).
+## Code rules
+- Python 3.11+ with type hints; Pydantic v2 for request/response models. Keep functions short.
+- Import MCP servers with `from mcp.server.mcpserver import MCPServer` (never `FastMCP`).
+- Cross-platform: use `pathlib`, pass `encoding="utf-8"` explicitly, call `subprocess` with an argument list and `shell=False`.
+- File and command tools must stay inside the workspace. Use `core/workspace/jail.py` (`resolve_inside`) for new code; never trust a directory supplied by the model.
+- Docker builds: base image `kalilinux/kali-rolling`, memory cap `2560m`, timeout at most 600 s, prune dangling images.
+
+- The `agent/` package must stay standard-library only so it runs on a plain Python install. Every tool path must go through `resolve_inside`; every command through `agent/commands.py`.
+
+## Workflow
+1. Work on one roadmap phase at a time, in order.
+2. Every change needs an offline pytest test (mock `litellm.completion` and the Docker daemon). Tests live in `tests/`, grouped by area (see `README.md`); add to the matching module rather than creating a new file per feature.
+3. `uv run --python 3.12 pytest -v` must pass before committing: `git add . && git commit -m "feat(<area>): <summary>"`.
+4. Never commit runtime data: `memory/sqlite/*.db*`, `workspace/*`, `learning/racd/dpo_pairs.jsonl`, `learning/rlhf/bundle/*` (all listed in `.gitignore`).

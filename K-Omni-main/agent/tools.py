@@ -1,0 +1,340 @@
+"""Workspace-jailed tools the model can call. Every path goes through resolve_inside."""
+import difflib
+import os
+import re
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterator
+
+from agent.commands import parse_command
+from core.workspace.jail import resolve_inside
+
+IGNORED_DIRS = {".git", ".omni", "__pycache__", "node_modules", ".venv", "venv", ".pytest_cache", "dist", "build"}
+PROTECTED_DIRS = {".git", ".omni"}
+MAX_READ_BYTES = 200_000
+MAX_WRITE_BYTES = 500_000
+MAX_OUTPUT = 4000
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    output: str
+
+
+@dataclass
+class Preview:
+    text: str = ""
+    error: str | None = None
+
+
+def _spec(name: str, kind: str, description: str, props: dict[str, str], required: list[str]) -> dict[str, Any]:
+    properties = {k: {"type": v.split(":")[0], "description": v.split(":", 1)[1]} for k, v in props.items()}
+    return {"name": name, "kind": kind, "description": description,
+            "parameters": {"type": "object", "properties": properties, "required": required}}
+
+
+TOOL_SPECS: list[dict[str, Any]] = [
+    _spec("read_file", "read", "Read a text file.",
+          {"path": "string:file path", "start_line": "integer:first line (default 1)",
+           "max_lines": "integer:lines to read (default 200)"}, ["path"]),
+    _spec("list_files", "read", "List files matching a glob such as '*.py' or 'src/**/*.js'.",
+          {"pattern": "string:glob (default **/*)", "max_results": "integer:limit (default 200)"}, []),
+    _spec("grep", "read", "Search file contents with a regular expression.",
+          {"pattern": "string:regex", "path": "string:folder (default .)", "glob": "string:file filter e.g. *.py",
+           "ignore_case": "boolean:case-insensitive", "max_results": "integer:limit (default 50)"}, ["pattern"]),
+    _spec("edit_file", "write", "Replace text in a file. old_text must match exactly once.",
+          {"path": "string:file path", "old_text": "string:exact text to replace",
+           "new_text": "string:replacement"}, ["path", "old_text", "new_text"]),
+    _spec("write_file", "write", "Create or overwrite a whole file.",
+          {"path": "string:file path", "content": "string:full file content"}, ["path", "content"]),
+    _spec("run_command", "command", "Run one command (no shell, no pipes). Tests: 'python -m unittest'.",
+          {"command": "string:command line", "timeout": "integer:seconds (default 120, max 300)"}, ["command"]),
+    _spec("git_status", "read", "Show git branch and changed files.", {}, []),
+    _spec("git_diff", "read", "Show uncommitted changes.",
+          {"path": "string:optional file", "staged": "boolean:show staged changes"}, []),
+    _spec("git_commit", "command", "Stage all changes and commit.", {"message": "string:commit message"}, ["message"]),
+]
+SPECS_BY_NAME = {s["name"]: s for s in TOOL_SPECS}
+
+
+def native_tool_schemas() -> list[dict[str, Any]]:
+    """Tool definitions in the shape Ollama's chat API expects."""
+    return [{"type": "function", "function": {"name": s["name"], "description": s["description"],
+                                              "parameters": s["parameters"]}} for s in TOOL_SPECS]
+
+
+def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
+    return text if len(text) <= limit else "...[truncated]...\n" + text[-limit:]
+
+
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out += "(?:.*/)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif pattern[i] == "*":
+            out += "[^/]*"
+            i += 1
+        elif pattern[i] == "?":
+            out += "[^/]"
+            i += 1
+        else:
+            out += re.escape(pattern[i])
+            i += 1
+    return re.compile(out + r"\Z")
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".omni-tmp-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+class Toolbox:
+    def __init__(self, root: str | Path, session_id: str | None = None) -> None:
+        self.root = Path(root).resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.session_id = session_id or time.strftime("%Y%m%d-%H%M%S")
+        self.changed: list[str] = []
+        self._originals: dict[Path, bytes | None] = {}
+
+    # ---- helpers
+    def _path(self, rel: str) -> Path:
+        return resolve_inside(rel, self.root)
+
+    def _rel(self, path: Path) -> str:
+        return path.relative_to(self.root).as_posix() if path != self.root else "."
+
+    def _check_writable(self, path: Path) -> None:
+        rel_parts = path.relative_to(self.root).parts
+        if rel_parts and rel_parts[0] in PROTECTED_DIRS:
+            raise ValueError(f"'{rel_parts[0]}' is protected and cannot be modified")
+
+    def _walk(self, base: Path, pattern: str) -> Iterator[Path]:
+        norm = pattern.replace("\\", "/")
+        # Path.is_absolute() is False for "/etc/*" on Windows, so also reject rooted and drive-letter patterns.
+        if ".." in norm.split("/") or Path(pattern).is_absolute() or norm.startswith("/") or ":" in norm:
+            raise ValueError("glob patterns must be relative and must not contain '..'")
+        pat = pattern.replace("\\", "/")
+        regex = _glob_regex(pat if "/" in pat else "**/" + pat)
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+            for name in sorted(filenames):
+                full = Path(dirpath) / name
+                if regex.match(full.relative_to(base).as_posix()):
+                    yield full
+
+    def _remember(self, path: Path) -> None:
+        if path in self._originals:
+            return
+        original = path.read_bytes() if path.is_file() else None
+        self._originals[path] = original
+        if original is not None:
+            backup = self.root / ".omni" / "backups" / self.session_id / path.relative_to(self.root)
+            _atomic_write(backup, original)
+
+    def _mark_changed(self, path: Path) -> None:
+        rel = self._rel(path)
+        if rel not in self.changed:
+            self.changed.append(rel)
+
+    def undo_all(self) -> list[str]:
+        """Restore every file changed in this session to its original bytes."""
+        restored = []
+        for path, original in self._originals.items():
+            if original is None:
+                path.unlink(missing_ok=True)
+            else:
+                _atomic_write(path, original)
+            restored.append(self._rel(path))
+        self._originals.clear()
+        self.changed.clear()
+        return restored
+
+    # ---- edit planning (shared by preview and apply)
+    def _read_text_raw(self, path: Path) -> tuple[str, bool]:
+        raw = path.read_bytes().decode("utf-8")
+        crlf = "\r\n" in raw
+        return raw.replace("\r\n", "\n"), crlf
+
+    def _plan_edit(self, args: dict[str, Any]) -> tuple[Path, str, str, bool]:
+        path = self._path(args["path"])
+        self._check_writable(path)
+        if not path.is_file():
+            raise ValueError(f"file not found: {args['path']} (use write_file to create a new file)")
+        old = args["old_text"].replace("\r\n", "\n")
+        new = args["new_text"].replace("\r\n", "\n")
+        if not old:
+            raise ValueError("old_text is empty; use write_file to create or replace a whole file")
+        if old == new:
+            raise ValueError("old_text and new_text are identical; nothing to change")
+        text, crlf = self._read_text_raw(path)
+        count = text.count(old)
+        if count == 0:
+            raise ValueError("old_text was not found. It must match the file exactly, including spaces and "
+                             "indentation. Current file content:\n" + _truncate(text, 3000))
+        if count > 1:
+            raise ValueError(f"old_text matches {count} places; include more surrounding lines so it matches once")
+        return path, text, text.replace(old, new, 1), crlf
+
+    # ---- preview (for approval prompts)
+    def preview(self, name: str, args: dict[str, Any]) -> Preview:
+        try:
+            if name == "edit_file":
+                path, before, after, _ = self._plan_edit(args)
+                diff = difflib.unified_diff(before.splitlines(), after.splitlines(),
+                                            f"a/{self._rel(path)}", f"b/{self._rel(path)}", lineterm="")
+                return Preview("\n".join(diff))
+            if name == "write_file":
+                path = self._path(args["path"])
+                self._check_writable(path)
+                if path.is_file():
+                    before, _ = self._read_text_raw(path)
+                    diff = difflib.unified_diff(before.splitlines(), args["content"].splitlines(),
+                                                f"a/{self._rel(path)}", f"b/{self._rel(path)}", lineterm="")
+                    return Preview("\n".join(diff) or "(no changes)")
+                lines = args["content"].splitlines()
+                return Preview(f"new file {self._rel(path)} ({len(lines)} lines)\n" + "\n".join(lines[:15]))
+            if name == "run_command":
+                argv, error = parse_command(args["command"])
+                return Preview(" ".join(argv or []), error)
+            if name == "git_commit":
+                return Preview(f"commit message: {args['message']}\n" + self.git_status({}).output)
+        except (ValueError, UnicodeDecodeError, OSError) as exc:
+            return Preview(error=str(exc))
+        return Preview()
+
+    # ---- tools
+    def run(self, name: str, args: dict[str, Any]) -> ToolResult:
+        handler = getattr(self, name, None)
+        if name not in SPECS_BY_NAME or handler is None:
+            return ToolResult(False, f"unknown tool '{name}'")
+        try:
+            return handler(args)
+        except (ValueError, UnicodeDecodeError, OSError, re.error) as exc:
+            return ToolResult(False, f"error: {exc}")
+
+    def read_file(self, args: dict[str, Any]) -> ToolResult:
+        path = self._path(args["path"])
+        if not path.is_file():
+            return ToolResult(False, f"error: file not found: {args['path']}")
+        if path.stat().st_size > MAX_READ_BYTES:
+            return ToolResult(False, f"error: file is larger than {MAX_READ_BYTES} bytes; use grep instead")
+        lines = self._read_text_raw(path)[0].split("\n")
+        start = max(int(args.get("start_line", 1)), 1)
+        limit = max(int(args.get("max_lines", 200)), 1)
+        chunk = lines[start - 1:start - 1 + limit]
+        header = f"[{self._rel(path)} lines {start}-{start + len(chunk) - 1} of {len(lines)}]"
+        return ToolResult(True, header + "\n" + "\n".join(chunk))
+
+    def list_files(self, args: dict[str, Any]) -> ToolResult:
+        limit = int(args.get("max_results", 200))
+        found = [self._rel(p) for p in self._walk(self.root, args.get("pattern", "**/*"))]
+        shown = found[:limit]
+        note = f"\n[{len(found) - limit} more not shown]" if len(found) > limit else ""
+        return ToolResult(True, ("\n".join(shown) or "(no matching files)") + note)
+
+    def grep(self, args: dict[str, Any]) -> ToolResult:
+        flags = re.IGNORECASE if args.get("ignore_case") else 0
+        regex = re.compile(args["pattern"], flags)
+        base = self._path(args.get("path", "."))
+        if not base.is_dir():
+            return ToolResult(False, f"error: not a folder: {args.get('path')}")
+        limit = int(args.get("max_results", 50))
+        hits: list[str] = []
+        for full in self._walk(base, args.get("glob", "**/*")):
+            if full.stat().st_size > 1_000_000:
+                continue
+            data = full.read_bytes()
+            if b"\0" in data[:1024]:
+                continue
+            for n, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+                if regex.search(line):
+                    hits.append(f"{self._rel(full)}:{n}:{line.strip()[:200]}")
+                    if len(hits) >= limit:
+                        return ToolResult(True, "\n".join(hits) + f"\n[stopped at {limit} results]")
+        return ToolResult(True, "\n".join(hits) or "(no matches)")
+
+    def edit_file(self, args: dict[str, Any]) -> ToolResult:
+        path, _before, after, crlf = self._plan_edit(args)
+        self._remember(path)
+        _atomic_write(path, (after.replace("\n", "\r\n") if crlf else after).encode("utf-8"))
+        self._mark_changed(path)
+        return ToolResult(True, f"edited {self._rel(path)}")
+
+    def write_file(self, args: dict[str, Any]) -> ToolResult:
+        path = self._path(args["path"])
+        self._check_writable(path)
+        data = args["content"].encode("utf-8")
+        if len(data) > MAX_WRITE_BYTES:
+            return ToolResult(False, f"error: content larger than {MAX_WRITE_BYTES} bytes")
+        if path.is_dir():
+            return ToolResult(False, "error: path is a folder")
+        self._remember(path)
+        _atomic_write(path, data)
+        self._mark_changed(path)
+        return ToolResult(True, f"wrote {self._rel(path)} ({len(data)} bytes)")
+
+    def _exec(self, argv: list[str], timeout: int) -> ToolResult:
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "GIT_TERMINAL_PROMPT": "0"}
+        try:
+            proc = subprocess.run(argv, shell=False, cwd=str(self.root), capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return ToolResult(False, f"error: command timed out after {timeout}s")
+        except FileNotFoundError:
+            return ToolResult(False, f"error: command not found: {argv[0]}")
+        out = f"exit code {proc.returncode}\nstdout:\n{_truncate(proc.stdout)}\nstderr:\n{_truncate(proc.stderr)}"
+        return ToolResult(True, out)
+
+    def run_command(self, args: dict[str, Any]) -> ToolResult:
+        argv, error = parse_command(args["command"])
+        if error or argv is None:
+            return ToolResult(False, f"error: {error}")
+        timeout = min(max(int(args.get("timeout", 120)), 1), 300)
+        return self._exec(argv, timeout)
+
+    def _git(self, argv: list[str]) -> ToolResult:
+        if not (self.root / ".git").exists():
+            return ToolResult(False, "error: this workspace is not a git repository")
+        return self._exec(["git", *argv], 60)
+
+    def git_status(self, args: dict[str, Any]) -> ToolResult:
+        return self._git(["status", "--short", "--branch"])
+
+    def git_diff(self, args: dict[str, Any]) -> ToolResult:
+        cmd = ["diff"] + (["--staged"] if args.get("staged") else [])
+        if args.get("path"):
+            cmd += ["--", self._rel(self._path(args["path"]))]
+        res = self._git(cmd)
+        return ToolResult(res.ok, _truncate(res.output, 6000))
+
+    def _git_identity_args(self) -> list[str]:
+        proc = subprocess.run(["git", "config", "user.email"], shell=False, cwd=str(self.root),
+                              capture_output=True, text=True, timeout=10)
+        if proc.stdout.strip():
+            return []
+        return ["-c", "user.name=OMNI Agent", "-c", "user.email=omni@local"]
+
+    def git_commit(self, args: dict[str, Any]) -> ToolResult:
+        if not (self.root / ".git").exists():
+            return ToolResult(False, "error: this workspace is not a git repository")
+        staged = self._exec(["git", "add", "-A", "--", ".", ":(exclude).omni"], 60)
+        if "exit code 0" not in staged.output:
+            return ToolResult(False, staged.output)
+        res = self._exec(["git", *self._git_identity_args(), "commit", "-m", args["message"]], 60)
+        return ToolResult(res.ok and res.output.startswith("exit code 0"), res.output)

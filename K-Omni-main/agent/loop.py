@@ -1,0 +1,144 @@
+"""The agent loop: the model picks tools, sees results, and continues until the task is done."""
+import json
+from dataclasses import dataclass, field
+from typing import Any, Callable, Protocol
+
+from agent.events import Event, EventSink, null_sink
+from agent.llm import ChatReply, LLMError
+from agent.policy import decide
+from agent.schema import validate_args
+from agent.tools import SPECS_BY_NAME, TOOL_SPECS, Toolbox, native_tool_schemas
+
+SYSTEM_PROMPT = (
+    "You are OMNI, a coding agent working inside one project folder. "
+    "Look before you change: use list_files, grep and read_file first. "
+    "Change code with edit_file, copying old_text exactly from the file. "
+    "After changing code, run the project's tests with run_command (for example 'python -m unittest'). "
+    "If a tool returns an error, read it and fix your call. "
+    "Never repeat a call that failed the same way. When the task is done, reply with a short summary and no tool call."
+)
+MAX_CALLS_PER_TURN = 4
+MAX_INVALID_IN_A_ROW = 4
+
+
+@dataclass
+class ApprovalRequest:
+    tool: str
+    args: dict[str, Any]
+    preview: str
+    reason: str = ""
+
+
+Approver = Callable[[ApprovalRequest], bool]
+
+
+class LLM(Protocol):
+    json_mode: bool
+    num_ctx: int
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatReply: ...
+    def assistant_message(self, reply: ChatReply) -> dict[str, Any]: ...
+    def tool_result_message(self, name: str, output: str) -> dict[str, Any]: ...
+
+
+@dataclass
+class AgentResult:
+    status: str  # done | max_steps | error
+    summary: str
+    steps: int = 0
+    tool_calls: int = 0
+    changed_files: list[str] = field(default_factory=list)
+
+
+def compact_messages(messages: list[dict[str, Any]], budget_chars: int) -> None:
+    """Shrink the oldest tool outputs in place until the conversation fits the budget."""
+    total = sum(len(str(m.get("content", ""))) for m in messages)
+    for msg in messages[2:]:
+        if total <= budget_chars:
+            return
+        text = str(msg.get("content", ""))
+        if msg["role"] in ("tool", "user") and len(text) > 300 and not text.startswith("[older output trimmed]"):
+            msg["content"] = "[older output trimmed] " + text[:200]
+            total -= len(text) - len(msg["content"])
+
+
+class Agent:
+    def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
+                 sink: EventSink = null_sink, max_steps: int = 25) -> None:
+        self.llm, self.toolbox, self.mode = llm, toolbox, mode
+        self.approver, self.sink, self.max_steps = approver, sink, max_steps
+
+    def _emit(self, kind: str, message: str = "", **data: Any) -> None:
+        self.sink(Event(kind, message, data))
+
+    def _execute(self, name: str, raw_args: Any) -> str:
+        spec = SPECS_BY_NAME.get(name)
+        if spec is None:
+            return f"error: unknown tool '{name}'. Available: {', '.join(SPECS_BY_NAME)}"
+        args, errors = validate_args(spec["parameters"], raw_args)
+        if errors:
+            return "error: invalid arguments: " + "; ".join(errors)
+        decision = decide(spec["kind"], name, args, self.mode)
+        if decision.action == "deny":
+            self._emit("warn", f"blocked {name}: {decision.reason}", tool=name)
+            return f"DENIED by policy: {decision.reason}"
+        if spec["kind"] != "read":
+            preview = self.toolbox.preview(name, args)
+            if preview.error:
+                return f"error: {preview.error}"
+            if decision.action == "ask":
+                self._emit("approval", f"approval needed: {name}", tool=name, args=args, preview=preview.text)
+                req = ApprovalRequest(name, args, preview.text, decision.reason)
+                if not (self.approver and self.approver(req)):
+                    return "The user declined this action. Do not retry it; explain what you wanted or propose another way."
+        return self.toolbox.run(name, args).output
+
+    def run(self, task: str) -> AgentResult:
+        messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT},
+                                          {"role": "user", "content": task}]
+        tools = native_tool_schemas()
+        calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
+        for step in range(1, self.max_steps + 1):
+            compact_messages(messages, int(self.llm.num_ctx * 3 * 0.7))
+            self._emit("info", f"step {step}: asking the model", step=step)
+            try:
+                reply = self.llm.chat(messages, tools)
+            except LLMError as exc:
+                self._emit("error", str(exc))
+                return AgentResult("error", str(exc), step, calls_made, list(self.toolbox.changed))
+            if not reply.tool_calls:
+                if reply.content.strip():
+                    self._emit("final", reply.content)
+                    return AgentResult("done", reply.content, step, calls_made, list(self.toolbox.changed))
+                empty_streak += 1
+                if empty_streak >= 2:
+                    self._emit("error", "the model returned nothing twice in a row")
+                    return AgentResult("error", "model returned empty replies", step, calls_made,
+                                       list(self.toolbox.changed))
+                messages.append({"role": "user", "content": "Reply with a tool call or your final summary."})
+                continue
+            empty_streak = 0
+            if reply.content.strip():
+                self._emit("assistant", reply.content)
+            messages.append(self.llm.assistant_message(reply))
+            for call in reply.tool_calls[:MAX_CALLS_PER_TURN]:
+                sig = call.name + json.dumps(call.arguments, sort_keys=True, default=str)
+                repeats = repeats + 1 if sig == last_sig else 1
+                last_sig = sig
+                self._emit("tool_call", f"{call.name} {json.dumps(call.arguments, default=str)[:200]}",
+                           tool=call.name, args=call.arguments)
+                output = self._execute(call.name, call.arguments)
+                calls_made += 1
+                failed = output.startswith(("error:", "DENIED", "The user declined"))
+                invalid_streak = invalid_streak + 1 if output.startswith("error: invalid") or \
+                    output.startswith("error: unknown tool") else 0
+                if repeats >= 3:
+                    output += "\n[You have made this exact call 3 times. Change your approach.]"
+                self._emit("tool_result", output[:300], tool=call.name, ok=not failed)
+                messages.append(self.llm.tool_result_message(call.name, output))
+            if invalid_streak >= MAX_INVALID_IN_A_ROW:
+                self._emit("error", "too many invalid tool calls in a row; stopping")
+                return AgentResult("error", "too many invalid tool calls", step, calls_made,
+                                   list(self.toolbox.changed))
+        self._emit("warn", f"stopped after {self.max_steps} steps without finishing")
+        return AgentResult("max_steps", "step limit reached", self.max_steps, calls_made, list(self.toolbox.changed))

@@ -57,7 +57,7 @@ def resolve_model_params(
 
     if chosen_provider in ("custom", "openai") or chosen_model.startswith(("custom/", "openai/")):
         raw_name = chosen_model.removeprefix("custom/").removeprefix("openai/") or "qwen3.5:2b"
-        base = (api_base_override or os.environ.get("OMNI_CUSTOM_API_BASE", "http://127.0.0")).strip()
+        base = (api_base_override or os.environ.get("OMNI_CUSTOM_API_BASE", "http://127.0.0.1:8000/v1")).strip()
         params = {"model": f"openai/{raw_name}", "api_base": base}
         token = os.environ.get(api_key_env or "OMNI_CUSTOM_API_KEY", "").strip()
         if token:

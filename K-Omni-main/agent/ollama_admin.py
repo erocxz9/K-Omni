@@ -1,0 +1,62 @@
+"""Local Ollama inspection: health, installed models with details, and model pulls (user-initiated)."""
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from typing import Any, Iterator
+
+from agent.llm import DEFAULT_BASE
+
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/]{0,127}(:[A-Za-z0-9._\-]{1,64})?$")
+
+
+def base_url() -> str:
+    return os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE).rstrip("/")
+
+
+def _get(path: str, timeout: float = 5) -> dict[str, Any]:
+    with urllib.request.urlopen(base_url() + path, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def health() -> dict[str, Any]:
+    try:
+        version = _get("/api/version").get("version", "unknown")
+        return {"ok": True, "base_url": base_url(), "version": version}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return {"ok": False, "base_url": base_url(), "error": f"Ollama is not reachable: {exc}"}
+
+
+def list_models() -> list[dict[str, Any]]:
+    data = _get("/api/tags")
+    out = []
+    for m in data.get("models", []):
+        d = m.get("details", {}) or {}
+        out.append({"name": m.get("name", ""), "size_bytes": m.get("size", 0),
+                    "parameter_size": d.get("parameter_size", ""), "quantization": d.get("quantization_level", ""),
+                    "family": d.get("family", ""), "modified_at": m.get("modified_at", "")})
+    return sorted(out, key=lambda m: m["name"])
+
+
+def model_details(name: str) -> dict[str, Any]:
+    """Context length and capabilities (tools, thinking...) as reported by /api/show."""
+    req = urllib.request.Request(base_url() + "/api/show", data=json.dumps({"model": name}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    info = data.get("model_info", {}) or {}
+    ctx = next((v for k, v in info.items() if k.endswith(".context_length")), None)
+    return {"name": name, "capabilities": data.get("capabilities", []), "context_length": ctx}
+
+
+def pull(name: str) -> Iterator[dict[str, Any]]:
+    """Stream pull progress lines from Ollama. Caller must only invoke this on an explicit user action."""
+    if not MODEL_NAME.match(name):
+        raise ValueError("invalid model name")
+    req = urllib.request.Request(base_url() + "/api/pull", data=json.dumps({"model": name, "stream": True}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=3600) as resp:
+        for line in resp:
+            if line.strip():
+                yield json.loads(line.decode("utf-8"))

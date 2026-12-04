@@ -1,6 +1,12 @@
+import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import omni_app
+
+
+def _mock_llm(payload: dict):
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))])
 
 
 def test_bundle_and_runtime_dirs_handle_frozen_and_dev_modes(tmp_path, monkeypatch) -> None:
@@ -23,9 +29,12 @@ def test_bundle_and_runtime_dirs_handle_frozen_and_dev_modes(tmp_path, monkeypat
 
 
 def test_launch_ui_headless_and_browser_fallback() -> None:
+    import sys
+    no_gui = SimpleNamespace(create_window=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no GUI in tests")))
     with (
         patch("omni_app.start_server_background", return_value=None) as mock_srv,
         patch("webbrowser.open", return_value=True) as mock_browser,
+        patch.dict(sys.modules, {"webview": no_gui}),  # never open a real window (blocks on desktops)
     ):
         url_headless = omni_app.launch_ui(host="127.0.0.1", port=8090, headless=True)
         assert url_headless == "http://127.0.0.1:8090"
@@ -48,3 +57,14 @@ def test_onedir_and_multi_distro_installers_exist_and_valid_utf8() -> None:
     for pkg_mgr in ("apt-get", "dnf", "pacman", "zypper", "apk"):
         assert pkg_mgr in install_sh
     assert "uv sync" in install_ps1
+
+
+def test_cross_platform_launchers_exist_and_valid_utf8() -> None:
+    repo = Path(__file__).resolve().parents[1]
+    sh_script = (repo / "scripts" / "launch_gui.sh").read_text(encoding="utf-8")
+    ps1_script = (repo / "scripts" / "launch_gui.ps1").read_text(encoding="utf-8")
+    desktop_file = (repo / "scripts" / "omni-gui.desktop").read_text(encoding="utf-8")
+
+    assert "127.0.0.1:8090" in sh_script
+    assert "127.0.0.1:8090" in ps1_script
+    assert "Exec=" in desktop_file

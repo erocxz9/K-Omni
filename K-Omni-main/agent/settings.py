@@ -1,0 +1,81 @@
+"""User settings for the desktop app, stored in a platform-appropriate config folder."""
+import json
+import os
+import sys
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+from agent.policy import MODES
+
+
+def config_dir() -> Path:
+    """%APPDATA%\\OMNI on Windows, $XDG_CONFIG_HOME/omni (or ~/.config/omni) elsewhere. OMNI_CONFIG_DIR overrides."""
+    override = os.environ.get("OMNI_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    if sys.platform == "win32" and os.environ.get("APPDATA"):
+        return Path(os.environ["APPDATA"]) / "OMNI"
+    base = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    return (Path(base) if base else Path.home() / ".config") / "omni"
+
+
+@dataclass
+class Settings:
+    model: str = ""                # empty until the user picks one of the installed models
+    workspace: str = ""            # project folder the agent is jailed to
+    mode: str = "ask"              # ask | auto | readonly
+    num_ctx: int = 4096
+    temperature: float = 0.2
+    tool_mode: str = "auto"        # auto | native | json
+    max_steps: int = 25
+
+
+def validate_workspace(path: str) -> Path:
+    """A project folder must exist, be a directory and not be a drive/filesystem root or the home folder."""
+    p = Path(path).expanduser().resolve()
+    if not p.is_dir():
+        raise ValueError(f"folder does not exist: {p}")
+    if p == Path(p.anchor) or p == Path.home().resolve():
+        raise ValueError("choose a project folder, not a drive root or your whole home folder")
+    return p
+
+
+def validate(s: Settings) -> Settings:
+    if s.mode not in MODES:
+        raise ValueError(f"mode must be one of {', '.join(MODES)}")
+    if s.tool_mode not in ("auto", "native", "json"):
+        raise ValueError("tool_mode must be auto, native or json")
+    if not 512 <= int(s.num_ctx) <= 262144:
+        raise ValueError("num_ctx must be between 512 and 262144")
+    if not 0.0 <= float(s.temperature) <= 2.0:
+        raise ValueError("temperature must be between 0 and 2")
+    if not 1 <= int(s.max_steps) <= 200:
+        raise ValueError("max_steps must be between 1 and 200")
+    if s.workspace:
+        s.workspace = str(validate_workspace(s.workspace))
+    return s
+
+
+def _path() -> Path:
+    return config_dir() / "settings.json"
+
+
+def load() -> Settings:
+    try:
+        raw = json.loads(_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return Settings()
+    known = {f.name for f in fields(Settings)}
+    s = Settings(**{k: v for k, v in raw.items() if k in known})
+    try:
+        return validate(s)
+    except ValueError:
+        return Settings(model=s.model)
+
+
+def save(s: Settings) -> Settings:
+    s = validate(s)
+    path = _path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(s), indent=2), encoding="utf-8")
+    return s

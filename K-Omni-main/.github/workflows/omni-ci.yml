@@ -1,4 +1,4 @@
-name: OMNI Cross-Platform SDLC & Security Gate
+name: OMNI CI
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  verify:
+  backend:
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +19,27 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: uv sync --python 3.12
-      - name: Run SDLC, Security & Unit Test Suite
-        run: uv run --python 3.12 pytest -v
+        run: uv sync --frozen --python 3.12
+      - name: Run test suite
+        run: uv run --python 3.12 pytest -q
+
+  ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ui
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run build

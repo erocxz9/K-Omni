@@ -1,0 +1,147 @@
+"""Runs agent sessions in background threads and exposes their events and approvals to the UI."""
+import queue
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from agent.events import Event
+from agent.llm import OllamaClient
+from agent.loop import Agent, AgentResult, ApprovalRequest
+from agent.settings import Settings, validate_workspace
+from agent.tools import Toolbox
+
+APPROVAL_TIMEOUT_S = 1800
+
+
+@dataclass
+class Session:
+    id: str
+    task: str
+    model: str
+    workspace: str
+    status: str = "running"  # running | waiting | done | error | max_steps | stopped
+    events: list[dict[str, Any]] = field(default_factory=list)
+    result: dict[str, Any] | None = None
+    created: float = field(default_factory=time.time)
+    _cond: threading.Condition = field(default_factory=threading.Condition, repr=False)
+    _answers: "queue.Queue[str]" = field(default_factory=queue.Queue, repr=False)
+    _stop: bool = False
+    toolbox: Toolbox | None = field(default=None, repr=False)
+    agent: Agent | None = field(default=None, repr=False)
+
+    def push(self, kind: str, message: str = "", **data: Any) -> None:
+        with self._cond:
+            self.events.append({"seq": len(self.events), "kind": kind, "message": message,
+                                "data": data, "time": time.time()})
+            self._cond.notify_all()
+
+    def wait_events(self, after: int, timeout: float) -> list[dict[str, Any]]:
+        with self._cond:
+            if len(self.events) <= after and self.status in ("running", "waiting"):
+                self._cond.wait(timeout)
+            return self.events[after:]
+
+    def summary(self) -> dict[str, Any]:
+        return {"id": self.id, "task": self.task, "model": self.model, "workspace": self.workspace,
+                "status": self.status, "result": self.result, "created": self.created,
+                "events": len(self.events)}
+
+
+class SessionManager:
+    def __init__(self, client_factory=OllamaClient) -> None:
+        self.sessions: dict[str, Session] = {}
+        self.client_factory = client_factory
+        self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
+
+    def start(self, task: str, settings: Settings) -> Session:
+        if not task.strip():
+            raise ValueError("task is empty")
+        if not settings.model:
+            raise ValueError("choose a model first")
+        if not settings.workspace:
+            raise ValueError("choose a project folder first")
+        root = validate_workspace(settings.workspace)
+        s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root))
+        self.sessions[s.id] = s
+        threading.Thread(target=self._run, args=(s, settings), daemon=True).start()
+        return s
+
+    def _approver(self, s: Session):
+        def approve(req: ApprovalRequest) -> bool:
+            s.status = "waiting"  # the agent loop has already emitted the "approval" event
+            with s._cond:
+                s._cond.notify_all()
+            try:
+                answer = s._answers.get(timeout=APPROVAL_TIMEOUT_S)
+            except queue.Empty:
+                answer = "no"
+            s.status = "running"
+            if answer == "always" and s.agent:
+                s.agent.mode = "auto"
+            s.push("approval_result", answer, approved=answer in ("yes", "always"))
+            return answer in ("yes", "always") and not s._stop
+        return approve
+
+    def _sink(self, s: Session):
+        def sink(event: Event) -> None:
+            if s._stop and event.kind == "info":
+                raise _Stopped()
+            if event.kind == "approval":
+                s.status = "waiting"  # before the UI can see the event and answer it
+            s.push(event.kind, event.message, **event.data)
+        return sink
+
+    def _run(self, s: Session, settings: Settings) -> None:
+        s.push("info", "waiting for the model to be free")
+        with self._lock:
+            try:
+                client = self.client_factory(model=settings.model, num_ctx=settings.num_ctx,
+                                             temperature=settings.temperature, tool_mode=settings.tool_mode)
+                s.toolbox = Toolbox(s.workspace, session_id=s.id)
+                s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
+                                sink=self._sink(s), max_steps=settings.max_steps)
+                result: AgentResult = s.agent.run(s.task)
+                s.status = result.status
+                s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
+                            "tool_calls": result.tool_calls, "changed_files": result.changed_files}
+            except _Stopped:
+                s.status = "stopped"
+                s.result = {"status": "stopped", "summary": "stopped by user",
+                            "changed_files": list(s.toolbox.changed) if s.toolbox else []}
+            except Exception as exc:  # surface any failure to the UI instead of a dead thread
+                s.status = "error"
+                s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}", "changed_files": []}
+            s.push("end", s.result["summary"], **s.result)
+
+    def get(self, sid: str) -> Session:
+        if sid not in self.sessions:
+            raise KeyError(sid)
+        return self.sessions[sid]
+
+    def answer(self, sid: str, answer: str) -> None:
+        if answer not in ("yes", "no", "always"):
+            raise ValueError("answer must be yes, no or always")
+        s = self.get(sid)
+        if s.status != "waiting":
+            raise ValueError("this session is not waiting for approval")
+        s._answers.put(answer)
+
+    def stop(self, sid: str) -> None:
+        s = self.get(sid)
+        s._stop = True
+        if s.status == "waiting":
+            s._answers.put("no")
+
+    def undo(self, sid: str) -> list[str]:
+        s = self.get(sid)
+        if s.status in ("running", "waiting"):
+            raise ValueError("stop the session before undoing its changes")
+        restored = s.toolbox.undo_all() if s.toolbox else []
+        s.push("info", f"undid changes to {len(restored)} file(s)", restored=restored)
+        return restored
+
+
+class _Stopped(Exception):
+    pass

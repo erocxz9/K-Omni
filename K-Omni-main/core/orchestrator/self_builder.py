@@ -94,9 +94,24 @@ class SelfBuilder:
         data = _extract_json_obj(resp.choices[0].message.content or "{}")
         return SelfBuildPlan.model_validate(data)
 
+    def _sanitize_test_args(self, test_args: list[str]) -> list[str]:
+        """Keep only harmless pytest flags and test paths inside the repo (model output is untrusted)."""
+        safe_flags = {"-q", "-v", "-x", "-s", "--tb=short", "--tb=line", "--no-header", "-rA"}
+        clean: list[str] = []
+        for arg in test_args:
+            if arg in safe_flags:
+                clean.append(arg)
+            elif not arg.startswith("-"):
+                try:
+                    self._safe_target(arg.split("::", 1)[0])
+                    clean.append(arg)
+                except ValueError:
+                    continue
+        return clean or ["-q"]
+
     def _run_pytest(self, test_args: list[str]) -> tuple[bool, str]:
         proc = subprocess.run(
-            [sys.executable, "-m", "pytest", *test_args],
+            [sys.executable, "-m", "pytest", *self._sanitize_test_args(test_args)],
             shell=False,
             cwd=str(self.repo_root),
             capture_output=True,
