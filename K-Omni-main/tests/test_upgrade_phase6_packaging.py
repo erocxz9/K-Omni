@@ -1,0 +1,50 @@
+from pathlib import Path
+from unittest.mock import patch
+import omni_app
+
+
+def test_bundle_and_runtime_dirs_handle_frozen_and_dev_modes(tmp_path, monkeypatch) -> None:
+    # Development mode resolves relative to repo root
+    dev_bundle = omni_app.get_bundle_root()
+    assert (dev_bundle / "omni_app.py").exists()
+
+    # Frozen mode (_MEIPASS) separates read-only bundle from writable runtime dir
+    fake_meipass = tmp_path / "meipass"
+    fake_meipass.mkdir()
+    monkeypatch.setattr(omni_app.sys, "_MEIPASS", str(fake_meipass), raising=False)
+    assert omni_app.get_bundle_root() == fake_meipass.resolve()
+
+    custom_rt = tmp_path / "custom_runtime"
+    monkeypatch.setenv("OMNI_RUNTIME_DIR", str(custom_rt))
+    rt = omni_app.get_runtime_dir()
+    assert rt == custom_rt.resolve()
+    assert (rt / "memory" / "sqlite").is_dir()
+    assert (rt / "workspace").is_dir()
+
+
+def test_launch_ui_headless_and_browser_fallback() -> None:
+    with (
+        patch("omni_app.start_server_background", return_value=None) as mock_srv,
+        patch("webbrowser.open", return_value=True) as mock_browser,
+    ):
+        url_headless = omni_app.launch_ui(host="127.0.0.1", port=8090, headless=True)
+        assert url_headless == "http://127.0.0.1:8090"
+        mock_browser.assert_not_called()
+
+        url_gui = omni_app.launch_ui(host="127.0.0.1", port=8090, headless=False)
+        assert url_gui == "http://127.0.0.1:8090"
+        mock_srv.assert_called()
+
+
+def test_onedir_and_multi_distro_installers_exist_and_valid_utf8() -> None:
+    repo = Path(__file__).resolve().parents[1]
+    build_sh = (repo / "scripts" / "build_onedir.sh").read_text(encoding="utf-8")
+    build_ps1 = (repo / "scripts" / "build_onedir.ps1").read_text(encoding="utf-8")
+    install_sh = (repo / "scripts" / "install.sh").read_text(encoding="utf-8")
+    install_ps1 = (repo / "scripts" / "install.ps1").read_text(encoding="utf-8")
+
+    assert "--onedir" in build_sh and "omni-linux-x64.tar.gz" in build_sh
+    assert "--onedir" in build_ps1 and "omni-win64.zip" in build_ps1
+    for pkg_mgr in ("apt-get", "dnf", "pacman", "zypper", "apk"):
+        assert pkg_mgr in install_sh
+    assert "uv sync" in install_ps1
