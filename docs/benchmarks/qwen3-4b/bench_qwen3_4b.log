@@ -1,0 +1,24 @@
+﻿.venv\Scripts\python.exe : [1/9] csharp/cs-bugfix-palindrome
+At line:1 char:318
++ ... -Omni-main; .venv\Scripts\python.exe -m benchmarks --model qwen3:4b - ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([1/9] csharp/cs-bugfix-palindrome:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    -> skipped (toolchain 'dotnet' not installed)
+[2/9] java/java-bugfix-max, ~0s left
+    -> skipped (toolchain 'java' not installed)
+[3/9] javascript/js-add-chunk, ~0s left
+    -> pass in 972.98s, 4 steps
+[4/9] javascript/js-bugfix-clamp, ~1947s left
+    -> fail in 808.69s, 2 steps
+[5/9] javascript/ts-bugfix-word-count, ~2229s left
+    -> fail in 1356.69s, 4 steps
+[6/9] python/py-add-slugify, ~2512s left
+    -> fail in 600.05s, 1 steps
+[7/9] python/py-bugfix-average, ~1870s left
+    -> pass in 324.11s, 4 steps
+[8/9] python/py-bugfix-parse-config, ~1162s left
+    -> fail in 880.21s, 3 steps
+[9/9] rust/rs-bugfix-fizzbuzz, ~618s left
+    -> skipped (toolchain 'cargo' not installed)

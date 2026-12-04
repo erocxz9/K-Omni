@@ -1,0 +1,121 @@
+﻿{
+  "run_id": 4,
+  "model": "qwen3:4b",
+  "seed": 42,
+  "summary": {
+    "tasks": 6,
+    "ran": 6,
+    "passed": 3,
+    "skipped": 0,
+    "pass_rate": 0.5,
+    "first_try_edit_rate": 0.8,
+    "invalid_calls": 1,
+    "time_s": 3458.2
+  },
+  "results": {
+    "javascript/js-add-chunk": {
+      "status": "pass",
+      "agent_status": "done",
+      "agent_summary": "The function `chunk` has been added to `src/arrays.js` and all tests pass.",
+      "steps": 6,
+      "tool_calls": 3,
+      "invalid_calls": 0,
+      "edits": 1,
+      "first_try_edit": true,
+      "prompt_tokens": 6468,
+      "gen_tokens": 15355,
+      "tokens_per_s": 29.51,
+      "time_s": 556.48,
+      "changed_files": [
+        "src/arrays.js"
+      ],
+      "check_output": "TAP version 13\n# Subtest: even split\nok 1 - even split\n  ---\n  duration_ms: 1.0051\n  type: 'test'\n  ...\n# Subtest: remainder\nok 2 - remainder\n  ---\n  duration_ms: 0.1525\n  type: 'test'\n  ...\n# Subtest: empty\nok 3 - empty\n  ---\n  duration_ms: 0.0728\n  type: 'test'\n  ...\n# Subtest: bad size\nok 4 - bad size\n  ---\n  duration_ms: 0.2843\n  type: 'test'\n  ...\n# Subtest: last kept\nok 5 - last kept\n  ---\n  duration_ms: 0.1918\n  type: 'test'\n  ...\n1..5\n# tests 5\n# suites 0\n# pass 5\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 79.754\n"
+    },
+    "javascript/js-bugfix-clamp": {
+      "status": "fail",
+      "agent_status": "error",
+      "agent_summary": "model output repeatedly hit the token cap",
+      "steps": 6,
+      "tool_calls": 1,
+      "invalid_calls": 0,
+      "edits": 0,
+      "first_try_edit": null,
+      "prompt_tokens": 8934,
+      "gen_tokens": 21167,
+      "tokens_per_s": 30.36,
+      "time_s": 777.78,
+      "changed_files": [],
+      "check_output": "de: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 0\n  actual: 10\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (C:\\Users\\sree0\\AppData\\Local\\Temp\\omni-bench-4adb6gw3\\js-bugfix-clamp\\test\\clamp.test.js:6:34)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n  ...\n# Subtest: above range\nok 3 - above range\n  ---\n  duration_ms: 0.1264\n  type: 'test'\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 1\n# fail 2\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 85.1452\n"
+    },
+    "javascript/ts-bugfix-word-count": {
+      "status": "fail",
+      "agent_status": "error",
+      "agent_summary": "model output repeatedly hit the token cap",
+      "steps": 7,
+      "tool_calls": 3,
+      "invalid_calls": 0,
+      "edits": 1,
+      "first_try_edit": true,
+      "prompt_tokens": 9966,
+      "gen_tokens": 23045,
+      "tokens_per_s": 30.56,
+      "time_s": 842.64,
+      "changed_files": [
+        "src/words.mjs"
+      ],
+      "check_output": "  error: |-\n    Expected values to be strictly equal:\n    \n    2 !== 0\n    \n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 0\n  actual: 2\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (file:///C:/Users/sree0/AppData/Local/Temp/omni-bench-ojdyvddr/ts-bugfix-word-count/test/words.test.mjs:7:28)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 1\n# fail 2\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 88.5185\n"
+    },
+    "python/py-add-slugify": {
+      "status": "fail",
+      "agent_status": "done",
+      "agent_summary": "The issue arises because the `slugify` function was incorrectly implemented using `str.replace()` with a regex pattern (which is invalid in Python). The correct implementation requires using `re.sub()` from the `re` module to handle regex replacements. Additionally, the `re` module must be imported.\n\nHere's the fix:\n\n1. **Add `import re`** at the top of `text_utils.py` to enable regex operations.\n2. **Replace the `str.replace()` call** with `re.sub(r'[^a-zA-Z0-9]', '-', text.lower())` to properl",
+      "steps": 9,
+      "tool_calls": 4,
+      "invalid_calls": 1,
+      "edits": 2,
+      "first_try_edit": false,
+      "prompt_tokens": 11379,
+      "gen_tokens": 26804,
+      "tokens_per_s": 31.07,
+      "time_s": 979.71,
+      "changed_files": [],
+      "check_output": ")\n                     ^^^^^^^^^^^^^^^^^^\nAttributeError: module 'text_utils' has no attribute 'slugify'\n\n======================================================================\nERROR: test_runs_and_edges (test_text_utils.SlugifyTests.test_runs_and_edges)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"C:\\Users\\sree0\\AppData\\Local\\Temp\\omni-bench-aucwwa15\\py-add-slugify\\tests\\test_text_utils.py\", line 14, in test_runs_and_edges\n    self.assertEqual(text_utils.slugify(\"  --OMNI   v1.0__beta-- \"), \"omni-v1-0-beta\")\n                     ^^^^^^^^^^^^^^^^^^\nAttributeError: module 'text_utils' has no attribute 'slugify'\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (errors=2)\n"
+    },
+    "python/py-bugfix-average": {
+      "status": "pass",
+      "agent_status": "done",
+      "agent_summary": "The average() function bug was fixed by correcting the division from `(len(values) - 1)` to `len(values)`. Tests now pass successfully.",
+      "steps": 4,
+      "tool_calls": 3,
+      "invalid_calls": 0,
+      "edits": 1,
+      "first_try_edit": true,
+      "prompt_tokens": 3874,
+      "gen_tokens": 1782,
+      "tokens_per_s": 32.6,
+      "time_s": 63.38,
+      "changed_files": [
+        "stats.py"
+      ],
+      "check_output": "----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n"
+    },
+    "python/py-bugfix-parse-config": {
+      "status": "pass",
+      "agent_status": "done",
+      "agent_summary": "The fix for `parse_line()` in `config.py` to handle values containing `=` correctly was applied. Tests passed successfully with 0 errors. \n\nSummary: Fixed config.py to split on first `=` only, tests pass.",
+      "steps": 5,
+      "tool_calls": 4,
+      "invalid_calls": 0,
+      "edits": 1,
+      "first_try_edit": true,
+      "prompt_tokens": 4961,
+      "gen_tokens": 6651,
+      "tokens_per_s": 31.81,
+      "time_s": 238.22,
+      "changed_files": [
+        "config.py"
+      ],
+      "check_output": "----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+﻿.venv\Scripts\python.exe : [1/6] javascript/js-add-chunk
+At line:1 char:302
++ ... tch {} } }; .venv\Scripts\python.exe -m benchmarks --model qwen3:4b - ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([1/6] javascript/js-add-chunk:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    -> fail in 239.94s, 7 steps
+[2/6] javascript/js-bugfix-clamp, ~1201s left
+    -> fail in 213.18s, 6 steps
+[3/6] javascript/ts-bugfix-word-count, ~907s left
+    -> fail in 179.57s, 5 steps
+[4/6] python/py-add-slugify, ~633s left
+    -> fail in 219.06s, 6 steps
+[5/6] python/py-bugfix-average, ~426s left
+    -> pass in 94.05s, 4 steps
+[6/6] python/py-bugfix-parse-config, ~189s left
+    -> fail in 201.62s, 6 steps
