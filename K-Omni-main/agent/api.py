@@ -45,6 +45,8 @@ class SettingsIn(BaseModel):
     tool_mode: str = "auto"
     max_steps: int = 25
     output_language: str = Field("", max_length=80)
+    think: str = "default"
+    num_predict: int = 4096
 
 
 class TaskIn(BaseModel):

@@ -19,6 +19,10 @@ class ToolsUnsupported(LLMError):
     pass
 
 
+class LLMTimeout(LLMError):
+    """One request took too long; the agent may retry the step."""
+
+
 @dataclass
 class ToolCall:
     name: str
@@ -31,6 +35,7 @@ class ChatReply:
     tool_calls: list[ToolCall] = field(default_factory=list)
     raw: str = ""
     usage: dict[str, int] = field(default_factory=dict)  # prompt_tokens, gen_tokens, gen_ns
+    truncated: bool = False  # the reply hit the per-step token cap
 
 
 def strip_think(text: str) -> str:
@@ -77,8 +82,10 @@ JSON_MODE_PROMPT = (
 
 class OllamaClient:
     def __init__(self, model: str | None = None, base_url: str | None = None, temperature: float = 0.2,
-                 num_ctx: int = 4096, timeout: int = 600, tool_mode: str = "auto", seed: int | None = None) -> None:
+                 num_ctx: int = 4096, timeout: int = 600, tool_mode: str = "auto", seed: int | None = None,
+                 think: str = "default", num_predict: int = 4096, keep_alive: str = "30m") -> None:
         self.seed = seed
+        self.think, self.num_predict, self.keep_alive = think, num_predict, keep_alive  # PF-02, PF-03
         self.totals = {"prompt_tokens": 0, "gen_tokens": 0, "gen_ns": 0, "calls": 0}
         self.model = resolve_model(model)
         self.base_url = (base_url or os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE)).rstrip("/")
@@ -96,11 +103,17 @@ class OllamaClient:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 400 and "think" in body.lower() and "think" in payload:
+                payload.pop("think")  # model without a thinking switch: retry without it
+                self.think = "default"
+                return self._post(path, payload)
             if exc.code == 400 and "tool" in body.lower():
                 raise ToolsUnsupported(body) from exc
             if exc.code == 404:
                 raise LLMError(f"model '{self.model}' not found; run: ollama pull {self.model}") from exc
             raise LLMError(f"Ollama returned HTTP {exc.code}: {body[:300]}") from exc
+        except TimeoutError as exc:  # raised while waiting for the answer; connect failures arrive as URLError
+            raise LLMTimeout(f"the model did not answer within {self.timeout}s") from exc
         except (urllib.error.URLError, OSError) as exc:
             raise LLMError(f"cannot reach Ollama at {self.base_url} ({exc}); is it running?") from exc
 
@@ -109,6 +122,14 @@ class OllamaClient:
                                    "options": {"temperature": self.temperature, "num_ctx": self.num_ctx}}
         if self.seed is not None:
             payload["options"]["seed"] = self.seed
+        if self.num_predict and self.num_predict > 0:
+            payload["options"]["num_predict"] = self.num_predict  # one step can never run away until the timeout
+        if self.keep_alive:
+            payload["keep_alive"] = self.keep_alive  # keep the model loaded between agent steps
+        if self.think in ("on", "low", "medium", "high"):
+            payload["think"] = True if self.think == "on" else self.think
+        elif self.think == "off":
+            payload["think"] = False
         if self.json_mode:
             payload["format"] = "json"
             payload["messages"] = self._with_json_prompt(messages, tools)
@@ -128,8 +149,12 @@ class OllamaClient:
         self.totals["calls"] += 1
         message = data.get("message", {})
         content = message.get("content", "") or ""
+        truncated = data.get("done_reason") == "length"
         if self.json_mode:
-            return parse_json_reply(content) or ChatReply(content=strip_think(content), raw=content)
+            parsed = parse_json_reply(content)
+            if parsed:
+                return parsed
+            return ChatReply(content=strip_think(content), raw=content, truncated=truncated)
         calls = []
         for item in message.get("tool_calls") or []:
             fn = item.get("function", {})
@@ -144,7 +169,7 @@ class OllamaClient:
             parsed = parse_json_reply(content)
             if parsed and parsed.tool_calls:
                 return parsed
-        return ChatReply(content=strip_think(content), tool_calls=calls, raw=content)
+        return ChatReply(content=strip_think(content), tool_calls=calls, raw=content, truncated=truncated and not calls)
 
     def _with_json_prompt(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
         listing = "\n".join(f"- {t['function']['name']}: {t['function']['description']} "

@@ -10,6 +10,9 @@ export interface Settings {
   temperature: number;
   tool_mode: "auto" | "native" | "json";
   max_steps: number;
+  output_language?: string;
+  think?: "off" | "on" | "low" | "medium" | "high" | "default";
+  num_predict?: number;
 }
 
 export interface ModelInfo {

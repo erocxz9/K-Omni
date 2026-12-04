@@ -153,7 +153,29 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
             </select>
           </div>
         </div>
-        <div className="help" style={{ marginTop: -10 }}>On 8 GB RAM keep context at 4096–8192.</div>
+        <div className="row" style={{ display: "flex", gap: 12 }}>
+          <div className="field" style={{ flex: 1 }}>
+            <label>Thinking</label>
+            <select className="input" value={draft.think ?? "default"}
+              onChange={(e) => set("think", e.target.value as Settings["think"])}>
+              <option value="default">Model default (recommended)</option>
+              <option value="on">On</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="off">Off (some models ramble instead)</option>
+            </select>
+          </div>
+          <div className="field" style={{ flex: 1 }}>
+            <label>Max tokens per step</label>
+            <input className="input" type="number" min={64} max={32768} value={draft.num_predict ?? 4096}
+              onChange={(e) => set("num_predict", Number(e.target.value))} />
+          </div>
+        </div>
+        <div className="help" style={{ marginTop: -10 }}>
+          On 8 GB RAM / 4 GB GPU keep context at 4096 so the model stays on the GPU. A token cap per step keeps
+          one step from running away; OMNI re-runs the project tests before accepting &quot;done&quot;.
+        </div>
 
         {error && <div className="notice err">{error}</div>}
         <div className="row">

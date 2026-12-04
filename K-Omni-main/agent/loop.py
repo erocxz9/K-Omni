@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 from agent.events import Event, EventSink, null_sink
-from agent.llm import ChatReply, LLMError
+from agent.llm import ChatReply, LLMError, LLMTimeout
 from agent.policy import decide
 from agent.schema import validate_args
 from agent.tools import SPECS_BY_NAME, TOOL_SPECS, Toolbox, native_tool_schemas
@@ -15,8 +15,12 @@ SYSTEM_PROMPT = (
     "Change code with edit_file, copying old_text exactly from the file. "
     "After changing code, run the project's tests with run_command (for example 'python -m unittest'). "
     "If a tool returns an error, read it and fix your call. "
-    "Never repeat a call that failed the same way. When the task is done, reply with a short summary and no tool call."
+    "Never repeat a call that failed the same way. Keep your reasoning short and act with tool calls. "
+    "When the task is done and the tests pass, reply with a short summary and no tool call."
 )
+MAX_VERIFY_RETRIES = 2
+MAX_TRUNCATED_IN_A_ROW = 3
+MAX_TIMEOUT_RETRIES = 1
 MAX_CALLS_PER_TURN = 4
 MAX_INVALID_IN_A_ROW = 4
 
@@ -64,7 +68,9 @@ def compact_messages(messages: list[dict[str, Any]], budget_chars: int) -> None:
 
 class Agent:
     def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
-                 sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "") -> None:
+                 sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "",
+                 verifier: Callable[[], tuple[bool, str]] | None = None) -> None:
+        self.verifier = verifier  # runs the project's tests when the model says it is done (LM-03, PF-06)
         self.llm, self.toolbox, self.mode = llm, toolbox, mode
         self.system_extra = system_extra
         self.invalid_calls = 0
@@ -101,15 +107,49 @@ class Agent:
                                           {"role": "user", "content": task}]
         tools = native_tool_schemas()
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
+        verify_retries, timeout_retries, truncated_streak = 0, 0, 0
         for step in range(1, self.max_steps + 1):
             compact_messages(messages, int(self.llm.num_ctx * 3 * 0.7))
             self._emit("info", f"step {step}: asking the model", step=step)
             try:
                 reply = self.llm.chat(messages, tools)
+            except LLMTimeout as exc:
+                if timeout_retries < MAX_TIMEOUT_RETRIES:
+                    timeout_retries += 1
+                    self._emit("warn", f"{exc}; retrying the step with a request to be brief")
+                    messages.append({"role": "user", "content": "Your last reply took too long. Be brief: make one tool call now."})
+                    continue
+                self._emit("error", str(exc))
+                return AgentResult("error", str(exc), step, calls_made, list(self.toolbox.changed))
             except LLMError as exc:
                 self._emit("error", str(exc))
                 return AgentResult("error", str(exc), step, calls_made, list(self.toolbox.changed))
+            if reply.truncated and not reply.tool_calls:
+                # cut off by the per-step token cap: an unfinished thought, not a final answer
+                truncated_streak += 1
+                if truncated_streak > MAX_TRUNCATED_IN_A_ROW:
+                    self._emit("error", "the model kept writing without acting; stopping")
+                    return AgentResult("error", "model output repeatedly hit the token cap", step, calls_made,
+                                       list(self.toolbox.changed))
+                cap = getattr(self.llm, "num_predict", 0) or 0
+                if 0 < cap < 16384:
+                    self.llm.num_predict = cap * 2  # long thinking: give the next step more room
+                self._emit("warn", "reply hit the token limit; asking the model to act")
+                messages.append({"role": "user", "content": "You ran out of space before acting. Do not explain. "
+                                 "Reply with exactly one tool call now (or the final summary if the tests already pass)."})
+                continue
+            truncated_streak = 0
             if not reply.tool_calls:
+                if reply.content.strip() and self.verifier is not None and verify_retries < MAX_VERIFY_RETRIES:
+                    ok, output = self.verifier()
+                    if not ok:
+                        verify_retries += 1
+                        self._emit("warn", "tests still fail; asking the model to continue", output=output[-500:])
+                        messages.append(self.llm.assistant_message(reply))
+                        messages.append({"role": "user", "content":
+                                         "The project's tests still fail, so the task is not done. Test output:\n"
+                                         + output[-1500:] + "\nFind the cause and fix the code (not the tests)."})
+                        continue
                 if reply.content.strip():
                     self._emit("final", reply.content)
                     return AgentResult("done", reply.content, step, calls_made, list(self.toolbox.changed))

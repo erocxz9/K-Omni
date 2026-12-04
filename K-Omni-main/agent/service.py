@@ -100,11 +100,14 @@ class SessionManager:
         with self._lock:
             try:
                 client = self.client_factory(model=settings.model, num_ctx=settings.num_ctx,
-                                             temperature=settings.temperature, tool_mode=settings.tool_mode)
+                                             temperature=settings.temperature, tool_mode=settings.tool_mode,
+                                             think=settings.think, num_predict=settings.num_predict)
                 s.toolbox = Toolbox(s.workspace, session_id=s.id)
-                guidance = output_language_guidance(settings.output_language, detect(s.workspace))
+                detected = detect(s.workspace)
+                guidance = output_language_guidance(settings.output_language, detected)
                 s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
-                                sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance)
+                                sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
+                                verifier=project_verifier(s.toolbox, detected))
                 result: AgentResult = s.agent.run(s.task)
                 s.status = result.status
                 s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
@@ -162,6 +165,24 @@ class SessionManager:
         restored = s.toolbox.undo_all() if s.toolbox else []
         s.push("info", f"undid changes to {len(restored)} file(s)", restored=restored)
         return restored
+
+
+def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
+    """Run the project's network-free test command after the model says it is done, if the toolchain exists
+    and the project changed. Only commands the policy already allows without approval are used (SR-04)."""
+    from agent.commands import is_safe_command, parse_command
+    if not detected or not detected[0]["toolchain_available"]:
+        return None
+    argv, err = parse_command(detected[0]["test_command"])
+    if err or not argv or not is_safe_command(argv):
+        return None
+
+    def verify() -> tuple[bool, str]:
+        if not toolbox.changed:
+            return True, ""  # nothing edited (e.g. a question): nothing to verify
+        out = toolbox.run("run_command", {"command": detected[0]["test_command"], "timeout": 300}).output
+        return out.startswith("exit code 0"), out
+    return verify
 
 
 class _Stopped(Exception):

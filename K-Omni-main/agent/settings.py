@@ -29,6 +29,8 @@ class Settings:
     tool_mode: str = "auto"        # auto | native | json
     max_steps: int = 25
     output_language: str = ""      # preferred language for new code, e.g. "Python 3.12" or "Rust" (OL-01)
+    think: str = "default"         # default | on | off | low | medium | high (PF-02); qwen3 does worse with off
+    num_predict: int = 4096        # max tokens per model step, thinking included (PF-03)
 
 
 def validate_workspace(path: str) -> Path:
@@ -52,6 +54,10 @@ def validate(s: Settings) -> Settings:
         raise ValueError("temperature must be between 0 and 2")
     if not 1 <= int(s.max_steps) <= 200:
         raise ValueError("max_steps must be between 1 and 200")
+    if s.think not in ("off", "on", "low", "medium", "high", "default"):
+        raise ValueError("think must be off, on, low, medium, high or default")
+    if not 64 <= int(s.num_predict) <= 32768:
+        raise ValueError("num_predict must be between 64 and 32768")
     if len(s.output_language) > 80:
         raise ValueError("output_language must be at most 80 characters")
     if s.workspace:

@@ -19,7 +19,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lang", nargs="*", default=None)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-steps", type=int, default=15)
-    ap.add_argument("--num-ctx", type=int, default=8192)
+    ap.add_argument("--num-ctx", type=int, default=4096)
+    ap.add_argument("--think", default="default", help="off, on, low, medium, high, default")
+    ap.add_argument("--num-predict", type=int, default=4096, help="max tokens per model step")
+    ap.add_argument("--no-verify", action="store_true", help="do not re-run tests when the model says it is done")
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--output-language", default="")
     ap.add_argument("--no-store", action="store_true", help="do not record results in the OMNI database")
@@ -45,16 +48,22 @@ def main(argv: list[str] | None = None) -> int:
                         num_ctx=args.num_ctx, effort=args.effort)  # fail fast on a missing key or SDK
         except LLMError as exc:
             ap.error(str(exc))
-        factory = lambda task: make_client(args.provider, args.model, args.base_url, seed=args.seed,  # noqa: E731
-                                           temperature=args.temperature, num_ctx=args.num_ctx, effort=args.effort)
+        def factory(task):
+            c = make_client(args.provider, args.model, args.base_url, seed=args.seed,
+                            temperature=args.temperature, num_ctx=args.num_ctx, effort=args.effort)
+            if hasattr(c, "think"):
+                c.think, c.num_predict = args.think, args.num_predict
+            return c
     store = None
     if not args.no_store:
         from agent.store import Store
         store = Store()
-    settings = {"provider": "fake" if args.fake else args.provider, "num_ctx": args.num_ctx, "temperature": args.temperature, "max_steps": args.max_steps,
+    settings = {"provider": "fake" if args.fake else args.provider, "think": args.think,
+                "num_predict": args.num_predict, "verify": not args.no_verify, "num_ctx": args.num_ctx, "temperature": args.temperature, "max_steps": args.max_steps,
                 "output_language": args.output_language}
     out = run_benchmark(tasks, factory, model, seed=args.seed, store=store, task_set=args.task_set,
                         settings=settings, max_steps=args.max_steps, output_language=args.output_language,
+                        verify=not args.no_verify,
                         progress=lambda m: print(m, file=sys.stderr, flush=True))
     print(json.dumps(out if args.json else out["summary"], indent=2))
     return 0

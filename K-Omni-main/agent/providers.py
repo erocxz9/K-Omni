@@ -123,7 +123,8 @@ class OpenAICompatClient:
             tc = ToolCall(fn.get("name", ""), args)
             tc.id = item.get("id") or self._ids.new_id()  # type: ignore[attr-defined]
             calls.append(tc)
-        return ChatReply(content=strip_think(msg.get("content") or ""), tool_calls=calls, raw=msg.get("content") or "")
+        return ChatReply(content=strip_think(msg.get("content") or ""), tool_calls=calls, raw=msg.get("content") or "",
+                         truncated=choices[0].get("finish_reason") == "length" and not calls)
 
     def assistant_message(self, reply: ChatReply) -> dict[str, Any]:
         if not reply.tool_calls:

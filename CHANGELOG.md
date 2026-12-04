@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-04 — v0.3.1 troubleshooting from the first real-model runs
+### Fixed
+- One slow model step no longer ends a task: per-step token cap (`num_predict`), one retry after a request timeout.
+- A reply cut off by the token cap is treated as unfinished, not as the final answer; the cap grows after it.
+- The agent re-runs the project's tests before accepting "done" and sends failures back to the model (up to 2 times).
+- Benchmark results now record the agent's own summary or error.
+- Unreachable server is reported as such, not as a slow model.
+### Changed
+- Defaults: context 4096 (keeps a 4B model on a 4 GB GPU), thinking = model default, 4096 tokens per step, model kept loaded
+  between steps (`keep_alive`). New settings Thinking and Max tokens per step in the app.
+- qwen3:4b on the 6 runnable tasks: 2/6 in 82 min → 3/6 in 58 min, 12–18 → 30–33 tokens/s.
+
 ## 2026-12-04 — v0.3 benchmark, providers and packaged app
 ### Added
 - Phase 2.1: SQLite store (`agent/store.py`), language detection and network-free test runners (`agent/languages.py`),

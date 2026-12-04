@@ -72,9 +72,9 @@ def _check_argv(argv: list[str]) -> list[str]:
     return [exe, *argv[1:]] if exe else argv
 
 
-def run_check(task: Task, workdir: Path) -> tuple[bool, str]:
-    """Restore protected test files from the original fixture, then run the check command."""
-    for rel in task.protected:
+def run_check(task: Task, workdir: Path, restore: bool = True) -> tuple[bool, str]:
+    """Restore protected test files from the original fixture (final grading), then run the check command."""
+    for rel in task.protected if restore else []:
         src, dst = task.fixture / rel, workdir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
@@ -116,7 +116,7 @@ class Cancelled(Exception):
 
 
 def run_task(task: Task, client_factory: Callable[[Task], Any], max_steps: int = 15,
-             cancel: threading.Event | None = None, output_language: str = "") -> dict[str, Any]:
+             cancel: threading.Event | None = None, output_language: str = "", verify: bool = True) -> dict[str, Any]:
     if not _toolchain_ok(task.toolchain):
         return {"status": "skipped", "reason": f"toolchain '{task.toolchain}' not installed"}
     with tempfile.TemporaryDirectory(prefix="omni-bench-") as tmp:
@@ -126,8 +126,9 @@ def run_task(task: Task, client_factory: Callable[[Task], Any], max_steps: int =
         recorder = _Recorder(cancel)
         guidance = output_language_guidance(output_language, [{"language": task.language,
                                                                "test_command": " ".join(task.check[-1] if task.check and isinstance(task.check[0], list) else task.check)}])
-        agent = Agent(client, Toolbox(workdir), mode="auto", sink=recorder, max_steps=max_steps,
-                      system_extra=guidance)
+        box = Toolbox(workdir)
+        agent = Agent(client, box, mode="auto", sink=recorder, max_steps=max_steps, system_extra=guidance,
+                      verifier=(lambda: run_check(task, workdir, restore=False)) if verify else None)
         start = time.perf_counter()
         try:
             result = agent.run(task.prompt)
@@ -140,6 +141,7 @@ def run_task(task: Task, client_factory: Callable[[Task], Any], max_steps: int =
         return {
             "status": "pass" if passed else "fail",
             "agent_status": result.status,
+            "agent_summary": result.summary[:500],
             "steps": result.steps,
             "tool_calls": result.tool_calls,
             "invalid_calls": agent.invalid_calls,
@@ -171,7 +173,7 @@ def summarize(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
 def run_benchmark(tasks: list[Task], client_factory: Callable[[Task], Any], model: str, seed: int = 42,
                   store=None, task_set: str = "full", settings: dict[str, Any] | None = None,
                   progress: Callable[[str], None] = print, cancel: threading.Event | None = None,
-                  max_steps: int = 15, output_language: str = "") -> dict[str, Any]:
+                  max_steps: int = 15, output_language: str = "", verify: bool = True) -> dict[str, Any]:
     """Run tasks one at a time (sequential: one model run on an 8 GB machine) and record them."""
     run_id = store.start_run(model, task_set, seed, settings or {}) if store else None
     results: dict[str, dict[str, Any]] = {}
@@ -182,7 +184,8 @@ def run_benchmark(tasks: list[Task], client_factory: Callable[[Task], Any], mode
         done_time = time.perf_counter() - started
         eta = f", ~{done_time / (i - 1) * (len(tasks) - i + 1):.0f}s left" if i > 1 else ""
         progress(f"[{i}/{len(tasks)}] {task.language}/{task.id}{eta}")
-        r = run_task(task, client_factory, max_steps=max_steps, cancel=cancel, output_language=output_language)
+        r = run_task(task, client_factory, max_steps=max_steps, cancel=cancel, output_language=output_language,
+                     verify=verify)
         results[f"{task.language}/{task.id}"] = r
         progress(f"    -> {r['status']}" + (f" ({r.get('reason')})" if r.get("reason") else
                                              f" in {r.get('time_s')}s, {r.get('steps')} steps"))

@@ -354,7 +354,7 @@ first token under 5 s on a warm model.
 | ID | Requirement | Status |
 |---|---|---|
 | PF-01 | **Fit-to-GPU planner:** from model size, quantization, `num_ctx` and KV-cache type, estimate VRAM/RAM; pick the largest context that keeps the model fully on the GPU; warn when layers would spill to the CPU and show the expected slowdown | ⬜ 2.2 |
-| PF-02 | **Thinking control:** `think` off / low / medium / high per profile and per task (Ollama `think`; `/no_think` fallback for models without it). Default *off* for tool steps, *on* for planning and hard retries | ⬜ 2.2 |
+| PF-02 | **Thinking control** (🟡 v0.3.1: setting + UI; measured: off is worse for qwen3): `think` off / low / medium / high per profile and per task (Ollama `think`; `/no_think` fallback for models without it). Default *off* for tool steps, *on* for planning and hard retries | ⬜ 2.2 |
 | PF-03 | **Runtime speed settings** surfaced and explained: flash attention and KV cache q8_0/q4_0 (`OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`), `num_gpu` layers, `num_thread`, `num_batch`, `keep_alive` (model stays loaded between steps), `num_predict` cap per step | ⬜ 2.2 |
 | PF-04 | **Prompt-prefix reuse:** stable system prompt + tool list first so the runtime's prompt cache is reused; compact tool schemas; tool outputs trimmed to what the step needs | ⬜ 2.2 |
 | PF-05 | **Context discipline:** small default context (4096) with retrieval/compaction instead of a large window (FC-16); context grows only when a step needs it | ⬜ 2.2 |
@@ -422,11 +422,25 @@ languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python
   **no real remote run yet** (no keys on this PC; Claude Pro login cannot be reused for API calls).
 - **Desktop app** (`omni_desktop.py`): one process serves the static UI export and only the agent API; per-launch token kept server-side;
   same loopback/same-origin rules as the Next proxy. `dist/omni/omni.exe` launched here: Ollama connected, models listed, settings saved.
-- `pytest -q` → **118 passed, 1 skipped**.
+- `pytest -q` → **124 passed, 1 skipped** (v0.3.1).
 - **First real-model baseline (qwen3:4b Q4_K_M, num_ctx 8192, seed 42, full set):** 2/6 runnable tasks passed (33%): js-add-chunk,
   py-bugfix-average. 3 skipped (no JDK/Rust/.NET SDK). 0 invalid tool calls; every first edit applied. 82 min total, 5–23 min per task,
   11.6–18.5 tokens/s. py-add-slugify hit the 600 s request timeout in its first step (long thinking output), and 2 tasks stopped after
   2–3 steps without fixing the bug. These are the 'before' numbers for step 2.2 (speed: thinking control, GPU fit). qwen3:8b not run yet.
+- **Troubleshooting round (v0.3.1), same 6 runnable tasks, qwen3:4b:**
+
+  | Run | Change | Passed | Total time | tokens/s | Finding |
+  |---|---|---|---|---|---|
+  | baseline | num_ctx 8192, no step cap | 2/6 | 82 min | 12–18 | model spills off the 4 GB GPU; one step hit the 600 s timeout and killed the task |
+  | v2 | num_ctx 4096, thinking **off**, cap 1024, test re-check | 1/6 | 12 min | 28–30 | 6.7× faster, but the capped reasoning text was taken as the final answer |
+  | v3 | + capped reply treated as unfinished | 1/6 | 19 min | ~29 | with thinking off qwen3 still writes 3–16k chars of reasoning as plain text and never acts |
+  | v4 | thinking **on** (model default), cap 4096 | **3/6** | **58 min** | **30–33** | clean answers; remaining 3 fails hit the cap during long thinking |
+
+  Direct probe: same prompt, thinking off → 141 s and no answer; thinking on → 122 s and the correct one-line fix. Defaults are now
+  thinking = model default, num_ctx 4096, 4096 tokens per step, test re-check before "done" (2 retries), one retry after a timeout.
+  After v4 the cap now doubles (up to 16384) after a capped reply; **not measured yet**.
+- **Bugs fixed in this round:** the harness dropped the agent's error message; a request timeout ended the whole task; a capped
+  reply counted as "done"; the agent could finish without passing tests; a connect failure was mislabelled as a slow model (caught by tests).
 
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (packaging runs in CI only). Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
