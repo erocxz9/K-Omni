@@ -79,9 +79,10 @@ D-006 LangGraph kept only for the legacy Docker pipeline. Full text: `docs/DECIS
 7. One model run at a time (deliberate, for 8 GB RAM).
 
 ## 9. Owner actions pending
-- Pull a model and run a real task: `qwen3.5:4b` (plan v2 default) or `qwen3.5:2b` (lighter).
+- Pull `qwen3.5:4b` (chosen baseline, D-007) and `qwen3.5:2b`, then run a real task.
 - Decide whether to flatten `K-Omni-main/K-Omni-main/`.
-- Approve the Phase 2 plan (`docs/PHASE2_PLAN.md`) and answer its open questions.
+- Approve the Phase 2 plan (`docs/PHASE2_PLAN.md`, rev. 2: multi-language benchmark, neural controls via llama.cpp, capability-based fine-tuning).
+- Optional for neural controls: install llama.cpp (`llama-server`, `cvector-generator`) yourself; OMNI only detects it.
 
 ## 10. Working conventions
 - One phase at a time, with a commit per phase; the baseline commit `3045c78` holds the original import.

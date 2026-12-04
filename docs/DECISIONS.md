@@ -28,3 +28,19 @@ arbitrary web pages (CSRF / DNS rebinding). Enforced in code, not only by bindin
 ## D-006 (2026-12-04) Keep LangGraph for the legacy Docker pipeline for now
 The directive discourages LangGraph without a demonstrated need. The new agent does not use it; only the legacy
 Docker generator does. Removal is deferred until that pipeline is either ported to the agent loop or dropped.
+
+## D-007 (2026-12-04) Phase 2 baseline model: qwen3.5:4b (owner delegated the choice)
+Plan v2 default; fits 8 GB RAM at 4-bit. `qwen3.5:2b` is benchmarked alongside as the light option.
+
+## D-008 (2026-12-04) Multi-language agent and benchmark (owner)
+Benchmarks and the agent must work beyond Python (Java, Rust, JS/TS, Go, C/C++, C#...). Test runners for these
+languages become allowed commands in network-free form; package installs and fetches stay denied.
+
+## D-009 (2026-12-04) Fine-tuning by detected capability (owner)
+OMNI detects the machine (no GPU / small / mid-large / remote over SSH) and offers export-only, local QLoRA or remote
+training accordingly. Training never starts automatically; results pass the evaluation gate before use.
+
+## D-010 (2026-12-04) Neural controls through an optional llama.cpp provider (owner asked for easy neural-level changes)
+Ollama does not expose steering vectors, per-request LoRA strength, KV-cache types or RoPE scaling; llama.cpp's
+`llama-server` does (verified in its docs). Added as a second, user-installed provider. Ollama stays the default. Every
+neural control is A/B-measured on the benchmark; controls that remove a model's safety behaviour are not offered.

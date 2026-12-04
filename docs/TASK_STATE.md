@@ -34,8 +34,9 @@ Repository repaired and v0.2 desktop app built (Windows verified). See `CHANGELO
 - `AGENTS.md`/`PREREQUISITES.md` inside the project still describe the older Kali/agent CLI focus in places.
 
 ## Phase 2 (app) — planned, awaiting approval
-`docs/PHASE2_PLAN.md`: benchmark harness, model behaviour profiles, right-side accuracy dashboard, learning
-methods L1–L6 with evaluation gate. Handover: `docs/HANDOVER.md`.
+`docs/PHASE2_PLAN.md` rev. 2: multi-language benchmark (≥40 tasks, 7 languages), model profiles, neural controls
+via optional llama.cpp (steering vectors, LoRA strength, KV cache, RoPE), right-side accuracy dashboard, learning
+methods L1–L7 with capability-tiered fine-tuning and an evaluation gate. Owner decisions D-007..D-010. Handover: `docs/HANDOVER.md`.
 
 ## Next step
 Owner runs a real task with a pulled model; then benchmark (plan v2 Phase 2) and persistent sessions.
