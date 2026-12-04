@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05 — v0.3.3 repository clean-up
+- Local user names removed from the stored benchmark results; Next.js starter README removed; build file names in the README corrected.
+- First release published through the CI `release` job (the v0.3.2 tag did not trigger a run).
+
 ## 2026-12-05 — v0.3.2 cleaner repository and one-click Windows download
 ### Changed
 - Repository flattened: the app now lives at the repository root instead of a nested `K-Omni-main/` folder.
