@@ -467,6 +467,7 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 
 ## 8. Development plan
 ### 8.1 Next step
+Review of v0.3.4 (limitations, frontier comparison, enhancements E1–E12, release plan v0.4–v0.7, SDLC verification): [REVIEW_2026-12-05.md](REVIEW_2026-12-05.md). Proposed next release v0.4 = E1, E2, E3, E7, E10, awaiting owner approval.
 **Waiting on the owner:** approve Phase 2 (+ Phase 3 outline) and pull `qwen3.5:4b` (and `qwen3.5:2b`). Then start **step 2.1**.
 
 ### 8.2 Phase 2 — Model Behaviour & Neural Controls, Accuracy Dashboard, Learning Methods (status: drafted, awaiting approval)
