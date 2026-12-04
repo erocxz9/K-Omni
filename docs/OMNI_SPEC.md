@@ -20,10 +20,10 @@ files. They remain in git history (commit `62573f7` and earlier).
 2. Product vision and scope
 3. Roles
 4. Environment and constraints
-5. Requirements (functional, model behaviour, accuracy, learning, non-functional, security)
+5. Requirements (functional, model behaviour, accuracy, learning, non-functional, security, runtimes, frontier-class capabilities)
 6. Current architecture
 7. Current status and verification
-8. Development plan (Phase 2 in detail, later phases)
+8. Development plan (Phase 2 in detail, Phase 3 capability parity, later phases)
 9. Decision log
 10. Risks and open issues
 11. How to run, test and contribute
@@ -33,7 +33,7 @@ files. They remain in git history (commit `62573f7` and earlier).
 
 ## 1. How to use this document
 - **Starting a session:** read §7 (status) and §8 (the next step), then the requirements that step touches.
-- **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`) are stable. Refer to them in commits and tests.
+- **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`, `PR-…`, `FC-…`) are stable. Refer to them in commits and tests.
 - **Status values:** ✅ Done (verified) · 🟡 Partial · ⬜ Planned · ⛔ Out of scope.
 - **Updating:** when a step finishes, update its requirement statuses, §7 and §8, and add a §9 entry for any decision. Keep the CHANGELOG
   for release notes. Don't create new planning files; extend this one.
@@ -51,12 +51,26 @@ from their own machine, with no paid APIs, and lets users tune, measure and impr
 3. Accuracy that is measured: a multi-language benchmark and a live dashboard, not claims.
 4. Learning methods that improve results over time, each gated by evaluation.
 5. Portable across Windows 10/11, Linux distributions and WSL2; works on an 8 GB RAM, CPU-first machine.
+6. **Feature parity with frontier coding agents** (Codex, Claude Code, Cursor-class tools): planning, codebase search, language-server
+   diagnostics, multi-file changes, review mode, vision input, MCP tools, sub-agents and model cascades (§5.8).
+7. **Any local runtime, not only Ollama**: llama.cpp, LM Studio, vLLM, Foundry Local / ONNX Runtime, KoboldCpp, Jan, LocalAI, llamafile,
+   TabbyAPI and any OpenAI-compatible local server (§5.7).
 
-**Non-goals.** Matching frontier-model quality. Paid APIs, cloud logins or subscriptions inside the app. Changing a model's fixed architecture
-(layer count, heads, sizes), which needs full retraining.
+**How we compete with frontier models (honest framing).** On an 8 GB laptop a local 2B–9B model doesn't reason as well as a frontier model.
+OMNI closes the gap where it can be closed:
+- **Equal features:** everything in §5.8.
+- **Verification:** tests, compiler and language-server feedback decide whether a change is right, not the model's own claim.
+- **Context engineering:** code search, repository map and retrieval, so a small model sees exactly the right code.
+- **Bigger models when the hardware allows:** cascade from small to large local models; multi-GPU or remote local servers (vLLM) for
+  users who have them.
+
+Success is measured on the benchmark against published frontier-agent tasks of the same type, never claimed.
+
+**Non-goals.** Paid APIs, cloud logins or subscriptions inside the app (D-003). Changing a model's fixed architecture (layer count,
+heads, sizes), which needs full retraining.
 
 **Anti-goals (a failure even if the code runs).** Documentation that claims unbuilt features. Edits applied silently or irreversibly.
-Accuracy numbers without data behind them. Any feature that removes a model's safety behaviour.
+Accuracy numbers without data behind them. OMNI-built tooling whose purpose is to strip a model's own safety training (D-014).
 
 ## 3. Roles
 | Who | Role |
@@ -85,7 +99,7 @@ No privileged or automatic system installs. Minimal dependencies: SQLite/FTS5 ra
 | FR-02 | Tools: read file, list/glob, grep, exact-match edit, write file, run command (no shell), git status/diff/commit | ✅ |
 | FR-03 | Edits must match exactly once, otherwise they're rejected and the model retries with the real file content | ✅ |
 | FR-04 | Native Ollama tool calling with strict-JSON fallback; argument schema validation and coercion | ✅ |
-| FR-05 | Approval modes: ask (default), auto, read-only; diff preview before every write; approve / approve-all / deny | ✅ |
+| FR-05 | Approval modes: ask (default), auto, read-only; diff preview before every write; approve / approve-all / deny (Full access mode: SR-12) | ✅ |
 | FR-06 | Stop a running task; undo restores every file a session changed, byte-identical (originals backed up in `<project>/.omni/backups/<session>/`, which is write-protected from the agent) | ✅ |
 | FR-07 | Desktop UI: sessions sidebar, live transcript (tool calls, diffs, approvals, summary), message box, minimal dark style | ✅ |
 | FR-08 | Settings: pick any installed Ollama model (size, parameters, quantization shown); pull a model by name with progress | ✅ |
@@ -122,7 +136,7 @@ A trained model's architecture is fixed. These are the levels of change OMNI off
 | MB-08 | Steering-vector builder: user/preset example pairs → `cvector-generator` → vector; strength slider (−2…+2) and layer range (`--control-vector-scaled`, `--control-vector-layer-range`; needs a restart) | ⬜ 2.6 |
 | MB-09 | Context extender (RoPE/YaRN) with a quality warning; kept only if the benchmark A/B is not worse | ⬜ 2.5 |
 | MB-10 | Every run records its profile and neural controls so results can be attributed | ⬜ 2.3 |
-| MB-11 | No control that removes or bypasses a model's safety behaviour | ⬜ (policy) |
+| MB-11 | OMNI does not build tooling whose purpose is to strip a model's safety training (e.g. refusal-direction removal). Users may still load any model file they choose (PR-10) | (policy, D-014) |
 
 Verified in docs on 2026-12-04:
 - **Ollama:** options num_keep, seed, num_predict, draft_num_predict, top_k, top_p, min_p, repeat_last_n, temperature, repeat_penalty,
@@ -183,7 +197,7 @@ credentials stored by OMNI. Training packages are optional extras installed only
 |---|---|---|
 | SR-01 | All agent and MCP file access is jailed to the chosen folder (`core/workspace/jail.py`); drive roots and the home folder are refused as project folders | ✅ |
 | SR-02 | Commands never run through a shell; chaining, pipes and redirects are rejected | ✅ |
-| SR-03 | Always denied: shells, deletion, network tools, package installs/fetches, `git push/reset/clean/rebase/remote/config/gc` | ✅ |
+| SR-03 | Denied in Read-only, Ask and Auto modes: shells, deletion, network tools, package installs/fetches, `git push/reset/clean/rebase/remote/config/gc` (lifted only in Full access, SR-12) | ✅ |
 | SR-04 | Language test runners are allowed only in their network-free forms (FR-13); builds need approval | ⬜ 2.1 |
 | SR-05 | Backend and UI bind to 127.0.0.1; a random token per launch, held only server-side; loopback Host + Origin/Sec-Fetch-Site checks | ✅ |
 | SR-06 | MCP filesystem root comes from `OMNI_WORKSPACE`, never from the caller; Docker only with `OMNI_ENABLE_DOCKER=1`, context jailed, no container network | ✅ |
@@ -192,6 +206,55 @@ credentials stored by OMNI. Training packages are optional extras installed only
 | SR-09 | Model downloads, model builds, training and promotions happen only on an explicit user action | 🟡 (pull ✅) |
 | SR-10 | Learning data stays local, can be viewed and deleted, and is never uploaded | ⬜ |
 | SR-11 | Never weaken these controls to make a feature work; enforce them at the execution boundary, not only in prompts | (policy) |
+| SR-12 | **Permission modes** (like Codex / Claude Code): *Read-only* · *Ask first* (default) · *Auto* · **Full access** (opt-in per project). Full access lifts the folder jail, command deny rules and approvals for that project, after a one-time confirmation that names the risks; it's shown in a red banner on every screen and can be revoked at any time. Backups and undo stay on in every mode | ⬜ 3.6 |
+| SR-13 | Protections against *outside* attackers stay on in every mode, Full access included: loopback binding, per-launch token, Origin checks (SR-05), and untrusted-file handling for downloaded models, vectors and adapters (SR-08) | (policy) |
+
+### 5.7 Model runtimes (providers)
+All runtimes sit behind one provider interface (chat, tool calls, streaming, model list, capability report, health), so the agent,
+benchmark and dashboard work the same on each. A runtime is used only if it is installed and running locally; OMNI detects it and
+never installs it automatically. Default ports below are typical values, to be confirmed at implementation.
+
+| ID | Runtime | Why users want it | Integration | Platforms | Status |
+|---|---|---|---|---|---|
+| PR-01 | Ollama | easiest model management | native API (`/api/chat`, `/api/tags`, `/api/show`, `/api/create`) | Win, Linux | ✅ |
+| PR-02 | llama.cpp `llama-server` | full in-network control (steering, LoRA strength, KV cache, RoPE, samplers) | native `/completion` + OpenAI routes | Win, Linux | ⬜ 2.5 |
+| PR-03 | LM Studio | popular desktop app, curated GGUF/MLX catalogue | OpenAI-compatible server (typically `:1234`) + model list | Win, Linux | ⬜ 2.5 |
+| PR-04 | vLLM | high throughput, large models, multi-GPU, tensor parallel | OpenAI-compatible server | Linux / WSL2 + NVIDIA | ⬜ 2.5 |
+| PR-05 | Microsoft Foundry Local / ONNX Runtime GenAI | Windows-native, DirectML/NPU acceleration | OpenAI-compatible endpoint | Windows | ⬜ 2.5 |
+| PR-06 | KoboldCpp, llamafile | single-file portable runtimes | OpenAI-compatible endpoints | Win, Linux | ⬜ 2.5 |
+| PR-07 | Jan, LocalAI | local app/server ecosystems | OpenAI-compatible endpoints | Win, Linux | ⬜ 2.5 |
+| PR-08 | TabbyAPI (ExLlamaV2/V3) | fast GPU-only EXL2/EXL3 quantized models | OpenAI-compatible server | NVIDIA | ⬜ 2.5 |
+| PR-09 | Generic OpenAI-compatible local server | anything else (SGLang, TGI, text-generation-webui …) | base URL + model name; local or LAN addresses only | any | ⬜ 2.5 |
+| PR-10 | Hugging Face model import | use models not packaged for a runtime | download GGUF/safetensors on user action → load in llama.cpp/Ollama/vLLM | any | ⬜ 3.x |
+
+| ID | Requirement | Status |
+|---|---|---|
+| PR-11 | Runtime picker in Settings: detected runtimes, health, models per runtime; switch without restarting the app | ⬜ 2.5 |
+| PR-12 | Capability report per runtime and model (tool calling, vision, thinking, max context, which neural controls apply), used to show or hide features | ⬜ 2.5 |
+| PR-13 | Tool calling where native support is missing: strict JSON fallback or grammar-constrained output (llama.cpp `json_schema`) | 🟡 (JSON fallback ✅) |
+| PR-14 | **Model catalogue** of recommended open coding models with license, size, RAM/VRAM need and the runtimes that can load them. Families to evaluate include Qwen coder models, DeepSeek coder models, Mistral's Codestral/Devstral, Google Gemma, Microsoft Phi, Meta Llama, IBM Granite and GLM. The catalogue is filled from the benchmark (AC-*) on the user's hardware, never from marketing claims; exact versions are confirmed at implementation | ⬜ 2.5 |
+| PR-15 | Only one runtime runs inference at a time on 8 GB machines; others are left idle or stopped on request | ⬜ 2.5 |
+| PR-16 | LAN servers (a stronger local machine on the same network) are allowed by explicit address; still no paid or cloud APIs | ⬜ 2.5 |
+
+### 5.8 Frontier-class agent capabilities
+| ID | Capability | What it adds | Status |
+|---|---|---|---|
+| FC-01 | Plan mode | Model drafts a step plan; user edits or approves; execution follows the plan with progress ticks | ⬜ 3.1 |
+| FC-02 | Codebase index & semantic search | Local embeddings (small embedding model via the active runtime) + FTS5 hybrid search over the project; `search_code` tool | ⬜ 3.1 |
+| FC-03 | Language-server diagnostics | Runs the project's language server (pyright, rust-analyzer, jdtls, gopls, clangd, tsserver, OmniSharp) when installed; errors after each edit are fed back to the model — large accuracy gain for small models | ⬜ 3.2 |
+| FC-04 | Multi-file patches | Apply a set of edits atomically with one combined diff and one approval; partial failure rolls back | ⬜ 3.2 |
+| FC-05 | Review mode | Review the working tree or a branch diff: findings with file/line, severity and a suggested fix | ⬜ 3.3 |
+| FC-06 | Vision input | Paste screenshots, diagrams or error images for models with vision capability (PR-12) | ⬜ 3.3 |
+| FC-07 | MCP client | Use external MCP tool servers the user adds (local stdio/HTTP); each tool goes through the same permission mode | ⬜ 3.4 |
+| FC-08 | Sub-agents | Delegate search or test-running to a sub-agent with its own small context; runs sequentially on 8 GB, in parallel when RAM/VRAM allows | ⬜ 3.4 |
+| FC-09 | Model cascade | Start with a small fast model; escalate to a larger local model after failed tests or low confidence; per-step model choice recorded | ⬜ 3.5 |
+| FC-10 | Draft-and-verify | Small model drafts, larger model or tests verify; speculative decoding where the runtime supports it | ⬜ 3.5 |
+| FC-11 | Reasoning budget | Per-task thinking level/budget for thinking models (`think` level, llama.cpp `--reasoning-budget`) | ⬜ 3.5 |
+| FC-12 | Web & docs lookup (opt-in) | Fetch documentation pages or search results when the user enables network for a session; results treated as untrusted | ⬜ 3.6 |
+| FC-13 | Project memory | Per-project notes and conventions (an `OMNI.md` like `CLAUDE.md`) loaded automatically, editable in the UI | ⬜ 3.1 |
+| FC-14 | Slash commands & skills | `/plan`, `/review`, `/test`, `/explain`, user-defined skills from markdown | ⬜ 3.3 |
+| FC-15 | Editor & terminal integration | Open a file at a line in the user's editor; integrated terminal panel that shows commands the agent ran | ⬜ 4.x |
+| FC-16 | Long-context handling | Automatic compaction + retrieval instead of stuffing; RoPE/YaRN extension where measured to help (MB-09) | ⬜ 3.5 |
 
 ## 6. Current architecture
 ```
@@ -211,7 +274,7 @@ credentials stored by OMNI. Training packages are optional extras installed only
    agent/loop.py tools.py policy.py commands.py schema.py llm.py   engine (also used by agent/cli.py)
         │
         ▼
- Ollama (OLLAMA_API_BASE, default http://127.0.0.1:11434)     [planned: llama-server on 127.0.0.1, MB-06]
+ Ollama (OLLAMA_API_BASE, default http://127.0.0.1:11434)     [planned: provider interface for llama.cpp, LM Studio, vLLM, Foundry Local, … §5.7]
 ```
 **Agent API (`/api/agent`).** `GET /health` · `GET /models` · `GET /models/{name}/details` · `POST /models/pull` (SSE) · `GET|PUT /settings` ·
 `GET|POST /sessions` · `GET /sessions/{id}` · `GET /sessions/{id}/events?after=N` (SSE) · `POST /sessions/{id}/approval {yes|no|always}` ·
@@ -243,7 +306,7 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 
 ## 8. Development plan
 ### 8.1 Next step
-**Waiting on the owner:** approve Phase 2 and pull `qwen3.5:4b` (and `qwen3.5:2b`). Then start **step 2.1**.
+**Waiting on the owner:** approve Phase 2 (+ Phase 3 outline) and pull `qwen3.5:4b` (and `qwen3.5:2b`). Then start **step 2.1**.
 
 ### 8.2 Phase 2 — Model Behaviour & Neural Controls, Accuracy Dashboard, Learning Methods (status: drafted, awaiting approval)
 | Step | Delivers | Requirements | Done when |
@@ -252,7 +315,7 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 | 2.2 | Go, C/C++, C# tasks; held-out set | FR-13, AC-01..04 | ≥ 40 tasks; missing toolchains reported as skipped |
 | 2.3 | Profiles, Model tab, capability check, memory estimate, `/api/create` builds | MB-01..05, MB-10 | Each option round-trips; unsupported options hidden |
 | 2.4 | Accuracy panel (Live, Benchmark, A/B, Trends) | AC-07..11 | Numbers match the database; A/B works end-to-end |
-| 2.5 | llama.cpp provider, advanced samplers, KV cache, RoPE, LoRA strength | MB-06, MB-07, MB-09 | Same task runs on both backends; LoRA strength changes per request |
+| 2.5 | Provider interface + runtimes (llama.cpp, LM Studio, vLLM, Foundry Local, KoboldCpp/llamafile, Jan/LocalAI, TabbyAPI, generic OpenAI-compatible); runtime picker; capability report; model catalogue; llama.cpp advanced samplers, KV cache, RoPE, LoRA strength | PR-01..09, PR-11..16, MB-06, MB-07, MB-09 | Same benchmark task runs on every installed runtime; LoRA strength changes per request; catalogue filled from measured results |
 | 2.6 | Steering-vector builder, strength and layer controls | MB-08 | Preset vector built, applied, A/B-measured, removed cleanly |
 | 2.7 | In-context examples, retrieval, verify & retry | LM-01..03 | Each one measured against the baseline, with the result recorded |
 | 2.8 | Prompt optimisation, steering from feedback, preference data, evaluation gate | LM-04..06, LM-08, SR-10 | Promotion happens only through the gate; held-out results recorded |
@@ -261,10 +324,22 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 Rules for every step: one commit with tests; update §5 statuses, §7 and §8; only one inference backend loaded at a time; no new heavy core dependencies
 (training packages optional; charts are plain SVG).
 
-### 8.3 Later phases (outline)
-- **Phase 3 — Sessions & git:** resume after a crash, checkpoint before edit batches, branch per task, model-written commit messages, compaction (FR-14, FR-15).
-- **Phase 4 — Packaging & platforms:** PyInstaller/onedir builds with the UI, Linux/WSL2 verification, installer polish (FR-16, NFR-02).
-- **Phase 5 — Development-side integration (directive):** Claude Code ↔ local MCP worker, complexity/risk router for OMNI's own development, OS-level sandbox for command execution.
+### 8.3 Phase 3 — Frontier-class capability parity (status: planned)
+| Step | Delivers | Requirements | Done when |
+|---|---|---|---|
+| 3.1 | Plan mode, codebase index + semantic search, project memory (`OMNI.md`) | FC-01, FC-02, FC-13 | Plan edited/approved in UI; `search_code` beats grep-only on benchmark retrieval tasks |
+| 3.2 | Language-server diagnostics after edits; atomic multi-file patches | FC-03, FC-04 | Pass-rate gain measured per language with LSP on vs off |
+| 3.3 | Review mode, vision input, slash commands and skills | FC-05, FC-06, FC-14 | Review findings validated on seeded-bug fixtures; images accepted only by vision-capable models |
+| 3.4 | MCP client, sub-agents | FC-07, FC-08 | External MCP tool usable under every permission mode; sub-agent runs stay within RAM budget |
+| 3.5 | Model cascade, draft-and-verify, reasoning budget, long-context handling; session resume, checkpoints, branch per task | FC-09..11, FC-16, FR-14, FR-15 | Cascade beats the best single model on pass rate or time; resume-after-kill test passes |
+| 3.6 | Full access mode; opt-in web/docs lookup | SR-12, SR-13, FC-12 | Mode switch, banner and revoke tested; outside-attacker protections verified still active |
+
+Head-to-head report: after Phase 3, publish benchmark results for OMNI + the best local model on the reference PC beside the
+same task types run with a frontier agent (run manually by the owner). Measured, not claimed.
+
+### 8.4 Later phases (outline)
+- **Phase 4 — Packaging & platforms:** PyInstaller/onedir builds with the UI, Linux/WSL2 verification, installer polish, editor/terminal integration (FR-16, NFR-02, FC-15).
+- **Phase 5 — Development-side integration (directive):** Claude Code ↔ local MCP worker, complexity/risk router for OMNI's own development, OS-level sandbox for command execution; Hugging Face import (PR-10).
 - **Housekeeping, any time:** flatten `K-Omni-main/K-Omni-main/` (owner decision); retire or port the LangGraph Docker pipeline (D-006); refresh `AGENTS.md`/`PREREQUISITES.md`.
 
 ## 9. Decision log
@@ -280,6 +355,9 @@ Rules for every step: one commit with tests; update §5 statuses, §7 and §8; o
 | D-008 | 2026-12-04 | Multi-language agent and benchmark (owner) | Test runners allowed in network-free form; installs denied |
 | D-009 | 2026-12-04 | Fine-tuning offered by detected capability tier (owner) | Never automatic; gated |
 | D-010 | 2026-12-04 | Neural controls via optional llama.cpp provider (owner) | Ollama doesn't expose steering/LoRA strength/KV/RoPE; A/B-measured; no safety-removal controls |
+| D-012 | 2026-12-04 | Many local runtimes behind one provider interface, not only Ollama (owner) | §5.7; detection only, never auto-install; LAN servers by explicit address; still no paid/cloud APIs |
+| D-013 | 2026-12-04 | Aim for feature parity with frontier coding agents; add opt-in **Full access** mode (owner) | §5.8 / Phase 3. Quality gap acknowledged and measured. Full access lifts jail/deny/approvals per project with confirmation and a banner; backups/undo and outside-attacker protections (SR-13) stay on |
+| D-014 | 2026-12-04 | Owner asked to "remove the security behaviours": OMNI's own guardrails become optional via D-013; tooling that strips a **model's** safety training is not built (Claude's decision) | Users can still load any model they choose; MB-11 |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
 ## 10. Risks and open issues
@@ -291,6 +369,9 @@ Rules for every step: one commit with tests; update §5 statuses, §7 and §8; o
 - Toolchain differences (Maven/Gradle offline caches, MSVC vs MinGW). Fixtures avoid external dependencies and are tested in CI.
 - Options change between Ollama and llama.cpp versions. Options are discovered at runtime, and unknown ones are never sent.
 - Overfitting to the benchmark. The held-out set is never used for optimisation.
+- Full access mode lets a model run any command on the PC. Mitigations: opt-in per project, confirmation, banner, backups/undo, revocable; outside-attacker protections stay on.
+- Runtimes that claim OpenAI compatibility differ in tool-call and streaming details. Each runtime gets a conformance test before it is marked ✅.
+- Larger models (cascade, vLLM) exceed 8 GB RAM / 4 GB VRAM. Gated by detected hardware and shown as unavailable rather than failing silently.
 
 **Known issues (v0.2)**
 1. No real-model run yet.
@@ -300,7 +381,7 @@ Rules for every step: one commit with tests; update §5 statuses, §7 and §8; o
 5. `K-Omni-main/AGENTS.md` and `PREREQUISITES.md` partly describe the older Kali/CLI focus.
 6. Nested `K-Omni-main/K-Omni-main/` folder (flattening undecided).
 
-**Owner actions pending:** approve Phase 2 · pull models · decide on flattening · optionally install llama.cpp (`llama-server`, `cvector-generator`) for 2.5+.
+**Owner actions pending:** approve Phase 2 (and the Phase 3 outline) · pull models · decide on flattening · optionally install the runtimes you want supported first (llama.cpp, LM Studio, Foundry Local, …) for 2.5+.
 
 ## 11. How to run, test and contribute
 ```powershell
