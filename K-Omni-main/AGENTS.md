@@ -1,6 +1,6 @@
 # OMNI: rules for AI coding agents working in this repository
 
-OMNI is currently a Docker-tool generator with a local web control plane (see `README.md`). The planned direction is in `docs/ROADMAP.md`. Do not describe planned features as existing in code or docs.
+OMNI is currently a Docker-tool generator with a local web control plane (see `README.md`). Requirements, status and the plan are in `../docs/OMNI_SPEC.md`. Do not describe planned features as existing in code or docs.
 
 ## Environment
 - All LLM calls go through `litellm` using `core/gateway/` (`resolve_model_params`). Default endpoint is Ollama at `http://127.0.0.1:11434`, default model `qwen3.5:2b`. No cloud APIs or paid keys.

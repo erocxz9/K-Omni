@@ -2,7 +2,7 @@
 
 A local coding agent that runs on your own Ollama models, plus the original Docker-tool generator. Runs on Windows 10/11 and Linux. No paid APIs are required.
 
-> **Status: early prototype (v0.2).** OMNI contains the *desktop app* (Next.js UI + Python agent backend), the *agent engine* (`agent/`, also usable from the command line) and the original *Docker-tool generator with a web control plane*. The plan is in [`docs/ROADMAP.md`](docs/ROADMAP.md). Everything below describes what the code in this repository does today.
+> **Status: early prototype (v0.2).** OMNI contains the *desktop app* (Next.js UI + Python agent backend), the *agent engine* (`agent/`, also usable from the command line) and the original *Docker-tool generator with a web control plane*. Requirements and plan: [`../docs/OMNI_SPEC.md`](../docs/OMNI_SPEC.md). Everything below describes what the code in this repository does today.
 
 ## Desktop app
 
@@ -19,7 +19,7 @@ On Linux use `./scripts/bootstrap.sh`, `./scripts/doctor.sh`, `./scripts/start.s
 - **Approvals.** *Ask first* (every edit and command waits for you), *Auto* (allowed actions run; dangerous ones stay blocked), *Read-only*.
 - **Safety.** The agent is jailed to the project folder you choose (drive roots and your home folder are refused). Commands never run through a shell; shells, deletion, network and package tools, `git push/reset/clean` are always blocked. One model run at a time.
 - **Local only.** The backend (`127.0.0.1:8090`) and UI (`127.0.0.1:3210`) listen on loopback. Each launch creates a random token that only the UI server holds, and requests from other origins or hosts are refused, so web pages cannot drive the agent.
-- How it fits together: [`docs/DESKTOP_APP.md`](docs/DESKTOP_APP.md).
+- How it fits together (architecture, API, security): [`../docs/OMNI_SPEC.md`](../docs/OMNI_SPEC.md) §5.6 and §6.
 
 ## Coding agent preview (`agent/`)
 

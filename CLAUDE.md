@@ -5,7 +5,7 @@ Portable, hybrid AI coding and orchestration platform. Version target: 1.0 Found
 **Authoritative spec:** `docs/MASTER_ENGINEERING_DIRECTIVE.md` (complete, unabridged). It governs all
 details not stated here. Read the relevant section before starting any phase, routing, security,
 RACD, feedback or platform work. If this file and the directive ever disagree, the directive wins.
-**Progress:** `docs/TASK_STATE.md`. Update it when meaningful project state changes.
+**Requirements, status, plan and decisions:** `docs/OMNI_SPEC.md` — the single working document. Read its §7–§8 at the start of each session and update it when project state changes.
 
 ## Identity and roles
 - Claude Code (Claude Pro, supported CLI/MCP only): principal architect and primary coding agent.
