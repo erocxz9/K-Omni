@@ -423,9 +423,10 @@ languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python
 - **Desktop app** (`omni_desktop.py`): one process serves the static UI export and only the agent API; per-launch token kept server-side;
   same loopback/same-origin rules as the Next proxy. `dist/omni/omni.exe` launched here: Ollama connected, models listed, settings saved.
 - `pytest -q` → **118 passed, 1 skipped**.
-- **First real-model numbers (qwen3:4b Q4_K_M, partial, run still in progress at commit time):** of the first 5 runnable tasks, 2 passed
-  (js-add-chunk, py-bugfix-average), 3 failed; 5–23 min per task because the model spills from the 4 GB GPU to the CPU (§5.12).
-  Full results are in the OMNI database (`python -m benchmarks` history) once the run ends. qwen3:8b not run yet.
+- **First real-model baseline (qwen3:4b Q4_K_M, num_ctx 8192, seed 42, full set):** 2/6 runnable tasks passed (33%): js-add-chunk,
+  py-bugfix-average. 3 skipped (no JDK/Rust/.NET SDK). 0 invalid tool calls; every first edit applied. 82 min total, 5–23 min per task,
+  11.6–18.5 tokens/s. py-add-slugify hit the 600 s request timeout in its first step (long thinking output), and 2 tasks stopped after
+  2–3 steps without fixing the bug. These are the 'before' numbers for step 2.2 (speed: thinking control, GPU fit). qwen3:8b not run yet.
 
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (packaging runs in CI only). Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
