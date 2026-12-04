@@ -1,0 +1,20 @@
+{
+  "category": "bug fix",
+  "toolchain": "node",
+  "check": [
+    "node",
+    "--test"
+  ],
+  "protected": [
+    "test/sum.test.js"
+  ],
+  "quick": false,
+  "heldout": true,
+  "reference": [
+    {
+      "path": "src/sum.js",
+      "old": "total + n, 0",
+      "new": "total + (n > 0 ? n : 0), 0"
+    }
+  ]
+}

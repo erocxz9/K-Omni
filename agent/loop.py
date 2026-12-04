@@ -55,24 +55,59 @@ class AgentResult:
     changed_files: list[str] = field(default_factory=list)
 
 
-def compact_messages(messages: list[dict[str, Any]], budget_chars: int) -> None:
-    """Shrink the oldest tool outputs in place until the conversation fits the budget."""
+def compact_messages(messages: list[dict[str, Any]], budget_chars: int, target: float = 0.6) -> bool:
+    """When the conversation exceeds the budget, shrink the oldest tool outputs until it is down to target * budget.
+
+    Trimming well below the budget in one go (instead of one message per step) keeps the start of the conversation
+    identical for the next several steps, so the model server can reuse its cached prompt (PF-04). Returns True if
+    anything was trimmed."""
     total = sum(len(str(m.get("content", ""))) for m in messages)
-    for msg in messages[2:]:
-        if total <= budget_chars:
-            return
+    if total <= budget_chars:
+        return False
+    goal = int(budget_chars * target)
+    trimmed = False
+    for msg in messages[2:-1]:  # never the newest message: the model needs the latest result in full
+        if total <= goal:
+            return trimmed
         text = str(msg.get("content", ""))
         if msg["role"] in ("tool", "user") and len(text) > 300 and not text.startswith("[older output trimmed]"):
             msg["content"] = "[older output trimmed] " + text[:200]
             total -= len(text) - len(msg["content"])
+            trimmed = True
+    return trimmed
+
+
+SKIP_DIRS = {".git", ".omni", "node_modules", "__pycache__", ".venv", "venv", "target", "bin", "obj", "dist", "build",
+             ".next", ".pytest_cache", ".idea", ".vscode"}
+
+
+def project_overview(root, limit: int = 60) -> str:
+    """A short file list for the first message, so the model need not spend a step listing files (PF-05)."""
+    from pathlib import Path
+    base = Path(root)
+    files: list[str] = []
+    for path in sorted(base.rglob("*")):
+        rel = path.relative_to(base)
+        if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts) or not path.is_file():
+            continue
+        files.append(rel.as_posix())
+        if len(files) > limit:
+            break
+    if not files:
+        return ""
+    more = " (more files not shown)" if len(files) > limit else ""
+    return "Project files" + more + ":\n" + "\n".join(files[:limit])
 
 
 class Agent:
     def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
                  sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "",
-                 verifier: Callable[[], tuple[bool, str]] | None = None) -> None:
-        self.verifier = verifier
-        self.tests_approved = False  # Ask mode: test runs execute project code, so they are approved once per task  # runs the project's tests when the model says it is done (LM-03, PF-06)
+                 verifier: Callable[[], tuple[bool, str]] | None = None, max_seconds: float | None = None,
+                 overview: bool = True) -> None:
+        self.verifier = verifier  # runs the project's tests when the model says it is done (LM-03, PF-06)
+        self.tests_approved = False  # Ask mode: test runs execute project code, so they are approved once per task
+        self.max_seconds = max_seconds  # wall-clock budget for the whole task (PF-08); None = no limit
+        self.overview = overview
         self.llm, self.toolbox, self.mode = llm, toolbox, mode
         self.system_extra = system_extra
         self.invalid_calls = 0
@@ -94,13 +129,14 @@ class Agent:
         self._emit("warn", "the final test check was skipped because test runs were not approved")
         return False
 
-    def _metrics(self, step: int, reply: ChatReply, seconds: float) -> None:
+    def _metrics(self, step: int, reply: ChatReply, seconds: float, context_est: int = 0) -> None:
         """Per-step speed figures for the UI (E2): tokens, tokens/s, step time, context use."""
         u = getattr(reply, "usage", None) or {}
         gen, prompt, gen_ns = int(u.get("gen_tokens") or 0), int(u.get("prompt_tokens") or 0), int(u.get("gen_ns") or 0)
         rate = gen / (gen_ns / 1e9) if gen and gen_ns else (gen / seconds if gen and seconds else 0.0)
         self._emit("metrics", "", step=step, seconds=round(seconds, 2), prompt_tokens=prompt, gen_tokens=gen,
                    tokens_per_s=round(rate, 1), num_ctx=int(getattr(self.llm, "num_ctx", 0) or 0),
+                   context_tokens_est=context_est,  # whole conversation (~3 chars/token); prompt_tokens excludes cache
                    truncated=bool(getattr(reply, "truncated", False)))
 
     def _emit(self, kind: str, message: str = "", **data: Any) -> None:
@@ -134,18 +170,30 @@ class Agent:
 
     def run(self, task: str) -> AgentResult:
         system = SYSTEM_PROMPT + ("\n" + self.system_extra if self.system_extra else "")
+        first = task
+        if self.overview:
+            listing = project_overview(self.toolbox.root)
+            first = f"{task}\n\n{listing}" if listing else task
         messages: list[dict[str, Any]] = [{"role": "system", "content": system},
-                                          {"role": "user", "content": task}]
+                                          {"role": "user", "content": first}]
+        deadline = time.monotonic() + self.max_seconds if self.max_seconds else None
         tools = native_tool_schemas()
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
         verify_retries, timeout_retries, truncated_streak = 0, 0, 0
         for step in range(1, self.max_steps + 1):
-            compact_messages(messages, int(self.llm.num_ctx * 3 * 0.7))
+            if deadline and time.monotonic() > deadline:
+                minutes = round(self.max_seconds / 60, 1)
+                self._emit("warn", f"stopped: the task used its time budget of {minutes} min")
+                return AgentResult("time_limit", f"time budget of {minutes} min used up", step - 1, calls_made,
+                                   list(self.toolbox.changed))
+            if compact_messages(messages, int(self.llm.num_ctx * 3 * 0.7)):
+                self._emit("info", "trimmed older tool output to fit the context", step=step)
             self._emit("info", f"step {step}: asking the model", step=step)
             started = time.perf_counter()
             try:
                 reply = self.llm.chat(messages, tools)
-                self._metrics(step, reply, time.perf_counter() - started)
+                self._metrics(step, reply, time.perf_counter() - started,
+                              sum(len(str(m.get("content", ""))) for m in messages) // 3)
             except LLMTimeout as exc:
                 if timeout_retries < MAX_TIMEOUT_RETRIES:
                     timeout_retries += 1

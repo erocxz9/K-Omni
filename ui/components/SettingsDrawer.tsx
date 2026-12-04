@@ -262,9 +262,15 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
               <button className="btn" style={{ marginLeft: 8 }} onClick={() => set("num_ctx", plan.recommended_ctx)}>Use {plan.recommended_ctx}</button>
             )}
             {plan.fits === false && <div className="help">{plan.reason}</div>}
+            {plan.ram_advice && <div className="help warnline">{plan.ram_advice}</div>}
           </div>
         )}
         <div className="row" style={{ gap: 12 }}>
+          <div className="field" style={{ flex: 1 }}>
+            <label>Time limit per task (min)</label>
+            <input className="input" type="number" min={0} max={480} value={draft.max_minutes ?? 30}
+              onChange={(e) => set("max_minutes", Number(e.target.value))} title="0 = no limit" />
+          </div>
           <div className="field" style={{ flex: 1 }}>
             <label>Max steps</label>
             <input className="input" type="number" min={1} max={200} value={draft.max_steps}

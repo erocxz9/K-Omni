@@ -1,0 +1,20 @@
+{
+  "category": "bug fix",
+  "toolchain": "node",
+  "check": [
+    "node",
+    "--test"
+  ],
+  "protected": [
+    "test/text.test.js"
+  ],
+  "quick": false,
+  "heldout": false,
+  "reference": [
+    {
+      "path": "src/text.js",
+      "old": "return lower.charAt(0).toUpperCase() + lower.slice(1);",
+      "new": "return lower.split(\" \").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(\" \");"
+    }
+  ]
+}

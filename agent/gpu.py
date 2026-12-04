@@ -72,3 +72,51 @@ def plan(weights: int, kv_per_token: int | None, vram_total: int | None, max_ctx
         result["current_fits"] = estimate_bytes(weights, kv_per_token, current_ctx) <= budget
         result["current_estimate_bytes"] = estimate_bytes(weights, kv_per_token, current_ctx)
     return result
+
+
+def detect_memory() -> dict[str, int] | None:
+    """Total and available system RAM in bytes (Windows: GlobalMemoryStatusEx; Linux: /proc/meminfo)."""
+    import sys
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(MemoryStatus)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return {"total_bytes": int(status.ullTotalPhys), "available_bytes": int(status.ullAvailPhys)}
+    try:
+        info = {}
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            for line in f:
+                key, value = line.split(":", 1)
+                info[key] = int(value.split()[0]) * 1024
+        return {"total_bytes": info["MemTotal"], "available_bytes": info.get("MemAvailable", info.get("MemFree", 0))}
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def detect_disk(path) -> dict[str, int] | None:
+    """Free and total space on the drive holding path."""
+    try:
+        usage = shutil.disk_usage(path)
+        return {"total_bytes": int(usage.total), "free_bytes": int(usage.free)}
+    except OSError:
+        return None
+
+
+def memory_advice(model_bytes: int, ram: dict[str, int] | None) -> str:
+    """Plain warning when the model cannot load with the RAM that is free right now."""
+    if not ram or not model_bytes:
+        return ""
+    need = int(model_bytes * 1.1)
+    if ram["available_bytes"] < need:
+        return (f"Only {ram['available_bytes'] / GB:.1f} GB of RAM is free; loading this model needs about "
+                f"{need / GB:.1f} GB. Close other apps (browsers use the most) before starting a task.")
+    return ""

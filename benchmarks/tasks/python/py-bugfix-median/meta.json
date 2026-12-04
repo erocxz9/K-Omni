@@ -1,0 +1,25 @@
+{
+  "category": "bug fix",
+  "toolchain": "python",
+  "check": [
+    "python",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-q"
+  ],
+  "protected": [
+    "tests/test_stats2.py"
+  ],
+  "quick": false,
+  "heldout": true,
+  "reference": [
+    {
+      "path": "stats2.py",
+      "old": "    return ordered[len(ordered) // 2]\n",
+      "new": "    mid = len(ordered) // 2\n    if len(ordered) % 2:\n        return ordered[mid]\n    return (ordered[mid - 1] + ordered[mid]) / 2\n"
+    }
+  ]
+}

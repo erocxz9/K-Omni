@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-05 — v0.5.1 speed groundwork (milestone v0.5b, part 1)
+- **Stable prompt prefix:** when the conversation gets too long, older tool output is trimmed down to 60% of the budget
+  in one go (the newest result is never trimmed), so the next steps start with the same text and Ollama can reuse its
+  cached prompt instead of re-reading everything.
+- **Fewer model calls:** the first message includes a short list of the project's files (up to 60; skips .git,
+  node_modules, build folders), so the model does not need a step just to list files.
+- **Time limit per task** (Settings, default 30 min, 0 = none); the task stops cleanly with status *time_limit*.
+  Benchmark: `--max-minutes`.
+- **RAM and disk detection:** the speed bar shows free RAM; Settings and task start warn when the model cannot fit in
+  the RAM that is free. Low-memory errors from Ollama ("memory layout cannot be allocated") are explained.
+- **Speed bar accuracy:** context use is now estimated from the whole conversation (Ollama's prompt count excludes cached
+  tokens); a separate "new prompt" figure shows how many tokens had to be processed.
+- **Benchmark:** 6 new tasks (Python, JavaScript); task sets `quick` (6), `full` (12), `heldout` (3, never used for
+  tuning) and `all`.
+- Not measured yet on a real model: this PC had under 1 GB of RAM free and Ollama could not load qwen3:4b.
+
 ## 2026-12-05 — v0.5.0 foundations (master requirements milestone v0.5a)
 ### Security
 - **Project tests now need approval in "Ask first" mode**, once per task. Test files are project code, so a repository

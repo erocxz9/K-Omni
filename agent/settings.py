@@ -34,6 +34,7 @@ class Settings:
     provider: str = "ollama"       # a preset from agent/providers.py (PR-01..09)
     base_url: str = ""             # optional server address for local OpenAI-compatible servers
     allow_remote: bool = False     # remote/paid APIs send code off this PC: explicit opt-in (D-016)
+    max_minutes: int = 30          # wall-clock budget per task (PF-08); 0 = no limit
 
 
 def validate_workspace(path: str) -> Path:
@@ -59,6 +60,8 @@ def validate(s: Settings) -> Settings:
         raise ValueError("max_steps must be between 1 and 200")
     if s.think not in ("off", "on", "low", "medium", "high", "default"):
         raise ValueError("think must be off, on, low, medium, high or default")
+    if not 0 <= int(s.max_minutes) <= 480:
+        raise ValueError("max_minutes must be between 0 (no limit) and 480")
     if not 64 <= int(s.num_predict) <= 32768:
         raise ValueError("num_predict must be between 64 and 32768")
     from agent.providers import PRESETS

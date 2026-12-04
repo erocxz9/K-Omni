@@ -50,6 +50,7 @@ class SettingsIn(BaseModel):
     provider: str = "ollama"
     base_url: str = Field("", max_length=300)
     allow_remote: bool = False
+    max_minutes: int = 30
 
 
 class TaskIn(BaseModel):
@@ -140,12 +141,14 @@ def provider_models(name: str, base_url: str = "") -> dict[str, Any]:
 @router.get("/runtime")
 def runtime() -> dict[str, Any]:
     """GPU and loaded-model placement for the metrics panel (E2)."""
-    from agent.gpu import detect_gpu
+    from agent.gpu import detect_disk, detect_gpu, detect_memory
+    from agent.settings import config_dir
     try:
         loaded = ollama_admin.running()
     except (OSError, ValueError):
         loaded = []
-    return {"gpu": detect_gpu(), "loaded": loaded}
+    ws = settings_store.load().workspace
+    return {"gpu": detect_gpu(), "loaded": loaded, "ram": detect_memory(), "disk": detect_disk(ws or config_dir().parent)}
 
 
 @router.get("/runtime/plan")
@@ -159,7 +162,8 @@ def gpu_plan(model: str, num_ctx: int = 0) -> dict[str, Any]:
     card = gpu.detect_gpu()
     out = gpu.plan(shape["size_bytes"], gpu.kv_bytes_per_token(shape["model_info"]),
                    card["total_bytes"] if card else None, shape["context_length"], num_ctx or None)
-    return {"model": model, "gpu": card, **out}
+    ram = gpu.detect_memory()
+    return {"model": model, "gpu": card, "ram": ram, "ram_advice": gpu.memory_advice(shape["size_bytes"], ram), **out}
 
 
 @router.get("/capabilities")

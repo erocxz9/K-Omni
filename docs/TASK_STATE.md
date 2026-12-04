@@ -23,9 +23,14 @@ D-032 (Read-only denies tests) and D-033 (sandbox split out) were recorded.
 - N10: keychain for API keys.
 - N11: code-signing certificate.
 
-## Next bounded task: v0.5b Performance
-1. Measure the current defaults again (qwen3:4b quick set), including the cap-doubling change. This needs about 3 GB of free RAM: close other apps first.
-2. Add wall-clock budgets per task.
-3. Prompt-prefix reuse and fewer model calls.
-4. RAM and disk detection in the runtime panel.
-5. A qwen3:8b comparison and more tasks plus a held-out set.
+## v0.5.1 (milestone v0.5b, part 1) — done
+- **Implemented:** stable-prefix compaction, project overview in the first message, per-task time limit, RAM/disk detection and warnings, a corrected context meter, 6 new tasks, and a held-out set.
+- **Checks:** `pytest -q` 155 passed, 1 skipped. The UI builds and the Windows build passes its self-check.
+
+## Next bounded task: v0.5b part 2 (needs the owner)
+Free about 3 GB of RAM (close browsers and other large apps). Ollama could not load qwen3:4b with 0.8 GB free.
+Then run, in this order:
+1. `uv run --python 3.12 python -m benchmarks --model qwen3:4b --set full --max-minutes 20 --json bench_v051_full.json`
+   to compare with the v0.3.1 result (3/6 in 58 min on the old 6 runnable tasks).
+2. The same with `--set heldout` to confirm.
+3. qwen3:8b on `--set quick` for comparison (it spills to the CPU on 4 GB of VRAM).

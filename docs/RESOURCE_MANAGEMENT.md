@@ -28,6 +28,11 @@
 | High-end | 32 GB+ RAM, large GPU | Larger models, selective concurrency |
 | Hybrid | Any + remote enabled | Selected stages remote under policy |
 
+## Since v0.5.1
+- RAM (Windows `GlobalMemoryStatusEx`, Linux `/proc/meminfo`) and disk detection; free RAM shown in the speed bar;
+  warnings when the model would not fit in free RAM.
+- Time limit per task (default 30 min). Compaction trims to 60% of the budget at once so the prompt prefix stays cacheable.
+
 ## Proposed
 - **More detection (OMNI-RES-001):** RAM and disk; AMD and Intel GPUs where possible.
 - **Wall-clock budgets** per task and per stage.

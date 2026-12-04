@@ -119,7 +119,7 @@ class OllamaClient:
                 raise ToolsUnsupported(body) from exc
             if exc.code == 404:
                 raise LLMError(f"model '{self.model}' not found; run: ollama pull {self.model}") from exc
-            if "more system memory" in body:
+            if "more system memory" in body or "memory layout cannot be allocated" in body:
                 raise LLMError("not enough free memory to load the model (" + body[:160] + "). Close other apps or "
                                "choose a smaller model, then try again") from exc
             raise LLMError(f"Ollama returned HTTP {exc.code}: {body[:300]}") from exc

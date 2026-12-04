@@ -53,7 +53,7 @@ LATEST = MIGRATIONS[-1][0]
 
 # lifecycle state shown in history for each session status (OMNI-TASK-001); draft/planned arrive with workflows
 LIFECYCLE = {"running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
-             "error": "blocked", "max_steps": "blocked", "interrupted": "blocked"}
+             "error": "blocked", "max_steps": "blocked", "interrupted": "blocked", "time_limit": "blocked"}
 UNFINISHED = ("running", "waiting")
 
 

@@ -1,0 +1,25 @@
+{
+  "category": "feature",
+  "toolchain": "python",
+  "check": [
+    "python",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-q"
+  ],
+  "protected": [
+    "tests/test_dates.py"
+  ],
+  "quick": false,
+  "heldout": true,
+  "reference": [
+    {
+      "path": "dates.py",
+      "old": "def days_in_week():\n    return 7\n",
+      "new": "def days_in_week():\n    return 7\n\n\ndef is_leap_year(year):\n    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)\n"
+    }
+  ]
+}

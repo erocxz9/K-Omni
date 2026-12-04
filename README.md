@@ -4,7 +4,7 @@ A coding agent that runs on your own computer with local models through [Ollama]
 You describe a task, OMNI reads your project, proposes edits as diffs, runs the tests, and you approve or undo each change.
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
-Status: early release (v0.5.0). See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Status: early release (v0.5.1). See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Download
 
@@ -106,7 +106,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 ## Releasing
 
 Set `VERSION` in `scripts/build_app.py`, add a CHANGELOG entry, then commit and push `main`. After that, push a tag on its own:
-`git tag -a v0.5.1 -m "OMNI v0.5.1"` and `git push origin v0.5.1`. GitHub Actions tests the code, builds both packages and publishes the release.
+`git tag -a v0.5.2 -m "OMNI v0.5.2"` and `git push origin v0.5.2`. GitHub Actions tests the code, builds both packages and publishes the release.
 
 ## License
 

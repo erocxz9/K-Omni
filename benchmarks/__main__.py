@@ -15,7 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base-url", default="", help="override the provider address")
     ap.add_argument("--effort", default="low", help="Claude effort: low, medium, high, xhigh, max")
     ap.add_argument("--yes-remote", action="store_true", help="confirm sending benchmark tasks to a remote, billed API")
-    ap.add_argument("--set", dest="task_set", choices=("quick", "full"), default="quick")
+    ap.add_argument("--set", dest="task_set", choices=("quick", "full", "heldout", "all"), default="quick")
     ap.add_argument("--lang", nargs="*", default=None)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-steps", type=int, default=15)
@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--think", default="default", help="off, on, low, medium, high, default")
     ap.add_argument("--num-predict", type=int, default=4096, help="max tokens per model step")
     ap.add_argument("--no-verify", action="store_true", help="do not re-run tests when the model says it is done")
+    ap.add_argument("--max-minutes", type=float, default=0, help="wall-clock budget per task (0 = none)")
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--output-language", default="")
     ap.add_argument("--no-store", action="store_true", help="do not record results in the OMNI database")
@@ -60,10 +61,10 @@ def main(argv: list[str] | None = None) -> int:
         store = Store()
     settings = {"provider": "fake" if args.fake else args.provider, "think": args.think,
                 "num_predict": args.num_predict, "verify": not args.no_verify, "num_ctx": args.num_ctx, "temperature": args.temperature, "max_steps": args.max_steps,
-                "output_language": args.output_language}
+                "output_language": args.output_language, "max_minutes": args.max_minutes}
     out = run_benchmark(tasks, factory, model, seed=args.seed, store=store, task_set=args.task_set,
                         settings=settings, max_steps=args.max_steps, output_language=args.output_language,
-                        verify=not args.no_verify,
+                        verify=not args.no_verify, max_seconds=args.max_minutes * 60 or None,
                         progress=lambda m: print(m, file=sys.stderr, flush=True))
     print(json.dumps(out if args.json else out["summary"], indent=2))
     return 0

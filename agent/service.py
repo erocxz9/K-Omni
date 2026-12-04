@@ -106,6 +106,8 @@ class SessionManager:
         with self._lock:
             try:
                 client = self._client(settings)
+                if settings.provider == "ollama":
+                    self._warn_low_memory(s, settings.model)
                 if getattr(client, "remote", False) or settings.provider != "ollama":
                     s.push("info", f"model: {settings.provider} / {settings.model}")
                 s.toolbox = Toolbox(s.workspace, session_id=s.id)
@@ -113,7 +115,8 @@ class SessionManager:
                 guidance = output_language_guidance(settings.output_language, detected)
                 s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
                                 sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
-                                verifier=project_verifier(s.toolbox, detected))
+                                verifier=project_verifier(s.toolbox, detected),
+                                max_seconds=settings.max_minutes * 60 if settings.max_minutes else None)
                 result: AgentResult = s.agent.run(s.task)
                 s.status = result.status
                 s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
@@ -127,6 +130,16 @@ class SessionManager:
                 s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}", "changed_files": []}
             s.push("end", s.result["summary"], **s.result)
             self._persist(s)
+
+    def _warn_low_memory(self, s: Session, model: str) -> None:
+        try:
+            from agent import gpu, ollama_admin
+            size = next((m["size_bytes"] for m in ollama_admin.list_models() if m["name"] == model), 0)
+            advice = gpu.memory_advice(size, gpu.detect_memory())
+            if advice:
+                s.push("warn", advice)
+        except Exception:
+            pass
 
     def _client(self, settings: Settings):
         if self.client_factory is not None:

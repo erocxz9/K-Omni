@@ -16,6 +16,7 @@ export interface Settings {
   provider?: string;
   base_url?: string;
   allow_remote?: boolean;
+  max_minutes?: number;
 }
 
 export interface Provider {
@@ -31,6 +32,8 @@ export interface GpuInfo { name: string; total_bytes: number; used_bytes: number
 
 export interface Runtime {
   gpu: GpuInfo | null;
+  ram?: { total_bytes: number; available_bytes: number } | null;
+  disk?: { total_bytes: number; free_bytes: number } | null;
   loaded: { name: string; size_bytes: number; vram_bytes: number; gpu_percent: number; context_length?: number }[];
 }
 
@@ -43,6 +46,7 @@ export interface GpuPlan {
   estimate_bytes: number | null;
   current_estimate_bytes?: number;
   reason: string;
+  ram_advice?: string;
 }
 
 export interface StepMetrics {
@@ -52,6 +56,7 @@ export interface StepMetrics {
   gen_tokens: number;
   tokens_per_s: number;
   num_ctx: number;
+  context_tokens_est?: number;
   truncated: boolean;
 }
 
@@ -76,7 +81,7 @@ export interface SessionSummary {
   task: string;
   model: string;
   workspace: string;
-  status: "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted";
+  status: "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
 }

@@ -1,0 +1,25 @@
+{
+  "category": "bug fix",
+  "toolchain": "python",
+  "check": [
+    "python",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-q"
+  ],
+  "protected": [
+    "tests/test_ranges.py"
+  ],
+  "quick": true,
+  "heldout": false,
+  "reference": [
+    {
+      "path": "ranges.py",
+      "old": "return list(range(start, end))",
+      "new": "return list(range(start, end + 1))"
+    }
+  ]
+}

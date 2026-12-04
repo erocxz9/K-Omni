@@ -476,6 +476,10 @@ rollback); task transitions and events saved as they happen; restart → Interru
 once per task (Ask) and are denied (Read-only); append-only audit log; injection/API security tests. `pytest -q` →
 149 passed, 1 skipped. Checked in the packaged app with a seeded v0.4 database. See CHANGELOG and docs/TASK_STATE.md.
 
+**v0.5.1 (2026-12-05): v0.5b part 1.** Stable-prefix compaction, file overview in the first message, time limit per task,
+RAM/disk detection, context-meter fix, 15 tasks (12 development + 3 held-out). Real-model benchmark not run: 0.8 GB RAM
+free, Ollama returned "memory layout cannot be allocated". 155 passed, 1 skipped.
+
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
 

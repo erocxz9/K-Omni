@@ -2,7 +2,10 @@
 
 Each task lives in benchmarks/tasks/<language>/<id>/ with:
   task.md    - the instruction given to the agent
-  meta.json  - {"category", "toolchain", "check": [argv], "protected": [paths], "quick": bool, "reference": [edits]}
+  meta.json  - {"category", "toolchain", "check": [argv], "protected": [paths], "quick": bool, "heldout": bool,
+                "reference": [edits]}
+Task sets: quick (subset of the development set), full (development set), heldout (never used for tuning: run it only to
+confirm a change measured on the development set), all.
   fixture/   - the project the agent works on (no third-party dependencies)
 """
 import json
@@ -36,6 +39,7 @@ class Task:
     toolchain: str
     protected: list[str] = field(default_factory=list)
     quick: bool = False
+    heldout: bool = False
     reference: list[dict[str, str]] = field(default_factory=list)
 
     @property
@@ -51,7 +55,12 @@ def load_tasks(base: Path = TASKS_DIR, task_set: str = "full", languages: list[s
         task = Task(id=folder.name, language=folder.parent.name, category=meta["category"], path=folder,
                     prompt=(folder / "task.md").read_text(encoding="utf-8").strip(), check=list(meta["check"]),
                     toolchain=meta["toolchain"], protected=list(meta.get("protected", [])),
-                    quick=bool(meta.get("quick")), reference=list(meta.get("reference", [])))
+                    quick=bool(meta.get("quick")), reference=list(meta.get("reference", [])),
+                    heldout=bool(meta.get("heldout")))
+        if task_set == "heldout" and not task.heldout:
+            continue
+        if task_set in ("quick", "full") and task.heldout:
+            continue
         if task_set == "quick" and not task.quick:
             continue
         if languages and task.language not in languages:
@@ -116,7 +125,8 @@ class Cancelled(Exception):
 
 
 def run_task(task: Task, client_factory: Callable[[Task], Any], max_steps: int = 15,
-             cancel: threading.Event | None = None, output_language: str = "", verify: bool = True) -> dict[str, Any]:
+             cancel: threading.Event | None = None, output_language: str = "", verify: bool = True,
+             max_seconds: float | None = None) -> dict[str, Any]:
     if not _toolchain_ok(task.toolchain):
         return {"status": "skipped", "reason": f"toolchain '{task.toolchain}' not installed"}
     with tempfile.TemporaryDirectory(prefix="omni-bench-") as tmp:
@@ -128,7 +138,8 @@ def run_task(task: Task, client_factory: Callable[[Task], Any], max_steps: int =
                                                                "test_command": " ".join(task.check[-1] if task.check and isinstance(task.check[0], list) else task.check)}])
         box = Toolbox(workdir)
         agent = Agent(client, box, mode="auto", sink=recorder, max_steps=max_steps, system_extra=guidance,
-                      verifier=(lambda: run_check(task, workdir, restore=False)) if verify else None)
+                      verifier=(lambda: run_check(task, workdir, restore=False)) if verify else None,
+                      max_seconds=max_seconds)
         start = time.perf_counter()
         try:
             result = agent.run(task.prompt)
@@ -173,7 +184,8 @@ def summarize(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
 def run_benchmark(tasks: list[Task], client_factory: Callable[[Task], Any], model: str, seed: int = 42,
                   store=None, task_set: str = "full", settings: dict[str, Any] | None = None,
                   progress: Callable[[str], None] = print, cancel: threading.Event | None = None,
-                  max_steps: int = 15, output_language: str = "", verify: bool = True) -> dict[str, Any]:
+                  max_steps: int = 15, output_language: str = "", verify: bool = True,
+                  max_seconds: float | None = None) -> dict[str, Any]:
     """Run tasks one at a time (sequential: one model run on an 8 GB machine) and record them."""
     run_id = store.start_run(model, task_set, seed, settings or {}) if store else None
     results: dict[str, dict[str, Any]] = {}
@@ -185,7 +197,7 @@ def run_benchmark(tasks: list[Task], client_factory: Callable[[Task], Any], mode
         eta = f", ~{done_time / (i - 1) * (len(tasks) - i + 1):.0f}s left" if i > 1 else ""
         progress(f"[{i}/{len(tasks)}] {task.language}/{task.id}{eta}")
         r = run_task(task, client_factory, max_steps=max_steps, cancel=cancel, output_language=output_language,
-                     verify=verify)
+                     verify=verify, max_seconds=max_seconds)
         results[f"{task.language}/{task.id}"] = r
         progress(f"    -> {r['status']}" + (f" ({r.get('reason')})" if r.get("reason") else
                                              f" in {r.get('time_s')}s, {r.get('steps')} steps"))
