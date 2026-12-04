@@ -90,8 +90,8 @@ Then open `http://127.0.0.1:8090`. To use a different model: `OMNI_MODEL=qwen3.5
 ## Standalone build (PyInstaller `--onedir`)
 
 ```bash
-./scripts/build_onedir.sh      # Linux:   dist/omni/omni, dist/omni-linux-x64.tar.gz
-.\scripts\build_onedir.ps1     # Windows: dist\omni\omni.exe, dist\omni-win64.zip
+./scripts/build_onedir.sh      # Linux:   dist/omni/omni, dist/omni-<version>-linux-x64.tar.gz
+.\scripts\build_onedir.ps1     # Windows: dist\omni\omni.exe, dist\omni-<version>-windows-x64.zip
 ```
 These scripts bundle the gateway config and the `skills/` folder. The packaged build has not been smoke-tested in CI yet.
 
