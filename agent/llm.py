@@ -38,6 +38,14 @@ class ChatReply:
     truncated: bool = False  # the reply hit the per-step token cap
 
 
+def http_url(url: str) -> str:
+    """Only http(s) model servers: a file:// or other scheme in settings or the environment is refused."""
+    url = (url or "").strip().rstrip("/")
+    if not url.lower().startswith(("http://", "https://")):
+        raise LLMError(f"model server address must start with http:// or https:// (got {url[:60]!r})")
+    return url
+
+
 def strip_think(text: str) -> str:
     return re.sub(r"<think>.*?(</think>|\Z)", "", text or "", flags=re.DOTALL).strip()
 
@@ -88,7 +96,7 @@ class OllamaClient:
         self.think, self.num_predict, self.keep_alive = think, num_predict, keep_alive  # PF-02, PF-03
         self.totals = {"prompt_tokens": 0, "gen_tokens": 0, "gen_ns": 0, "calls": 0}
         self.model = resolve_model(model)
-        self.base_url = (base_url or os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE)).rstrip("/")
+        self.base_url = http_url(base_url or os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE))
         self.temperature = temperature
         self.num_ctx = num_ctx
         self.timeout = timeout

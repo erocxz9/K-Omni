@@ -67,3 +67,18 @@ def test_security_no_hardcoded_secrets_or_paid_cloud_endpoints() -> None:
     for name, preset in PRESETS.items():
         if any(h in preset.base_url for h in banned_hosts) or preset.kind == "anthropic":
             assert preset.remote and preset.key_env, f"remote provider {name} must be opt-in with a user key"
+
+
+def test_model_server_address_must_be_http(monkeypatch) -> None:
+    import pytest
+    from agent import ollama_admin
+    from agent.llm import LLMError, OllamaClient
+    from agent.providers import OpenAICompatClient
+    for bad in ("file:///etc/passwd", "ftp://host", "C:/x"):
+        with pytest.raises(LLMError):
+            OllamaClient(model="m", base_url=bad)
+        with pytest.raises(LLMError):
+            OpenAICompatClient(model="m", base_url=bad)
+    monkeypatch.setenv("OLLAMA_API_BASE", "file:///etc/passwd")
+    assert ollama_admin.health()["ok"] is False
+    assert OllamaClient(model="m", base_url="http://127.0.0.1:11434/").base_url == "http://127.0.0.1:11434"

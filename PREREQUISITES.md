@@ -1,31 +1,22 @@
-# OMNI Prerequisites & Installation Guide
+# Prerequisites
 
-OMNI runs fully locally (no paid APIs) on **Windows 10/11** and **Linux/Kali**. See `README.md` for what it currently does.
+## To use the app (download from Releases)
+- Windows 10/11 x64, or a 64-bit Linux desktop (Kali, Debian, Ubuntu, Fedora, Arch).
+- [Ollama](https://ollama.com), running on `http://127.0.0.1:11434`, with at least one model pulled (e.g. `ollama pull qwen3:4b`).
+- 8 GB RAM is enough for 4B models. A GPU helps but is not required.
+- About 3 GB of disk for a 4B model plus about 100 MB for OMNI.
 
-## 1. System & Hardware Prerequisites
-- **OS:** Windows 10/11 (x64) or Linux (Kali / Debian / Ubuntu / Fedora / Arch / Alpine)
-- **Python:** Python 3.12 (`requires-python >= 3.11` in `pyproject.toml`; CI uses 3.12 so prebuilt wheels are used and no C++ compiler is needed)
-- **RAM / Disk:** about 4 GB RAM or more (a 2B model fits; larger models need more) and 15 GB+ free disk space
-- **Local LLM:** [Ollama](https://ollama.com) running on `http://127.0.0.1:11434` (`ollama pull qwen3.5:2b`)
-- **Container Engine:** Docker Engine (`docker.io` on Linux) or Docker Desktop (Windows)
+Nothing else is needed: the app includes its own Python runtime and interface.
 
-## 2. Automated Installation
-- **Windows (PowerShell):**
-  ```powershell
-  Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-  .\scripts\install.ps1
-  ```
-- **Linux / Kali (`bash` / `zsh`):**
-  ```bash
-  chmod +x scripts/install.sh && ./scripts/install.sh
-  ```
-- **Manual `pip` Fallback:**
-  ```bash
-  python -m venv .venv && pip install --upgrade pip && pip install -r requirements.txt
-  ```
+## To run from source or build the app
+- [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.
+- Node.js 20 or newer (for the interface).
+- Optional, only to run benchmark tasks in those languages: JDK + Maven, Rust (cargo), .NET SDK.
+- Docker is only needed for the older Docker-tool generator in `core/`. The desktop app does not use it.
 
-## 3. Launching OMNI
-- **Linux/Kali:** `./scripts/launch_gui.sh`
-- **Windows:** `.\scripts\launch_gui.ps1`
-- **Standalone Python App:** `uv run --python 3.12 python omni_app.py` (opens a pywebview window, or your browser)
-- **Web UI address:** `http://127.0.0.1:8090`
+Setup:
+```powershell
+.\scripts\bootstrap.ps1   # Windows
+./scripts/bootstrap.sh    # Linux
+```
+`scripts/doctor.ps1` / `doctor.sh` reports anything missing. The scripts never install system packages or ask for administrator rights.

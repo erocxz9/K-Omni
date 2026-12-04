@@ -15,7 +15,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, strip_think
+from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, http_url, strip_think
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ class _IdQueue:
 class OpenAICompatClient:
     def __init__(self, model: str, base_url: str, api_key: str = "", temperature: float | None = 0.2,
                  num_ctx: int = 8192, timeout: int = 600, seed: int | None = None, max_tokens: int = 4096) -> None:
-        self.model, self.base_url, self._key = model, base_url.rstrip("/"), api_key
+        self.model, self.base_url, self._key = model, http_url(base_url), api_key
         self.temperature, self.num_ctx, self.timeout, self.seed = temperature, num_ctx, timeout, seed
         self.max_tokens = max_tokens
         self.json_mode = False

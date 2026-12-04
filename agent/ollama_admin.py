@@ -6,13 +6,16 @@ import urllib.error
 import urllib.request
 from typing import Any, Iterator
 
-from agent.llm import DEFAULT_BASE
+from agent.llm import DEFAULT_BASE, LLMError, http_url
 
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/]{0,127}(:[A-Za-z0-9._\-]{1,64})?$")
 
 
 def base_url() -> str:
-    return os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE).rstrip("/")
+    try:
+        return http_url(os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE))
+    except LLMError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _get(path: str, timeout: float = 5) -> dict[str, Any]:
@@ -25,7 +28,7 @@ def health() -> dict[str, Any]:
         version = _get("/api/version").get("version", "unknown")
         return {"ok": True, "base_url": base_url(), "version": version}
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        return {"ok": False, "base_url": base_url(), "error": f"Ollama is not reachable: {exc}"}
+        return {"ok": False, "base_url": os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE), "error": f"Ollama is not reachable: {exc}"}
 
 
 def list_models() -> list[dict[str, Any]]:

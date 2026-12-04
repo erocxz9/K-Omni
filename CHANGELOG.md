@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-05 — v0.3.4 documentation, security check, clearer downloads
+- README rewritten for the current app: download table, first-run steps, what the agent may and may not do, measured accuracy,
+  developer setup. Removed the `<your-username>` placeholder and outdated sections. `PREREQUISITES.md` and `AGENTS.md` updated.
+- Release page now explains which file is the app; GitHub's automatic "Source code" archives contain only the source.
+- Security: model server addresses must be `http://` or `https://` (a `file://` address from settings or the environment is refused);
+  new test. Checks run: pip-audit and npm audit (no known vulnerabilities), bandit (no high-severity findings), secret scan of the
+  full git history (none found).
+
 ## 2026-12-05 — v0.3.3 repository clean-up
 - Local user names removed from the stored benchmark results; Next.js starter README removed; build file names in the README corrected.
 - First release published through the CI `release` job (the v0.3.2 tag did not trigger a run).

@@ -99,3 +99,16 @@ jobs:
             artifacts/omni-Windows/*.zip
             artifacts/omni-Linux/*.tar.gz
           generate_release_notes: true
+          body: |
+            ## Download the app
+
+            | System | File |
+            |---|---|
+            | **Windows 10/11** | **omni-windows-x64.zip**: unzip, open the `omni` folder, run `omni.exe` |
+            | **Linux** | **omni-linux-x64.tar.gz**: extract, run `./install.sh` (per-user, no sudo) |
+
+            Needs [Ollama](https://ollama.com) with a model pulled, e.g. `ollama pull qwen3:4b`.
+            The files named *omni-0.x.y-…* are the same builds with the version in the name.
+            "Source code (zip / tar.gz)" are added by GitHub automatically and contain only the source, not the app.
+
+            Windows may warn "Windows protected your PC" because the app is not code-signed yet: choose **More info → Run anyway**.

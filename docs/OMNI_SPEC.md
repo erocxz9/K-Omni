@@ -451,7 +451,11 @@ languages, CI fake-model run. `pytest -q` → **108 passed, 1 skipped**. `python
   `https://github.com/erocxz9/K-Omni/releases/latest/download/omni-windows-x64.zip`.
 - Clean-up: local user names removed from stored benchmark results; Next.js starter README removed. Local Windows build of v0.3.2 passed
   its self-check after the flatten; `pytest -q` → 124 passed, 1 skipped.
-- The v0.3.2 tag did not start a workflow run (pushed together with `main`); v0.3.3 is the first tag released through CI.
+- The v0.3.2 tag did not start a workflow run (pushed together with `main`); v0.3.3 is the first tag released through CI. The
+  published `omni-windows-x64.zip` was downloaded and its `omni.exe --check` passed (Ollama reached).
+- v0.3.4: README/PREREQUISITES rewritten; release notes name the app files; model server URLs restricted to http(s).
+  Security checks: pip-audit, npm audit → no known vulnerabilities; bandit → no high-severity findings; git-history secret scan → none.
+  `pytest -q` → 125 passed, 1 skipped.
 
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
