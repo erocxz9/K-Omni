@@ -20,10 +20,11 @@ files. They remain in git history (commit `62573f7` and earlier).
 2. Product vision and scope
 3. Roles
 4. Environment and constraints
-5. Requirements (functional, model behaviour, accuracy, learning, non-functional, security, runtimes, frontier-class capabilities)
+5. Requirements (functional, model behaviour, accuracy & calibration dashboard, methodologies, non-functional, security, runtimes,
+   frontier-class capabilities, sub-agents, output languages, connectors/skills/plugins)
 6. Current architecture
 7. Current status and verification
-8. Development plan (Phase 2 in detail, Phase 3 capability parity, later phases)
+8. Development plan (Phase 2 in detail, Phase 3 capability parity and extensibility, later phases)
 9. Decision log
 10. Risks and open issues
 11. How to run, test and contribute
@@ -33,7 +34,7 @@ files. They remain in git history (commit `62573f7` and earlier).
 
 ## 1. How to use this document
 - **Starting a session:** read §7 (status) and §8 (the next step), then the requirements that step touches.
-- **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`, `PR-…`, `FC-…`) are stable. Refer to them in commits and tests.
+- **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`, `PR-…`, `FC-…`, `SA-…`, `OL-…`, `PL-…`) are stable. Refer to them in commits and tests.
 - **Status values:** ✅ Done (verified) · 🟡 Partial · ⬜ Planned · ⛔ Out of scope.
 - **Updating:** when a step finishes, update its requirement statuses, §7 and §8, and add a §9 entry for any decision. Keep the CHANGELOG
   for release notes. Don't create new planning files; extend this one.
@@ -55,6 +56,10 @@ from their own machine, with no paid APIs, and lets users tune, measure and impr
    diagnostics, multi-file changes, review mode, vision input, MCP tools, sub-agents and model cascades (§5.8).
 7. **Any local runtime, not only Ollama**: llama.cpp, LM Studio, vLLM, Foundry Local / ONNX Runtime, KoboldCpp, Jan, LocalAI, llamafile,
    TabbyAPI and any OpenAI-compatible local server (§5.7).
+8. **Large tasks split into modules** handled by sub-agents and integrated by an orchestrator (§5.9).
+9. **User choice everywhere:** output programming and natural languages (§5.10); learning and working methodologies (§5.4);
+   connectors, skills and plugins, including paid services the user chooses (§5.11).
+10. **Calibration you can see:** a preview and efficiency dashboard showing how each setting changes results (§5.3).
 
 **How we compete with frontier models (honest framing).** On an 8 GB laptop a local 2B–9B model doesn't reason as well as a frontier model.
 OMNI closes the gap where it can be closed:
@@ -66,8 +71,9 @@ OMNI closes the gap where it can be closed:
 
 Success is measured on the benchmark against published frontier-agent tasks of the same type, never claimed.
 
-**Non-goals.** Paid APIs, cloud logins or subscriptions inside the app (D-003). Changing a model's fixed architecture (layer count,
-heads, sizes), which needs full retraining.
+**Non-goals.** OMNI itself requiring paid APIs, cloud logins or subscriptions: the core stays local-first and fully usable offline
+(D-003). Paid services are available only through connectors and plugins the user installs and pays the vendor for (D-016). Changing a model's
+fixed architecture (layer count, heads, sizes), which needs full retraining.
 
 **Anti-goals (a failure even if the code runs).** Documentation that claims unbuilt features. Edits applied silently or irreversibly.
 Accuracy numbers without data behind them. OMNI-built tooling whose purpose is to strip a model's own safety training (D-014).
@@ -161,10 +167,20 @@ Verified in docs on 2026-12-04:
 | AC-10 | Trends tab: pass rate over time, labelled by profile, neural controls and learning methods | ⬜ 2.4 |
 | AC-11 | Fewer than 5 results → "not enough data"; every metric links to its definition | ⬜ 2.4 |
 | AC-12 | CI runs the benchmark against a scripted fake model | ⬜ 2.1 |
+| AC-13 | **Calibration impact:** for any change of profile, neural control, methodology, plugin or output language, show before/after differences in pass rate, first-try edit match, tool validity, time, tokens and RAM, with sample counts and confidence ranges | ⬜ 2.4 |
+| AC-14 | **Preview before apply:** while editing calibration, run the same prompt or 1–3 quick tasks with current vs new settings side by side (outputs, diffs, metrics); save only after seeing it | ⬜ 2.4 |
+| AC-15 | **Sensitivity sweeps:** vary one setting (temperature, top_p, steering strength −2…+2, LoRA scale, context size, best-of-N) over the quick set; chart metric vs value and suggest the best value | ⬜ 2.4 |
+| AC-16 | **Efficiency metrics:** time to solution, tokens per solved task, prompt and generation tokens/s, first-token latency, peak RAM/VRAM, CPU/GPU use, retries, approvals per task, paid-connector cost (PL-11) | ⬜ 2.4 |
+| AC-17 | **Methodology attribution:** with/without comparison of each enabled methodology per language and category | ⬜ 2.8 |
+| AC-18 | **Sub-agent view:** per-module time, tokens, status and critical path (SA-07) | ⬜ 3.4 |
+| AC-19 | Quality signals beyond tests: lint/format clean, language-server diagnostics count, diff size, review findings | ⬜ 3.2 |
+| AC-20 | Export metrics as CSV/JSON and a one-page report | ⬜ 2.4 |
+
+**Dashboard layout (right-side panel):** Live · **Calibrate** (preview, sweeps, impact) · Benchmark (A/B) · **Efficiency** · Trends.
 
 Proposed targets, fixed after the first real baseline: tool-call validity ≥ 95%, first-try edit match ≥ 80%, a measurable gain from LM-01..03.
 
-### 5.4 Learning methods
+### 5.4 Learning and working methodologies
 | ID | Method | How it works | Changes weights | Status |
 |---|---|---|---|---|
 | LM-01 | In-context examples | Per-language worked examples and skills, within a token budget | No | ⬜ 2.7 |
@@ -179,6 +195,35 @@ Proposed targets, fixed after the first real baseline: tool-call validity ≥ 95
 **Fine-tuning tiers (LM-07), detected by `doctor`:** A — no suitable GPU: export the bundle and import the result · B — 4–8 GB VRAM (this PC):
 local QLoRA for models ≤ 2B, short context · C — ≥ 8–12 GB: local LoRA/QLoRA for 4B–9B · D — the user's own remote GPU over SSH, with no
 credentials stored by OMNI. Training packages are optional extras installed only on confirmation, and training never starts automatically.
+
+Additional methods:
+
+| ID | Method | How it works | Changes weights | Status |
+|---|---|---|---|---|
+| LM-09 | RLHF pipeline | Human feedback (LM-06) → preference optimisation (DPO/ORPO/KTO) → LoRA adapter (LM-07) → evaluation gate | Yes | ⬜ 2.9 |
+| LM-10 | Self-consistency / best-of-N | Generate N candidate solutions; tests, linters or voting choose one (N limited by RAM) | No | ⬜ 2.7 |
+| LM-11 | Reflexion | After a failure the model writes a short lesson; lessons are stored per project and retrieved on similar tasks | No | ⬜ 2.7 |
+| LM-12 | Plan-and-execute | Explicit plan, step-by-step execution with checks after each step; feeds sub-agent decomposition (§5.9) | No | ⬜ 2.8 |
+| LM-13 | Tree search | Explore alternative edits as a search tree (tree-of-thought / MCTS-style) with test results as the reward; bounded depth and width | No | ⬜ 2.8 |
+| LM-14 | Teacher→student distillation | A larger local model (or a user-enabled remote connector, PL-04) solves tasks; verified solutions train or prompt the smaller model | Optional | ⬜ 2.9 |
+| LM-15 | **Methodology selector** | Users opt into methodologies per profile or per task, combine them, see estimated time/RAM cost and compatibility warnings; presets *Fast*, *Accurate*, *Learn from me*; every run records the methodologies used | — | ⬜ 2.7 |
+
+**The 10 selectable methodologies** (LM-15). Each can be switched on or off and is measured on the dashboard (AC-17):
+
+| # | Methodology | Kind | Built from | Relative cost |
+|---|---|---|---|---|
+| 1 | RLHF (preference learning) | learning, changes weights | LM-06, LM-07, LM-09 | high (training) |
+| 2 | RACD (retrieval-augmented context distillation) | learning, context | LM-02 | low |
+| 3 | In-context learning & skills | working, context | LM-01, PL-02 | low |
+| 4 | Test-driven verify & retry | working | LM-03 | medium |
+| 5 | Self-consistency / best-of-N | working | LM-10 | medium–high |
+| 6 | Reflexion (lessons from failures) | learning, memory | LM-11 | low |
+| 7 | Plan-and-execute / modular decomposition | working | LM-12, §5.9 | medium |
+| 8 | Tree search over solutions | working | LM-13 | high |
+| 9 | Prompt & profile optimisation | learning, offline | LM-04 | medium (offline) |
+| 10 | Teacher→student distillation | learning | LM-14 | high (offline) |
+
+Steering from feedback (LM-05) and the evaluation gate (LM-08) apply on top of any combination.
 
 ### 5.5 Non-functional
 | ID | Requirement | Status |
@@ -256,6 +301,49 @@ never installs it automatically. Default ports below are typical values, to be c
 | FC-15 | Editor & terminal integration | Open a file at a line in the user's editor; integrated terminal panel that shows commands the agent ran | ⬜ 4.x |
 | FC-16 | Long-context handling | Automatic compaction + retrieval instead of stuffing; RoPE/YaRN extension where measured to help (MB-09) | ⬜ 3.5 |
 
+### 5.9 Sub-agent task decomposition
+Large tasks are split into modules that sub-agents build separately and the orchestrator integrates (extends FC-08).
+
+| ID | Requirement | Status |
+|---|---|---|
+| SA-01 | The orchestrator splits a large task into **modules**, each with a goal, files/interfaces it owns, acceptance tests and dependencies (a dependency graph). The user sees, edits and approves the breakdown before work starts | ⬜ 3.4 |
+| SA-02 | **Interfaces first:** the orchestrator writes module interfaces/stubs and shared contracts before implementation, so modules can proceed independently | ⬜ 3.4 |
+| SA-03 | Each module runs in a **sub-agent** with its own bounded context, role (coder, tester, reviewer, documenter, researcher), model/profile, output language (OL) and methodology (§5.4) | ⬜ 3.4 |
+| SA-04 | **Scheduling:** dependency order; modules run in parallel only when RAM/VRAM, runtimes or LAN servers allow it, otherwise as a queue. Pause, resume, retry or cancel per module | ⬜ 3.4 |
+| SA-05 | **Isolation:** each module works on its own branch/worktree or scratch copy; merge with conflict detection, then integration tests across modules | ⬜ 3.4 |
+| SA-06 | Sub-agents return a bounded summary (what changed, tests, open issues). On failure: retry, escalate to a bigger model (FC-09), re-split, or ask the user | ⬜ 3.4 |
+| SA-07 | **Module board** in the UI: tree/board of modules with status, per-module transcript and diffs, grouped approvals, critical path | ⬜ 3.4 |
+| SA-08 | Every module and sub-agent runs under the same permission mode and plugin permissions as the parent (no privilege gain by delegation) | ⬜ 3.4 |
+
+### 5.10 Output language preferences
+| ID | Requirement | Status |
+|---|---|---|
+| OL-01 | Settings: preferred **programming language(s)** for new code, with version and toolchain (e.g. Python 3.12, Java 21 + Gradle, Rust edition, TypeScript + Node, Go, C++20 + CMake, C# .NET) and preferred frameworks | ⬜ 2.1 |
+| OL-02 | Per-task override from a language chip in the message box; per-module choice in sub-agent plans (SA-03), so one task can mix languages (e.g. Rust core + TypeScript UI) | ⬜ 2.3 |
+| OL-03 | In an existing project the detected language (FR-12) wins by default; a conflicting preference triggers a question, never a silent rewrite into another language | ⬜ 2.1 |
+| OL-04 | **Port/translate** task type: convert a file or module to another language, port its tests, run both test suites, report differences | ⬜ 3.3 |
+| OL-05 | Style per language: formatter, linter, naming and test framework (ruff/black, rustfmt, gofmt, prettier, google-java-format, clang-format, dotnet format); applied and checked after edits when installed | ⬜ 2.3 |
+| OL-06 | **Natural language** of responses, explanations and code comments is selectable (e.g. English, Hindi, Telugu, Spanish); code identifiers stay in the chosen programming convention | ⬜ 2.3 |
+| OL-07 | Benchmark and dashboard report results per output language, so users see which languages their model handles well | ⬜ 2.4 |
+
+### 5.11 Connectors, skills and plugins
+Users extend OMNI with what they need, including paid third-party services they choose to use (D-016).
+
+| ID | Requirement | Status |
+|---|---|---|
+| PL-01 | **Plugin** = a signed/hashed package with a manifest (name, version, publisher, price model, permissions, entry points) bundling any of: skills, tools (MCP servers), connectors, slash commands, methodologies, dashboard widgets | ⬜ 3.7 |
+| PL-02 | **Skills:** markdown instructions + examples (like Claude skills), selectable per task and auto-suggested by task type; user-authored or installed | ⬜ 3.3 |
+| PL-03 | **Connectors**, free or paid at the user's choice. Examples: GitHub/GitLab/Bitbucket, Jira/Linear, Slack/Teams, Confluence/Notion, databases (PostgreSQL, MySQL, SQLite, MongoDB), cloud (AWS, Azure, GCP), CI/CD, package registries, documentation search | ⬜ 3.7 |
+| PL-04 | **Remote model connectors** (optional, off by default): OpenAI-compatible or vendor APIs (e.g. OpenAI, Anthropic, Google, Mistral) with the user's own key; usable as a cascade escalation target (FC-09) or a sub-agent model (SA-03). Clearly labelled "sends code off this PC" | ⬜ 3.8 |
+| PL-05 | **Catalogue UI:** browse, install from file, git URL or registry; shows publisher, price (free / paid / subscription, as stated by the vendor), permissions, version and changelog. OMNI processes no payments; paid plugins use the vendor's own licence or account | ⬜ 3.7 |
+| PL-06 | **Permissions enforced at the boundary:** declared filesystem scope, network hosts, commands and secrets; approved at install and again when they grow. Plugins run as separate processes (MCP stdio/HTTP), never imported into OMNI | ⬜ 3.7 |
+| PL-07 | **Credentials** in the OS keychain (Windows Credential Manager, libsecret/KWallet); never in settings files, logs, prompts or model context; secrets redacted from tool output | ⬜ 3.7 |
+| PL-08 | **Data-egress notice:** before a connector first sends code or data off the PC, show what and where; a session indicator stays visible while egress is possible. Full access mode does not skip this consent | ⬜ 3.7 |
+| PL-09 | Enable/disable plugins per project; features appear only when the required plugin and model capability are present (PR-12) | ⬜ 3.7 |
+| PL-10 | Plugin/skill/connector SDK with templates, a local test harness and documentation | ⬜ 3.8 |
+| PL-11 | Usage and cost tracking for paid connectors (calls, tokens, estimated cost from rates the user enters) shown on the dashboard, with optional budget limits | ⬜ 3.8 |
+| PL-12 | Plugin output is untrusted: it can't change permission modes, approve actions or alter other plugins' permissions (prompt-injection defence) | ⬜ 3.7 |
+
 ## 6. Current architecture
 ```
  pywebview window / browser
@@ -311,28 +399,30 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 ### 8.2 Phase 2 — Model Behaviour & Neural Controls, Accuracy Dashboard, Learning Methods (status: drafted, awaiting approval)
 | Step | Delivers | Requirements | Done when |
 |---|---|---|---|
-| 2.1 | SQLite store; language detection + test-runner policy; benchmark harness; Python, Java, Rust, JS/TS tasks; CI fake-model run | FR-11, FR-12, FR-13, SR-04, AC-01..03, AC-05, AC-06, AC-12 | Same seed gives the same results; **real baseline for qwen3.5:4b and 2b** on installed toolchains |
+| 2.1 | SQLite store; language detection + test-runner policy; output-language preference (basic); benchmark harness; Python, Java, Rust, JS/TS tasks; CI fake-model run | FR-11, FR-12, FR-13, SR-04, OL-01, OL-03, AC-01..03, AC-05, AC-06, AC-12 | Same seed gives the same results; **real baseline for qwen3.5:4b and 2b** on installed toolchains |
 | 2.2 | Go, C/C++, C# tasks; held-out set | FR-13, AC-01..04 | ≥ 40 tasks; missing toolchains reported as skipped |
-| 2.3 | Profiles, Model tab, capability check, memory estimate, `/api/create` builds | MB-01..05, MB-10 | Each option round-trips; unsupported options hidden |
-| 2.4 | Accuracy panel (Live, Benchmark, A/B, Trends) | AC-07..11 | Numbers match the database; A/B works end-to-end |
+| 2.3 | Profiles, Model tab, capability check, memory estimate, `/api/create` builds; language chip, style tools, response language | MB-01..05, MB-10, OL-02, OL-05, OL-06 | Each option round-trips; unsupported options hidden |
+| 2.4 | Dashboard panel: Live, **Calibrate** (preview before apply, sweeps, impact), Benchmark A/B, **Efficiency**, Trends; per-language results; export | AC-07..16, AC-20, OL-07 | Numbers match the database; a preview and a sweep run end-to-end in the UI |
 | 2.5 | Provider interface + runtimes (llama.cpp, LM Studio, vLLM, Foundry Local, KoboldCpp/llamafile, Jan/LocalAI, TabbyAPI, generic OpenAI-compatible); runtime picker; capability report; model catalogue; llama.cpp advanced samplers, KV cache, RoPE, LoRA strength | PR-01..09, PR-11..16, MB-06, MB-07, MB-09 | Same benchmark task runs on every installed runtime; LoRA strength changes per request; catalogue filled from measured results |
 | 2.6 | Steering-vector builder, strength and layer controls | MB-08 | Preset vector built, applied, A/B-measured, removed cleanly |
-| 2.7 | In-context examples, retrieval, verify & retry | LM-01..03 | Each one measured against the baseline, with the result recorded |
-| 2.8 | Prompt optimisation, steering from feedback, preference data, evaluation gate | LM-04..06, LM-08, SR-10 | Promotion happens only through the gate; held-out results recorded |
-| 2.9 | Fine-tuning tiers A–D (export/import first) | LM-07, SR-09 | Tier detected correctly (this PC = B); import path benchmarked |
+| 2.7 | Methodology selector; in-context/skills, RACD, verify & retry, best-of-N, Reflexion | LM-01..03, LM-10, LM-11, LM-15 | Each one measured against the baseline, with the result recorded |
+| 2.8 | Prompt optimisation, steering from feedback, preference data, plan-and-execute, tree search, evaluation gate, methodology attribution | LM-04..06, LM-08, LM-12, LM-13, AC-17, SR-10 | Promotion happens only through the gate; held-out results recorded |
+| 2.9 | Fine-tuning tiers A–D (export/import first); RLHF pipeline; teacher→student distillation | LM-07, LM-09, LM-14, SR-09 | Tier detected correctly (this PC = B); import path benchmarked |
 
 Rules for every step: one commit with tests; update §5 statuses, §7 and §8; only one inference backend loaded at a time; no new heavy core dependencies
 (training packages optional; charts are plain SVG).
 
-### 8.3 Phase 3 — Frontier-class capability parity (status: planned)
+### 8.3 Phase 3 — Frontier-class capability parity, sub-agents and extensibility (status: planned)
 | Step | Delivers | Requirements | Done when |
 |---|---|---|---|
 | 3.1 | Plan mode, codebase index + semantic search, project memory (`OMNI.md`) | FC-01, FC-02, FC-13 | Plan edited/approved in UI; `search_code` beats grep-only on benchmark retrieval tasks |
 | 3.2 | Language-server diagnostics after edits; atomic multi-file patches | FC-03, FC-04 | Pass-rate gain measured per language with LSP on vs off |
-| 3.3 | Review mode, vision input, slash commands and skills | FC-05, FC-06, FC-14 | Review findings validated on seeded-bug fixtures; images accepted only by vision-capable models |
-| 3.4 | MCP client, sub-agents | FC-07, FC-08 | External MCP tool usable under every permission mode; sub-agent runs stay within RAM budget |
+| 3.3 | Review mode, vision input, slash commands and skills; port/translate tasks | FC-05, FC-06, FC-14, PL-02, OL-04 | Review findings validated on seeded-bug fixtures; images accepted only by vision-capable models |
+| 3.4 | Sub-agent task decomposition (modules, interfaces first, scheduling, worktrees, module board); MCP client | SA-01..08, FC-07, FC-08, AC-18 | A multi-module task (e.g. library + CLI + tests in two languages) is split, built, merged and passes integration tests; runs stay within the RAM budget |
 | 3.5 | Model cascade, draft-and-verify, reasoning budget, long-context handling; session resume, checkpoints, branch per task | FC-09..11, FC-16, FR-14, FR-15 | Cascade beats the best single model on pass rate or time; resume-after-kill test passes |
 | 3.6 | Full access mode; opt-in web/docs lookup | SR-12, SR-13, FC-12 | Mode switch, banner and revoke tested; outside-attacker protections verified still active |
+| 3.7 | Plugin system and catalogue; connectors; permission manifests; keychain credentials; egress notices | PL-01, PL-03, PL-05..09, PL-12 | A free connector (e.g. GitHub) and a local MCP plugin install, run under declared permissions, and uninstall cleanly |
+| 3.8 | Remote/paid model connectors; plugin SDK; usage and cost tracking with budgets | PL-04, PL-10, PL-11 | A user-keyed remote model works as a cascade target; costs appear on the dashboard; budget limit stops calls |
 
 Head-to-head report: after Phase 3, publish benchmark results for OMNI + the best local model on the reference PC beside the
 same task types run with a frontier agent (run manually by the owner). Measured, not claimed.
@@ -358,6 +448,11 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 | D-012 | 2026-12-04 | Many local runtimes behind one provider interface, not only Ollama (owner) | §5.7; detection only, never auto-install; LAN servers by explicit address; still no paid/cloud APIs |
 | D-013 | 2026-12-04 | Aim for feature parity with frontier coding agents; add opt-in **Full access** mode (owner) | §5.8 / Phase 3. Quality gap acknowledged and measured. Full access lifts jail/deny/approvals per project with confirmation and a banner; backups/undo and outside-attacker protections (SR-13) stay on |
 | D-014 | 2026-12-04 | Owner asked to "remove the security behaviours": OMNI's own guardrails become optional via D-013; tooling that strips a **model's** safety training is not built (Claude's decision) | Users can still load any model they choose; MB-11 |
+| D-015 | 2026-12-04 | Sub-agent decomposition of large tasks into modules is a core working method (owner) | §5.9; parallel only within resources; no privilege gain by delegation |
+| D-016 | 2026-12-04 | Connectors, skills and plugins, including paid third-party services and remote model APIs, may be installed by the user (owner) | Amends D-003: core stays local-first and offline-capable; paid/remote use is opt-in, off by default, with egress consent, keychain credentials and cost tracking |
+| D-017 | 2026-12-04 | Users choose output programming language(s) and the natural language of responses (owner) | §5.10; project's detected language wins unless the user confirms otherwise |
+| D-018 | 2026-12-04 | Ten user-selectable learning and working methodologies, incl. RLHF and RACD (owner) | §5.4, LM-15; each measured and gated |
+| D-019 | 2026-12-04 | Calibration preview and efficiency dashboard (owner) | AC-13..20; Calibrate and Efficiency tabs |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
 ## 10. Risks and open issues
@@ -372,6 +467,10 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 - Full access mode lets a model run any command on the PC. Mitigations: opt-in per project, confirmation, banner, backups/undo, revocable; outside-attacker protections stay on.
 - Runtimes that claim OpenAI compatibility differ in tool-call and streaming details. Each runtime gets a conformance test before it is marked ✅.
 - Larger models (cascade, vLLM) exceed 8 GB RAM / 4 GB VRAM. Gated by detected hardware and shown as unavailable rather than failing silently.
+- Plugin supply chain: a malicious plugin could misuse its permissions. Mitigations: separate processes, declared and enforced permissions, hashes/signatures, permission-diff on update.
+- Paid or remote connectors send code off the PC and cost money. Mitigations: off by default, egress consent, visible indicator, cost tracking and budgets.
+- Sub-agents and costly methodologies (best-of-N, tree search) multiply run time on CPU. Mitigations: cost estimates before running, presets, RAM-aware scheduling.
+- Methodology combinations can interact badly. Mitigations: compatibility rules in the selector and ablation results (AC-17).
 
 **Known issues (v0.2)**
 1. No real-model run yet.
@@ -405,3 +504,7 @@ activations on chosen layers to shift behaviour without retraining. **LoRA:** sm
 them on a 4-bit model. **RACD:** retrieval-augmented context distillation, which supplies bounded, relevant history to the model. **DPO:** training from
 preferred vs rejected output pairs. **Evaluation gate:** a benchmark-based check before anything new is used. **Held-out set:** benchmark
 tasks never used for tuning. **KV cache:** the model's attention memory; storing it at lower precision saves RAM/VRAM.
+**Sub-agent:** a separate agent run with its own context that builds one module of a larger task. **Reflexion:** storing short lessons
+from failures and reusing them. **Best-of-N:** generating several answers and keeping the one that passes checks. **Tree search:** exploring
+alternative solutions as a tree, scored by tests. **Distillation:** a stronger model's verified answers used to improve a smaller one.
+**Plugin manifest:** the file declaring what a plugin contains and what it may access. **Egress:** data leaving the PC.
