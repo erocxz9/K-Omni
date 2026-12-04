@@ -12,7 +12,7 @@ Everything below is in this git repository. Push the whole repo; nothing else is
 | `docs/OMNI_SPEC.md` | Requirements, status, plan, decisions (D-001..D-022), benchmark history |
 | `docs/benchmarks/qwen3-4b/` | Raw results + logs of the four qwen3:4b runs |
 
-## Application (`K-Omni-main/`)
+## Application (repository root)
 | Path | What | State |
 |---|---|---|
 | `agent/` | Coding agent: loop, tools, policy, Ollama client, providers (local + remote), store, languages, API | Implemented, tested |

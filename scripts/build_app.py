@@ -1,4 +1,4 @@
-﻿"""Build the OMNI desktop app for the current OS (FR-16).
+"""Build the OMNI desktop app for the current OS (FR-16).
 
 Windows -> dist/omni/omni.exe + dist/omni-<version>-windows-x64.zip
 Linux   -> dist/omni/omni     + dist/omni-<version>-linux-x64.tar.gz (contains install.sh: per-user install, no sudo)
@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import PYTHON_VERSION, ROOT, UI_DIR, say, which  # noqa: E402
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 SEP = ";" if os.name == "nt" else ":"
 
 

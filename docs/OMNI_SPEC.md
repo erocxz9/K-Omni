@@ -8,7 +8,7 @@ Last updated: 2026-12-04 · App version: v0.2 · Branch: `main`
 | `CLAUDE.md` | Short permanent rules for Claude Code (loaded automatically) |
 | `docs/MASTER_ENGINEERING_DIRECTIVE.md` | Complete owner directive for *how OMNI is engineered*; kept verbatim; wins on engineering-process questions |
 | `CHANGELOG.md` | What changed, release by release |
-| `K-Omni-main/README.md`, `K-Omni-main/docs/DEMO.md` | User-facing quick start and CLI demo |
+| `README.md`, `docs/DEMO.md` | User-facing quick start and CLI demo |
 
 This document replaces the earlier HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, TASK_STATE, DECISIONS, DESKTOP_APP and ROADMAP
 files. They remain in git history (commit `62573f7` and earlier).
@@ -375,12 +375,12 @@ cannot fit in 4 GB VRAM).
  pywebview window / browser
         │ same-origin, no token
         ▼
- Next.js UI  (K-Omni-main/ui, 127.0.0.1:3210)
+ Next.js UI  (ui, 127.0.0.1:3210)
    app/page.tsx · components/Transcript.tsx · components/SettingsDrawer.tsx · lib/api.ts
    app/api/[...path]/route.ts  proxy: Host/Origin/Sec-Fetch-Site checks, adds X-OMNI-Token
         │
         ▼
- FastAPI  (K-Omni-main/dashboard/app.py, 127.0.0.1:8090; loopback middleware)
+ FastAPI  (dashboard/app.py, 127.0.0.1:8090; loopback middleware)
    agent/api.py       /api/agent/*  (token + loopback Host)
    agent/service.py   SessionManager: one run at a time, events, approvals, stop, undo
    agent/settings.py  %APPDATA%\OMNI\settings.json | ~/.config/omni/settings.json (OMNI_CONFIG_DIR overrides)
@@ -398,7 +398,7 @@ cannot fit in 4 GB VRAM).
 `mcp_servers/` filesystem, kali_shell (restricted), git_ops, desktop_ops · `learning/` traces, DPO distiller, RLHF bundle, promotion checks ·
 `evolution/registry` model store and DeploymentGate.
 
-**Repository layout.** Workspace root: `CLAUDE.md`, `CHANGELOG.md`, `docs/` (this file, the directive). Application: nested `K-Omni-main/`
+**Repository layout.** Workspace root: `CLAUDE.md`, `CHANGELOG.md`, `docs/` (this file, the directive). Application: repository root (flattened in v0.3.2)
 (agent, ui, core, dashboard, mcp_servers, learning, evolution, scripts, skills, tests, workspace). Config env vars: `OMNI_UI_PORT`,
 `OMNI_BACKEND_PORT`, `OLLAMA_API_BASE`, `OMNI_CONFIG_DIR`, `OMNI_WORKSPACE`, `OMNI_ENABLE_DOCKER`, `OMNI_API_TOKEN` (set by the launcher).
 
@@ -489,7 +489,7 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 ### 8.4 Later phases (outline)
 - **Phase 4 — Packaging & platforms:** PyInstaller/onedir builds with the UI, Linux/WSL2 verification, installer polish, editor/terminal integration (FR-16, NFR-02, FC-15).
 - **Phase 5 — Development-side integration (directive):** Claude Code ↔ local MCP worker, complexity/risk router for OMNI's own development, OS-level sandbox for command execution; Hugging Face import (PR-10).
-- **Housekeeping, any time:** flatten `K-Omni-main/K-Omni-main/` (owner decision); retire or port the LangGraph Docker pipeline (D-006); refresh `AGENTS.md`/`PREREQUISITES.md`.
+- **Housekeeping, any time:** retire or port the LangGraph Docker pipeline (D-006); refresh `AGENTS.md`/`PREREQUISITES.md`.
 
 ## 9. Decision log
 | ID | Date | Decision | Why / consequence |
@@ -539,18 +539,17 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 2. Sessions are in memory only (fixed by FR-11).
 3. Force-killing `start.py` can leave the Node server holding its port; Ctrl+C or closing the window is clean.
 4. Legacy Docker pipeline uses LangGraph and Kali-specific prompts.
-5. `K-Omni-main/AGENTS.md` and `PREREQUISITES.md` partly describe the older Kali/CLI focus.
-6. Nested `K-Omni-main/K-Omni-main/` folder (flattening undecided).
+5. `AGENTS.md` and `PREREQUISITES.md` partly describe the older Kali/CLI focus.
+6. ~~Nested folder~~: flattened in v0.3.2.
 
 **Owner actions pending:** approve Phase 2 (and the Phase 3 outline) · pull models · decide on flattening · optionally install the runtimes you want supported first (llama.cpp, LM Studio, Foundry Local, …) for 2.5+.
 
 ## 11. How to run, test and contribute
 ```powershell
-cd K-Omni-main
 .\scripts\bootstrap.ps1          # once: Python env (uv, 3.12) + UI install/build
 .\scripts\doctor.ps1             # read-only diagnostics
 .\scripts\start.ps1              # backend + UI, opens a window (--no-window, --dev, --port, --backend-port)
-uv run --python 3.12 pytest -q   # backend tests (run from K-Omni-main/)
+uv run --python 3.12 pytest -q   # backend tests (run from the repo root)
 cd ui; npm run build             # UI build / type-check
 ```
 Linux: `./scripts/bootstrap.sh`, `./scripts/doctor.sh`, `./scripts/start.sh`.

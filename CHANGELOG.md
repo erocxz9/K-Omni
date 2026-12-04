@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-05 — v0.3.2 cleaner repository and one-click Windows download
+### Changed
+- Repository flattened: the app now lives at the repository root instead of a nested `K-Omni-main/` folder.
+  This also puts the CI workflow where GitHub runs it (it never ran before).
+- README starts with a direct Windows download link; no cloning, Python or Node needed to use the app.
+### Added
+- CI `release` job: pushing a `v*` tag builds Windows and Linux packages and publishes them on GitHub Releases,
+  with stable names (`omni-windows-x64.zip`, `omni-linux-x64.tar.gz`) behind the README links.
+
 ## 2026-12-04 — v0.3.1 troubleshooting from the first real-model runs
 ### Fixed
 - One slow model step no longer ends a task: per-step token cap (`num_predict`), one retry after a request timeout.
@@ -29,7 +38,7 @@
 
 ## 2026-12-04 — v0.2 desktop app and repository repair
 ### Added
-- Desktop app: Next.js UI (`K-Omni-main/ui/`) with sessions sidebar, live transcript, diff-based approval cards,
+- Desktop app: Next.js UI (`ui/`) with sessions sidebar, live transcript, diff-based approval cards,
   stop and undo, settings drawer with local Ollama model picker and pull progress.
 - Agent backend API `/api/agent/*` (`agent/api.py`, `service.py`, `settings.py`, `ollama_admin.py`).
 - `scripts/bootstrap|doctor|start` (`.py` logic + thin `.ps1`/`.sh` launchers), `.python-version` (3.12).
