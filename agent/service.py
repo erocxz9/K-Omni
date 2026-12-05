@@ -60,6 +60,7 @@ class SessionManager:
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
         self.interrupted: list[str] = []
+        self.store_error, self.store_backup, self._store_factory = "", "", None
 
     def start(self, task: str, settings: Settings) -> Session:
         if not task.strip():
@@ -188,12 +189,37 @@ class SessionManager:
         except Exception:
             pass
 
+    def history_status(self) -> dict[str, Any]:
+        _ = self.store
+        return {"ok": not self.store_error, "error": self.store_error, "backup": self.store_backup}
+
+    def restore_history_backup(self) -> str:
+        """Restore the newest pre-migration backup after a failed migration, then reopen history (P-5)."""
+        from agent.store import default_path, restore_backup
+        if not self.store_error or not self.store_backup or self._store_factory is None:
+            raise ValueError("history is working; there is nothing to restore")
+        kept = restore_backup(default_path(), self.store_backup)
+        self._store, self.store_error, self.store_backup = self._store_factory, "", ""
+        if self.store is None:
+            raise ValueError(f"history still cannot be opened after restoring: {self.store_error}")
+        return str(kept)
+
     @property
     def store(self):
         # a class or factory is opened on first use; an instance is used as is (passing the Store class
         # itself used to skip this check and call save_session unbound, so history was never saved)
         if isinstance(self._store, type) or (callable(self._store) and not hasattr(self._store, "save_session")):
-            self._store = self._store()
+            from agent.store import MigrationError, default_path, find_backups
+            self._store_factory = self._store
+            try:
+                self._store = self._store()
+                self.store_error = ""
+            except MigrationError as exc:  # keep working without history; the user can restore (P-5)
+                self._store = None
+                self.store_error = str(exc)
+                backups = find_backups(default_path())
+                self.store_backup = str(backups[0]) if backups else ""
+                return None
             try:
                 self.interrupted = self._store.interrupt_unfinished()  # never replayed (OMNI-TASK-002)
             except Exception:

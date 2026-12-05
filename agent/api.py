@@ -71,7 +71,17 @@ def _bad(exc: Exception) -> HTTPException:
 
 @router.get("/health")
 def health() -> dict[str, Any]:
-    return {"ollama": ollama_admin.health(), "settings": asdict(settings_store.load())}
+    return {"ollama": ollama_admin.health(), "settings": asdict(settings_store.load()),
+            "history": manager.history_status()}
+
+
+@router.post("/recovery/restore-backup")
+def restore_backup() -> dict[str, Any]:
+    """After a failed history migration, restore the backup written before it (no client-supplied paths)."""
+    try:
+        return {"restored": True, "previous_file_kept_as": manager.restore_history_backup()}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/models")

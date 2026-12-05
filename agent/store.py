@@ -5,6 +5,7 @@ existing database is migrated, a copy is written next to it; a failed migration 
 transactional) and the error is raised, so the old data is never half-converted.
 """
 import json
+import os
 import shutil
 import sqlite3
 import threading
@@ -61,6 +62,35 @@ class MigrationError(RuntimeError):
     pass
 
 
+def find_backups(db_path: str | Path) -> list[Path]:
+    """Backups written before migrations (<db>.bak-v<old>-<time>), newest first."""
+    p = Path(db_path)
+    return sorted(p.parent.glob(p.name + ".bak-v*"), key=lambda b: b.stat().st_mtime, reverse=True)
+
+
+def restore_backup(db_path: str | Path, backup_path: str | Path) -> Path:
+    """Replace the database with a backup (P-5). The caller must have closed the database. The backup is checked first;
+    the replaced file is kept as <db>.before-restore-<time>. Returns that kept file."""
+    db, backup = Path(db_path), Path(backup_path)
+    try:
+        check = sqlite3.connect(f"file:{backup}?mode=ro", uri=True)
+        try:
+            ok = check.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        finally:
+            check.close()
+    except sqlite3.DatabaseError:
+        ok = False
+    if not ok:
+        raise ValueError(f"{backup.name} is not a valid OMNI database backup")
+    tmp = db.with_name(db.name + ".restoring")
+    shutil.copy2(backup, tmp)
+    kept = db.with_name(f"{db.name}.before-restore-{int(time.time())}")
+    if db.exists():
+        os.replace(db, kept)
+    os.replace(tmp, db)
+    return kept
+
+
 class Store:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else default_path()
@@ -90,12 +120,16 @@ class Store:
             for v, sql in pending:
                 try:
                     self._db.execute("BEGIN")
-                    for statement in [s.strip() for s in _split_sql(sql) if s.strip()]:
-                        self._db.execute(statement)
+                    if callable(sql):  # a Python step, run inside the same transaction
+                        sql(self._db)
+                    else:
+                        for statement in [s.strip() for s in _split_sql(sql) if s.strip()]:
+                            self._db.execute(statement)
                     self._db.execute(f"PRAGMA user_version = {int(v)}")
                     self._db.execute("COMMIT")
                 except sqlite3.Error as exc:
                     self._db.execute("ROLLBACK")
+                    self._db.close()  # release the file so it can be restored (Windows locks open files)
                     raise MigrationError(f"database migration to version {v} failed ({exc}); "
                                          f"your data is unchanged; a copy is at {self.backup_path}") from exc
 
