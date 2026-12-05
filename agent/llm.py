@@ -1,8 +1,13 @@
 """Ollama chat client (native tool calling with a strict-JSON fallback). Standard library only."""
+import http.client
+import io
 import json
 import os
 import re
+import socket
+import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,6 +22,67 @@ class LLMError(Exception):
 
 class ToolsUnsupported(LLMError):
     pass
+
+
+class LLMCancelled(LLMError):
+    """The user stopped the task while a model request was in flight (P-4)."""
+
+
+def post_json(url: str, payload: dict[str, Any], timeout: float, cancel: threading.Event,
+              headers: dict[str, str] | None = None) -> dict[str, Any]:
+    """POST JSON and return the decoded reply. The request runs on a worker thread; when `cancel` is set the caller
+    returns at once with LLMCancelled and the connection is closed, so the server sees the client go away and stops
+    generating (on Windows a blocked read is not woken by closing its socket, hence the worker thread). HTTP errors
+    are raised as urllib.error.HTTPError and network failures as OSError, like urllib, so callers handle them the
+    same way."""
+    parts = urllib.parse.urlsplit(url)
+    conn_cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    conn = conn_cls(parts.hostname, parts.port, timeout=timeout)
+    path = (parts.path or "/") + ("?" + parts.query if parts.query else "")
+    done = threading.Event()
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            conn.request("POST", path, body=json.dumps(payload).encode("utf-8"),
+                         headers={"Content-Type": "application/json", **(headers or {})})
+            resp = conn.getresponse()
+            box["reply"] = (resp.status, resp.reason, resp.headers, resp.read())
+        except BaseException as exc:  # handed to the caller below
+            box["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=work, daemon=True).start()
+    while not done.wait(0.05):
+        if cancel.is_set():
+            break
+    if cancel.is_set():
+        sock = conn.sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        conn.close()
+        raise LLMCancelled("stopped by the user")
+    conn.close()
+    if "error" in box:
+        raise box["error"]
+    status, reason, resp_headers, data = box["reply"]
+    if status >= 400:
+        raise urllib.error.HTTPError(url, status, reason, resp_headers, io.BytesIO(data))
+    return json.loads(data.decode("utf-8"))
+
+
+def direct_connection_ok(url: str) -> bool:
+    """True when no proxy applies to url, so the cancellable direct connection (post_json) behaves like urllib.
+    With a proxy configured, callers keep urllib, which honours it (Stop then takes effect after the request)."""
+    parts = urllib.parse.urlsplit(url)
+    proxies = urllib.request.getproxies()
+    if not proxies.get(parts.scheme):
+        return True
+    return bool(urllib.request.proxy_bypass(parts.hostname or ""))
 
 
 class LLMTimeout(LLMError):
@@ -95,6 +161,7 @@ class OllamaClient:
         self.seed = seed
         self.think, self.num_predict, self.keep_alive = think, num_predict, keep_alive  # PF-02, PF-03
         self.totals = {"prompt_tokens": 0, "gen_tokens": 0, "gen_ns": 0, "calls": 0}
+        self.cancel: threading.Event | None = None  # set by the session; Stop sets it (P-4)
         self.model = resolve_model(model)
         self.base_url = http_url(base_url or os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE))
         self.temperature = temperature
@@ -107,6 +174,8 @@ class OllamaClient:
         req = urllib.request.Request(self.base_url + path, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="POST")
         try:
+            if self.cancel is not None and direct_connection_ok(self.base_url + path):  # stoppable request (P-4)
+                return post_json(self.base_url + path, payload, self.timeout, self.cancel)
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:

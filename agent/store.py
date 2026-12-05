@@ -4,7 +4,9 @@ Schema versions are tracked with PRAGMA user_version and applied by ordered migr
 existing database is migrated, a copy is written next to it; a failed migration is rolled back (SQLite DDL is
 transactional) and the error is raised, so the old data is never half-converted.
 """
+import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import threading
@@ -48,8 +50,40 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
     BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 """),
+    (3, lambda db: _migrate_audit_chain(db)),
 ]
 LATEST = MIGRATIONS[-1][0]
+
+GENESIS = "0" * 64
+AUDIT_TRIGGERS = (
+    "CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit "
+    "BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END",
+    "CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit "
+    "BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END",
+)
+
+
+def audit_hash(prev: str, time_: float, session_id: str, kind: str, tool: str, decision: str, detail_json: str) -> str:
+    """Hash-chain link for one audit row (P-2): SHA-256 over the previous hash and the row's content."""
+    body = json.dumps([repr(float(time_)), session_id, kind, tool, decision, detail_json], ensure_ascii=False)
+    return hashlib.sha256((prev + "\n" + body).encode("utf-8")).hexdigest()
+
+
+def _migrate_audit_chain(db: sqlite3.Connection) -> None:
+    """v3: add hash-chain columns; chain existing rows in id order and mark them legacy (recorded before the chain
+    existed, so their content is vouched for only from this point on)."""
+    db.execute("ALTER TABLE audit ADD COLUMN prev_hash TEXT")
+    db.execute("ALTER TABLE audit ADD COLUMN hash TEXT")
+    db.execute("ALTER TABLE audit ADD COLUMN legacy INTEGER DEFAULT 0")
+    db.execute("DROP TRIGGER IF EXISTS audit_no_update")
+    db.execute("DROP TRIGGER IF EXISTS audit_no_delete")
+    prev = GENESIS
+    for r in db.execute("SELECT id, time, session_id, kind, tool, decision, detail_json FROM audit ORDER BY id").fetchall():
+        h = audit_hash(prev, r[1], r[2] or "", r[3] or "", r[4] or "", r[5] or "", r[6] or "")
+        db.execute("UPDATE audit SET prev_hash=?, hash=?, legacy=1 WHERE id=?", (prev, h, r[0]))
+        prev = h
+    for trigger in AUDIT_TRIGGERS:
+        db.execute(trigger)
 
 # lifecycle state shown in history for each session status (OMNI-TASK-001); draft/planned arrive with workflows
 LIFECYCLE = {"running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
@@ -59,6 +93,35 @@ UNFINISHED = ("running", "waiting")
 
 class MigrationError(RuntimeError):
     pass
+
+
+def find_backups(db_path: str | Path) -> list[Path]:
+    """Backups written before migrations (<db>.bak-v<old>-<time>), newest first."""
+    p = Path(db_path)
+    return sorted(p.parent.glob(p.name + ".bak-v*"), key=lambda b: b.stat().st_mtime, reverse=True)
+
+
+def restore_backup(db_path: str | Path, backup_path: str | Path) -> Path:
+    """Replace the database with a backup (P-5). The caller must have closed the database. The backup is checked first;
+    the replaced file is kept as <db>.before-restore-<time>. Returns that kept file."""
+    db, backup = Path(db_path), Path(backup_path)
+    try:
+        check = sqlite3.connect(f"file:{backup}?mode=ro", uri=True)
+        try:
+            ok = check.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        finally:
+            check.close()
+    except sqlite3.DatabaseError:
+        ok = False
+    if not ok:
+        raise ValueError(f"{backup.name} is not a valid OMNI database backup")
+    tmp = db.with_name(db.name + ".restoring")
+    shutil.copy2(backup, tmp)
+    kept = db.with_name(f"{db.name}.before-restore-{int(time.time())}")
+    if db.exists():
+        os.replace(db, kept)
+    os.replace(tmp, db)
+    return kept
 
 
 class Store:
@@ -90,12 +153,16 @@ class Store:
             for v, sql in pending:
                 try:
                     self._db.execute("BEGIN")
-                    for statement in [s.strip() for s in _split_sql(sql) if s.strip()]:
-                        self._db.execute(statement)
+                    if callable(sql):  # a Python step, run inside the same transaction
+                        sql(self._db)
+                    else:
+                        for statement in [s.strip() for s in _split_sql(sql) if s.strip()]:
+                            self._db.execute(statement)
                     self._db.execute(f"PRAGMA user_version = {int(v)}")
                     self._db.execute("COMMIT")
                 except sqlite3.Error as exc:
                     self._db.execute("ROLLBACK")
+                    self._db.close()  # release the file so it can be restored (Windows locks open files)
                     raise MigrationError(f"database migration to version {v} failed ({exc}); "
                                          f"your data is unchanged; a copy is at {self.backup_path}") from exc
 
@@ -123,14 +190,20 @@ class Store:
         replayed automatically; the user decides what to do next."""
         ids = [r["id"] for r in self._all(f"SELECT id FROM sessions WHERE status IN {UNFINISHED}")]
         for sid in ids:
-            with self._lock:
-                seq = self._db.execute("SELECT coalesce(max(seq), -1) + 1 FROM events WHERE session_id=?",
-                                       (sid,)).fetchone()[0]
+            events = self.events(sid)
+            seq = (max((e["seq"] for e in events), default=-1)) + 1
+            finished = {e["data"].get("op_id") for e in events if e["kind"] == "op_finished"}
+            uncertain = [{"tool": e["data"].get("tool", ""), "target": e["data"].get("target", "")}
+                         for e in events if e["kind"] == "op_started" and e["data"].get("op_id") not in finished]
+            for op in uncertain:  # P-3: say so, never re-run
+                self.add_event(sid, {"seq": seq, "kind": "warn", "time": time.time(), "data": op,
+                                     "message": f"outcome unknown: {op['tool']} {op['target']} was running when OMNI "
+                                                "closed. Check the files before running it again."})
+                seq += 1
             msg = "interrupted: OMNI was closed while this task was running. It was not resumed automatically."
-            self.add_event(sid, {"seq": seq, "kind": "end", "message": msg, "time": time.time(),
-                                 "data": {"status": "interrupted", "summary": msg, "changed_files": []}})
-            self._exec("UPDATE sessions SET result_json=? WHERE id=?",
-                       (json.dumps({"status": "interrupted", "summary": msg, "changed_files": []}), sid))
+            result = {"status": "interrupted", "summary": msg, "changed_files": [], "uncertain_ops": uncertain}
+            self.add_event(sid, {"seq": seq, "kind": "end", "message": msg, "time": time.time(), "data": result})
+            self._exec("UPDATE sessions SET result_json=? WHERE id=?", (json.dumps(result), sid))
             self.transition(sid, "interrupted", "app restarted")
         return ids
 
@@ -144,8 +217,28 @@ class Store:
 
     # ---- audit log (append-only; OMNI-SEC-010)
     def audit(self, session_id: str, kind: str, tool: str = "", decision: str = "", detail: dict | None = None) -> None:
-        self._exec("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json) VALUES (?,?,?,?,?,?)",
-                   (time.time(), session_id, kind, tool, decision, json.dumps(detail or {}, default=str)[:2000]))
+        now, detail_json = time.time(), json.dumps(detail or {}, default=str)[:2000]
+        with self._lock:  # read the chain head and append in one locked step
+            row = self._db.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
+            prev = (row[0] if row and row[0] else GENESIS)
+            h = audit_hash(prev, now, session_id, kind, tool, decision, detail_json)
+            self._db.execute("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json, prev_hash, hash) "
+                             "VALUES (?,?,?,?,?,?,?,?)", (now, session_id, kind, tool, decision, detail_json, prev, h))
+            self._db.commit()
+
+    def verify_audit(self) -> dict[str, Any]:
+        """Recompute the hash chain. Detects edited, deleted or reordered rows made outside OMNI. It cannot detect
+        someone who rewrites the whole chain consistently; compare `head` with a copy kept elsewhere for that."""
+        prev, count = GENESIS, 0
+        for r in self._all("SELECT id, time, session_id, kind, tool, decision, detail_json, prev_hash, hash "
+                           "FROM audit ORDER BY id"):
+            count += 1
+            expected = audit_hash(prev, r["time"], r["session_id"] or "", r["kind"] or "", r["tool"] or "",
+                                  r["decision"] or "", r["detail_json"] or "")
+            if r["prev_hash"] != prev or r["hash"] != expected:
+                return {"ok": False, "rows": count, "first_bad_id": r["id"], "head": prev}
+            prev = r["hash"]
+        return {"ok": True, "rows": count, "first_bad_id": None, "head": prev}
 
     def audit_entries(self, session_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
         if session_id:

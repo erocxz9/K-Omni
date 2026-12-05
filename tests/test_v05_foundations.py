@@ -64,7 +64,7 @@ def test_failed_migration_rolls_back_and_keeps_data(tmp_path: Path, monkeypatch)
     with pytest.raises(MigrationError, match="unchanged"):
         Store(path)
     db = sqlite3.connect(path)
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 2   # v2 applied, v99 rolled back
+    assert db.execute("PRAGMA user_version").fetchone()[0] == store_mod.LATEST   # good ones applied, v99 rolled back
     assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
     db.close()
 

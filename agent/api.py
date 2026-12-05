@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from agent import ollama_admin, settings as settings_store
-from agent.service import SessionManager
+from agent.service import ApprovalMismatch, SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 from agent.store import Store
@@ -59,6 +59,7 @@ class TaskIn(BaseModel):
 
 class AnswerIn(BaseModel):
     answer: str
+    approval_id: str = Field("", max_length=64)  # must match the pending approval (P-1)
 
 
 class PullIn(BaseModel):
@@ -71,7 +72,17 @@ def _bad(exc: Exception) -> HTTPException:
 
 @router.get("/health")
 def health() -> dict[str, Any]:
-    return {"ollama": ollama_admin.health(), "settings": asdict(settings_store.load())}
+    return {"ollama": ollama_admin.health(), "settings": asdict(settings_store.load()),
+            "history": manager.history_status()}
+
+
+@router.post("/recovery/restore-backup")
+def restore_backup() -> dict[str, Any]:
+    """After a failed history migration, restore the backup written before it (no client-supplied paths)."""
+    try:
+        return {"restored": True, "previous_file_kept_as": manager.restore_history_backup()}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/models")
@@ -196,6 +207,15 @@ def audit(session_id: str = "", limit: int = 200) -> dict[str, Any]:
     return {"entries": st.audit_entries(session_id or None, min(max(limit, 1), 1000)) if st else []}
 
 
+@router.get("/audit/verify")
+def audit_verify() -> dict[str, Any]:
+    """Check the audit log's hash chain (P-2)."""
+    st = manager.store
+    if st is None:
+        raise HTTPException(409, "history is not available")
+    return st.verify_audit()
+
+
 @router.get("/sessions/{sid}/transitions")
 def transitions(sid: str) -> dict[str, Any]:
     st = manager.store
@@ -264,7 +284,9 @@ async def session_events(sid: str, after: int = 0) -> StreamingResponse:
 def answer(sid: str, body: AnswerIn) -> dict[str, Any]:
     _session(sid)
     try:
-        manager.answer(sid, body.answer)
+        manager.answer(sid, body.answer, body.approval_id)
+    except ApprovalMismatch as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise _bad(exc) from exc
     return {"ok": True}

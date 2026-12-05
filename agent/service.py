@@ -8,6 +8,7 @@ from typing import Any
 
 from agent.events import Event
 from agent.languages import detect, output_language_guidance
+from agent.llm import LLMCancelled
 from agent.loop import Agent, AgentResult, ApprovalRequest
 from agent.settings import Settings, validate_workspace
 from agent.tools import Toolbox
@@ -32,6 +33,8 @@ class Session:
     agent: Agent | None = field(default=None, repr=False)
     on_event: Any = field(default=None, repr=False)   # persists each event as it happens (OMNI-TASK-001)
     stored: bool = False                               # loaded from history (read-only)
+    pending_approval: str = ""                         # approval_id the session is waiting on (P-1)
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)  # Stop sets it (P-4)
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -60,6 +63,7 @@ class SessionManager:
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
         self.interrupted: list[str] = []
+        self.store_error, self.store_backup, self._store_factory = "", "", None
 
     def start(self, task: str, settings: Settings) -> Session:
         if not task.strip():
@@ -78,13 +82,20 @@ class SessionManager:
 
     def _approver(self, s: Session):
         def approve(req: ApprovalRequest) -> bool:
+            s.pending_approval = req.approval_id  # answers must quote this id (P-1)
             s.status = "waiting"  # the agent loop has already emitted the "approval" event
             with s._cond:
                 s._cond.notify_all()
-            try:
-                answer = s._answers.get(timeout=APPROVAL_TIMEOUT_S)
-            except queue.Empty:
-                answer = "no"
+            answer, deadline = "no", time.monotonic() + APPROVAL_TIMEOUT_S
+            while True:
+                try:
+                    approval_id, given = s._answers.get(timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Empty:
+                    break  # timed out: deny
+                if approval_id in (req.approval_id, "*"):  # "*" = stop
+                    answer = given
+                    break
+            s.pending_approval = ""
             s.status = "running"
             if answer == "always" and s.agent:
                 s.agent.mode = "auto"
@@ -106,6 +117,10 @@ class SessionManager:
         with self._lock:
             try:
                 client = self._client(settings)
+                try:
+                    client.cancel = s.cancel_event  # lets Stop abort a model request in flight (P-4)
+                except AttributeError:
+                    pass
                 if settings.provider == "ollama":
                     self._warn_low_memory(s, settings.model)
                 if getattr(client, "remote", False) or settings.provider != "ollama":
@@ -121,7 +136,7 @@ class SessionManager:
                 s.status = result.status
                 s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
                             "tool_calls": result.tool_calls, "changed_files": result.changed_files}
-            except _Stopped:
+            except (_Stopped, LLMCancelled):
                 s.status = "stopped"
                 s.result = {"status": "stopped", "summary": "stopped by user",
                             "changed_files": list(s.toolbox.changed) if s.toolbox else []}
@@ -188,12 +203,38 @@ class SessionManager:
         except Exception:
             pass
 
+    def history_status(self) -> dict[str, Any]:
+        _ = self.store
+        return {"ok": not self.store_error, "error": self.store_error, "backup": self.store_backup}
+
+    def restore_history_backup(self) -> str:
+        """Restore the newest pre-migration backup after a failed migration, then reopen history (P-5)."""
+        from agent.store import default_path, restore_backup
+        if not self.store_error or not self.store_backup or self._store_factory is None:
+            raise ValueError("history is working; there is nothing to restore")
+        kept = restore_backup(default_path(), self.store_backup)
+        # Do not reopen here: this app version would run the failing upgrade on the restored copy again.
+        self.store_error = ("the pre-upgrade copy of your history was restored; restart OMNI with the previous "
+                            "release (or a fixed version) to use it")
+        self.store_backup = ""
+        return f"Restored. Restart OMNI to use the restored history. The replaced file was kept as {kept}"
+
     @property
     def store(self):
         # a class or factory is opened on first use; an instance is used as is (passing the Store class
         # itself used to skip this check and call save_session unbound, so history was never saved)
         if isinstance(self._store, type) or (callable(self._store) and not hasattr(self._store, "save_session")):
-            self._store = self._store()
+            from agent.store import MigrationError, default_path, find_backups
+            self._store_factory = self._store
+            try:
+                self._store = self._store()
+                self.store_error = ""
+            except MigrationError as exc:  # keep working without history; the user can restore (P-5)
+                self._store = None
+                self.store_error = str(exc)
+                backups = find_backups(default_path())
+                self.store_backup = str(backups[0]) if backups else ""
+                return None
             try:
                 self.interrupted = self._store.interrupt_unfinished()  # never replayed (OMNI-TASK-002)
             except Exception:
@@ -235,19 +276,22 @@ class SessionManager:
                                       "events": 0})
         return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
 
-    def answer(self, sid: str, answer: str) -> None:
+    def answer(self, sid: str, answer: str, approval_id: str = "") -> None:
         if answer not in ("yes", "no", "always"):
             raise ValueError("answer must be yes, no or always")
         s = self.get(sid)
         if s.status != "waiting":
             raise ValueError("this session is not waiting for approval")
-        s._answers.put(answer)
+        if not approval_id or approval_id != s.pending_approval:
+            raise ApprovalMismatch("this approval is out of date or for a different action; review the current request")
+        s._answers.put((approval_id, answer))
 
     def stop(self, sid: str) -> None:
         s = self.get(sid)
         s._stop = True
+        s.cancel_event.set()
         if s.status == "waiting":
-            s._answers.put("no")
+            s._answers.put(("*", "no"))
 
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)
@@ -279,6 +323,10 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
     verify.command = detected[0]["test_command"]  # type: ignore[attr-defined]  # shown when asking for approval
     verify.needs_run = lambda: bool(toolbox.changed)  # type: ignore[attr-defined]
     return verify
+
+
+class ApprovalMismatch(ValueError):
+    """The answer does not quote the approval the session is waiting on (P-1)."""
 
 
 class _Stopped(Exception):
