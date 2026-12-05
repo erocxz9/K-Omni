@@ -110,8 +110,8 @@ export const api = {
   sessions: () => call<{ sessions: SessionSummary[] }>("sessions").then((r) => r.sessions),
   session: (id: string) => call<SessionSummary & { events: AgentEvent[] }>(`sessions/${id}`),
   start: (task: string) => call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task }) }),
-  answer: (id: string, answer: "yes" | "no" | "always") =>
-    call(`sessions/${id}/approval`, { method: "POST", body: JSON.stringify({ answer }) }),
+  answer: (id: string, answer: "yes" | "no" | "always", approvalId: string) =>
+    call(`sessions/${id}/approval`, { method: "POST", body: JSON.stringify({ answer, approval_id: approvalId }) }),
   stop: (id: string) => call(`sessions/${id}/stop`, { method: "POST" }),
   undo: (id: string) => call<{ restored: string[] }>(`sessions/${id}/undo`, { method: "POST" }),
   providers: () => call<{ providers: Provider[] }>("providers").then((r) => r.providers),

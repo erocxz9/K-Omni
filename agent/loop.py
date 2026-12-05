@@ -1,6 +1,8 @@
 """The agent loop: the model picks tools, sees results, and continues until the task is done."""
+import hashlib
 import json
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -32,6 +34,8 @@ class ApprovalRequest:
     args: dict[str, Any]
     preview: str
     reason: str = ""
+    approval_id: str = ""   # one id per request; the answer must quote it (P-1)
+    action_hash: str = ""   # SHA-256 of session, tool, exact args and workspace
 
 
 Approver = Callable[[ApprovalRequest], bool]
@@ -105,7 +109,7 @@ class Agent:
                  verifier: Callable[[], tuple[bool, str]] | None = None, max_seconds: float | None = None,
                  overview: bool = True) -> None:
         self.verifier = verifier  # runs the project's tests when the model says it is done (LM-03, PF-06)
-        self.tests_approved = False  # Ask mode: test runs execute project code, so they are approved once per task
+        self.tests_approved: set[str] = set()  # Ask mode: each exact test command is approved once per task (P-1)
         self.max_seconds = max_seconds  # wall-clock budget for the whole task (PF-08); None = no limit
         self.overview = overview
         self.llm, self.toolbox, self.mode = llm, toolbox, mode
@@ -113,18 +117,25 @@ class Agent:
         self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
 
+    def _request(self, tool: str, args: dict[str, Any], preview: str, reason: str) -> ApprovalRequest:
+        """An approval request bound to this exact action (P-1)."""
+        canonical = json.dumps({"session": getattr(self.toolbox, "session_id", ""), "tool": tool, "args": args,
+                                "workspace": str(self.toolbox.root)}, sort_keys=True, default=str, ensure_ascii=False)
+        return ApprovalRequest(tool, args, preview, reason, approval_id=uuid.uuid4().hex,
+                               action_hash=hashlib.sha256(canonical.encode("utf-8")).hexdigest())
+
     def _may_verify(self) -> bool:
         """In Ask mode the final test check also needs the once-per-task approval (D-029)."""
         command = getattr(self.verifier, "command", "")
         changed = getattr(self.verifier, "needs_run", lambda: True)()
-        if self.mode != "ask" or not command or self.tests_approved or not changed:
+        if self.mode != "ask" or not command or command in self.tests_approved or not changed:
             return True
         args = {"command": command}
+        req = self._request("run_command", args, f"$ {command}", "runs the project's test code; approved once for this task")
         self._emit("approval", "approval needed: run the project's tests to check the result", tool="run_command",
-                   args=args, preview=f"$ {command}")
-        req = ApprovalRequest("run_command", args, f"$ {command}", "runs the project's test code; approved once for this task")
+                   args=args, preview=f"$ {command}", approval_id=req.approval_id, action_hash=req.action_hash)
         if self.approver and self.approver(req):
-            self.tests_approved = True
+            self.tests_approved.add(command)
             return True
         self._emit("warn", "the final test check was skipped because test runs were not approved")
         return False
@@ -150,7 +161,7 @@ class Agent:
         if errors:
             return "error: invalid arguments: " + "; ".join(errors)
         decision = decide(spec["kind"], name, args, self.mode)
-        if decision.tag == "test" and self.tests_approved:
+        if decision.tag == "test" and str(args.get("command", "")) in self.tests_approved:
             decision = Decision("allow", "test runs approved for this task")
         if decision.action == "deny":
             self._emit("warn", f"blocked {name}: {decision.reason}", tool=name)
@@ -160,12 +171,13 @@ class Agent:
             if preview.error:
                 return f"error: {preview.error}"
             if decision.action == "ask":
-                self._emit("approval", f"approval needed: {name}", tool=name, args=args, preview=preview.text)
-                req = ApprovalRequest(name, args, preview.text, decision.reason)
+                req = self._request(name, args, preview.text, decision.reason)
+                self._emit("approval", f"approval needed: {name}", tool=name, args=args, preview=preview.text,
+                           approval_id=req.approval_id, action_hash=req.action_hash)
                 if not (self.approver and self.approver(req)):
                     return "The user declined this action. Do not retry it; explain what you wanted or propose another way."
                 if decision.tag == "test":
-                    self.tests_approved = True
+                    self.tests_approved.add(str(args.get("command", "")))
         return self.toolbox.run(name, args).output
 
     def run(self, task: str) -> AgentResult:

@@ -46,6 +46,11 @@ def env(tmp_path, monkeypatch):
     return client, project, manager
 
 
+def pending_id(manager, sid):
+    """approval_id of the request the session is waiting on (answers must quote it, P-1)."""
+    return [e for e in manager.get(sid).events if e["kind"] == "approval"][-1]["data"]["approval_id"]
+
+
 def wait_status(manager, sid, wanted, timeout=10.0):
     end = time.time() + timeout
     while time.time() < end:
@@ -111,7 +116,7 @@ def test_session_edit_with_approval_then_undo(env):
     assert "+x = 2" in approval["data"]["preview"]
     assert (project / "app.py").read_text(encoding="utf-8") == "x = 1\n"  # nothing applied before approval
 
-    assert client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "yes"}).status_code == 200
+    assert client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "yes", "approval_id": pending_id(manager, sid)}).status_code == 200
     # Ask mode: the final test check runs project code, so it asks once (D-029); declining skips the check
     end = time.time() + 10
     while time.time() < end and sum(e["kind"] == "approval" for e in manager.get(sid).events) < 2:
@@ -119,7 +124,7 @@ def test_session_edit_with_approval_then_undo(env):
     test_ask = [e for e in manager.get(sid).events if e["kind"] == "approval"][-1]
     assert test_ask["data"]["tool"] == "run_command" and "test" in test_ask["message"]
     wait_status(manager, sid, {"waiting"})
-    assert client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no"}).status_code == 200
+    assert client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no", "approval_id": pending_id(manager, sid)}).status_code == 200
     s = wait_status(manager, sid, {"done"})
     assert any("final test check was skipped" in e["message"] for e in s.events)
     assert s.result["changed_files"] == ["app.py"]
@@ -141,7 +146,7 @@ def test_declined_approval_leaves_file_untouched(env):
     client.put("/api/agent/settings", json={"model": "m:1", "workspace": str(project), "mode": "ask"})
     sid = client.post("/api/agent/sessions", json={"task": "write"}).json()["id"]
     wait_status(manager, sid, {"waiting"})
-    client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no"})
+    client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no", "approval_id": pending_id(manager, sid)})
     wait_status(manager, sid, {"done"})
     assert not (project / "new.txt").exists()
 

@@ -32,6 +32,7 @@ class Session:
     agent: Agent | None = field(default=None, repr=False)
     on_event: Any = field(default=None, repr=False)   # persists each event as it happens (OMNI-TASK-001)
     stored: bool = False                               # loaded from history (read-only)
+    pending_approval: str = ""                         # approval_id the session is waiting on (P-1)
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -79,13 +80,20 @@ class SessionManager:
 
     def _approver(self, s: Session):
         def approve(req: ApprovalRequest) -> bool:
+            s.pending_approval = req.approval_id  # answers must quote this id (P-1)
             s.status = "waiting"  # the agent loop has already emitted the "approval" event
             with s._cond:
                 s._cond.notify_all()
-            try:
-                answer = s._answers.get(timeout=APPROVAL_TIMEOUT_S)
-            except queue.Empty:
-                answer = "no"
+            answer, deadline = "no", time.monotonic() + APPROVAL_TIMEOUT_S
+            while True:
+                try:
+                    approval_id, given = s._answers.get(timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Empty:
+                    break  # timed out: deny
+                if approval_id in (req.approval_id, "*"):  # "*" = stop
+                    answer = given
+                    break
+            s.pending_approval = ""
             s.status = "running"
             if answer == "always" and s.agent:
                 s.agent.mode = "auto"
@@ -261,19 +269,21 @@ class SessionManager:
                                       "events": 0})
         return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
 
-    def answer(self, sid: str, answer: str) -> None:
+    def answer(self, sid: str, answer: str, approval_id: str = "") -> None:
         if answer not in ("yes", "no", "always"):
             raise ValueError("answer must be yes, no or always")
         s = self.get(sid)
         if s.status != "waiting":
             raise ValueError("this session is not waiting for approval")
-        s._answers.put(answer)
+        if not approval_id or approval_id != s.pending_approval:
+            raise ApprovalMismatch("this approval is out of date or for a different action; review the current request")
+        s._answers.put((approval_id, answer))
 
     def stop(self, sid: str) -> None:
         s = self.get(sid)
         s._stop = True
         if s.status == "waiting":
-            s._answers.put("no")
+            s._answers.put(("*", "no"))
 
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)
@@ -305,6 +315,10 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
     verify.command = detected[0]["test_command"]  # type: ignore[attr-defined]  # shown when asking for approval
     verify.needs_run = lambda: bool(toolbox.changed)  # type: ignore[attr-defined]
     return verify
+
+
+class ApprovalMismatch(ValueError):
+    """The answer does not quote the approval the session is waiting on (P-1)."""
 
 
 class _Stopped(Exception):

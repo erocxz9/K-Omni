@@ -1,6 +1,7 @@
 """v0.5c execution reliability: migration recovery (P-5), audit hash chain (P-2), approval binding (P-1),
 operation journal (P-3), cancelling a model call in flight (P-4)."""
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -168,3 +169,73 @@ def test_audit_verify_endpoint(tmp_path: Path, monkeypatch) -> None:
     app.include_router(api.router)
     r = TestClient(app, base_url="http://127.0.0.1").get("/api/agent/audit/verify").json()
     assert r["ok"] is True and r["rows"] == 4
+
+
+# ------------------------------------------------------------------ Task 3: approval binding (P-1)
+from agent.llm import ChatReply, ToolCall  # noqa: E402
+from agent.loop import Agent  # noqa: E402
+from agent.tools import Toolbox  # noqa: E402
+from tests.test_agent_api import ScriptedLLM, env, wait_status  # noqa: E402,F401
+
+
+def _pending(manager, sid):
+    return [e for e in manager.get(sid).events if e["kind"] == "approval"][-1]
+
+
+def test_approval_event_carries_id_and_action_hash(env) -> None:
+    client, project, manager = env
+    ScriptedLLM.script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "app.py", "old_text": "x = 1",
+                                                                       "new_text": "x = 2"})])]
+    client.put("/api/agent/settings", json={"model": "m:1", "workspace": str(project), "mode": "ask"})
+    sid = client.post("/api/agent/sessions", json={"task": "t"}).json()["id"]
+    wait_status(manager, sid, {"waiting"})
+    data = _pending(manager, sid)["data"]
+    assert len(data["approval_id"]) == 32 and len(data["action_hash"]) == 64
+    client.post(f"/api/agent/sessions/{sid}/stop")
+
+
+def test_stale_or_missing_approval_id_is_rejected_and_action_not_run(env) -> None:
+    client, project, manager = env
+    ScriptedLLM.script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "app.py", "old_text": "x = 1",
+                                                                       "new_text": "x = 2"})])]
+    client.put("/api/agent/settings", json={"model": "m:1", "workspace": str(project), "mode": "ask"})
+    sid = client.post("/api/agent/sessions", json={"task": "t"}).json()["id"]
+    wait_status(manager, sid, {"waiting"})
+    url = f"/api/agent/sessions/{sid}/approval"
+    assert client.post(url, json={"answer": "yes"}).status_code == 409                       # no id
+    assert client.post(url, json={"answer": "yes", "approval_id": "0" * 32}).status_code == 409  # stale id
+    time.sleep(0.2)
+    assert (project / "app.py").read_text(encoding="utf-8") == "x = 1\n"
+    good = _pending(manager, sid)["data"]["approval_id"]
+    assert client.post(url, json={"answer": "yes", "approval_id": good}).status_code == 200
+    wait_status(manager, sid, {"done", "waiting"})
+    end = time.time() + 5
+    while time.time() < end and (project / "app.py").read_text(encoding="utf-8") != "x = 2\n":
+        time.sleep(0.05)
+    assert (project / "app.py").read_text(encoding="utf-8") == "x = 2\n"
+    client.post(f"/api/agent/sessions/{sid}/stop")
+
+
+def test_action_hash_depends_on_exact_args(tmp_path: Path) -> None:
+    seen = []
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    class Two(ScriptedLLM):
+        script = [ChatReply(tool_calls=[ToolCall("write_file", {"path": "a.py", "content": "one"})]),
+                  ChatReply(tool_calls=[ToolCall("write_file", {"path": "a.py", "content": "two"})])]
+    Agent(Two(), Toolbox(tmp_path), mode="ask", approver=lambda req: seen.append(req) or False).run("t")
+    assert seen[0].action_hash != seen[1].action_hash and seen[0].approval_id != seen[1].approval_id
+
+
+def test_changed_test_command_asks_again(tmp_path: Path) -> None:
+    (tmp_path / "test_ok.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    a = ToolCall("run_command", {"command": "python -m pytest -q"})
+    b = ToolCall("run_command", {"command": "python -m pytest -q test_ok.py"})
+
+    class Runs(ScriptedLLM):
+        script = [ChatReply(tool_calls=[a]), ChatReply(tool_calls=[a]), ChatReply(tool_calls=[b]),
+                  ChatReply(content="done")]
+    asked = []
+    Agent(Runs(), Toolbox(tmp_path), mode="ask",
+          approver=lambda req: asked.append(req.args["command"]) or True).run("t")
+    assert asked == ["python -m pytest -q", "python -m pytest -q test_ok.py"]

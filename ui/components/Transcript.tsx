@@ -39,7 +39,7 @@ function group(events: AgentEvent[]): (AgentEvent | Item)[] {
 export function Transcript({ session, events, onAnswer, onUndo, onRerun }: {
   session: SessionSummary;
   events: AgentEvent[];
-  onAnswer: (a: "yes" | "no" | "always") => void;
+  onAnswer: (a: "yes" | "no" | "always", approvalId: string) => void;
   onUndo: () => void;
   onRerun?: () => void;
 }) {
@@ -87,10 +87,10 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun }: {
                 {preview && <Diff text={preview} />}
                 {isPending && (
                   <div className="actions">
-                    <button className="btn primary" onClick={() => onAnswer("yes")}>Approve</button>
-                    <button className="btn" onClick={() => onAnswer("always")}>Approve all for this task</button>
+                    <button className="btn primary" onClick={() => onAnswer("yes", String(e.data.approval_id ?? ""))}>Approve</button>
+                    <button className="btn" onClick={() => onAnswer("always", String(e.data.approval_id ?? ""))}>Approve all for this task</button>
                     <span className="spacer" />
-                    <button className="btn danger" onClick={() => onAnswer("no")}>Deny</button>
+                    <button className="btn danger" onClick={() => onAnswer("no", String(e.data.approval_id ?? ""))}>Deny</button>
                   </div>
                 )}
               </div>
