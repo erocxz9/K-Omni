@@ -35,7 +35,7 @@ class ApprovalRequest:
     preview: str
     reason: str = ""
     approval_id: str = ""   # one id per request; the answer must quote it (P-1)
-    action_hash: str = ""   # SHA-256 of session, tool, exact args and workspace
+    action_hash: str = ""   # SHA-256 of session, tool, exact args, workspace and target file content (D-038)
 
 
 Approver = Callable[[ApprovalRequest], bool]
@@ -117,10 +117,22 @@ class Agent:
         self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
 
-    def _request(self, tool: str, args: dict[str, Any], preview: str, reason: str) -> ApprovalRequest:
-        """An approval request bound to this exact action (P-1)."""
+    def _preimage(self, tool: str, args: dict[str, Any]) -> str:
+        """SHA-256 of the file a write tool will change, "absent" if it does not exist yet (D-038)."""
+        if tool not in ("write_file", "edit_file") or not args.get("path"):
+            return ""
+        try:
+            path = self.toolbox._path(str(args["path"]))
+            return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "absent"
+        except (OSError, ValueError):
+            return "unreadable"
+
+    def _request(self, tool: str, args: dict[str, Any], preview: str, reason: str,
+                 preimage: str = "") -> ApprovalRequest:
+        """An approval request bound to this exact action (P-1) and to the file as it was previewed (D-038)."""
         canonical = json.dumps({"session": getattr(self.toolbox, "session_id", ""), "tool": tool, "args": args,
-                                "workspace": str(self.toolbox.root)}, sort_keys=True, default=str, ensure_ascii=False)
+                                "workspace": str(self.toolbox.root), "preimage": preimage},
+                               sort_keys=True, default=str, ensure_ascii=False)
         return ApprovalRequest(tool, args, preview, reason, approval_id=uuid.uuid4().hex,
                                action_hash=hashlib.sha256(canonical.encode("utf-8")).hexdigest())
 
@@ -167,17 +179,24 @@ class Agent:
             self._emit("warn", f"blocked {name}: {decision.reason}", tool=name)
             return f"DENIED by policy: {decision.reason}"
         if spec["kind"] != "read":
+            preimage = self._preimage(name, args) if decision.action == "ask" else ""
             preview = self.toolbox.preview(name, args)
             if preview.error:
                 return f"error: {preview.error}"
             if decision.action == "ask":
-                req = self._request(name, args, preview.text, decision.reason)
+                req = self._request(name, args, preview.text, decision.reason, preimage)
                 self._emit("approval", f"approval needed: {name}", tool=name, args=args, preview=preview.text,
                            approval_id=req.approval_id, action_hash=req.action_hash)
                 if not (self.approver and self.approver(req)):
                     return "The user declined this action. Do not retry it; explain what you wanted or propose another way."
                 if decision.tag == "test":
                     self.tests_approved.add(str(args.get("command", "")))
+                if preimage and self._preimage(name, args) != preimage:  # changed while the user was reviewing
+                    path = str(args.get("path", ""))
+                    self._emit("warn", f"{path} changed since you approved this change, so it was not applied; "
+                                       "review the new request", tool=name, approval_id=req.approval_id)
+                    return (f"error: {path} changed after the preview the user approved; the change was not applied. "
+                            "Read the file again and propose the change anew.")
         if spec["kind"] == "read":
             return self.toolbox.run(name, args).output
         # operation journal (P-3): the start is persisted before the side effect, the finish after it; after a crash

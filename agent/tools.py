@@ -1,5 +1,6 @@
 """Workspace-jailed tools the model can call. Every path goes through resolve_inside."""
 import difflib
+import hashlib
 import os
 import re
 import subprocess
@@ -111,6 +112,8 @@ class Toolbox:
         self.session_id = session_id or time.strftime("%Y%m%d-%H%M%S")
         self.changed: list[str] = []
         self._originals: dict[Path, bytes | None] = {}
+        self._written: dict[Path, str] = {}   # SHA-256 of what this session last wrote, per file
+        self.undo_skipped: list[str] = []
 
     # ---- helpers
     def _path(self, rel: str) -> Path:
@@ -148,20 +151,26 @@ class Toolbox:
             _atomic_write(backup, original)
 
     def _mark_changed(self, path: Path) -> None:
+        self._written[path] = hashlib.sha256(path.read_bytes()).hexdigest()  # Undo keeps the file if this changes
         rel = self._rel(path)
         if rel not in self.changed:
             self.changed.append(rel)
 
     def undo_all(self) -> list[str]:
         """Restore every file changed in this session to its original bytes."""
-        restored = []
+        restored, self.undo_skipped = [], []
         for path, original in self._originals.items():
+            now = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+            if path in self._written and now != self._written[path]:   # edited after the task: never overwrite
+                self.undo_skipped.append(self._rel(path))
+                continue
             if original is None:
                 path.unlink(missing_ok=True)
             else:
                 _atomic_write(path, original)
             restored.append(self._rel(path))
         self._originals.clear()
+        self._written.clear()
         self.changed.clear()
         return restored
 

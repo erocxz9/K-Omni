@@ -4,6 +4,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from agent.events import Event
@@ -14,6 +15,10 @@ from agent.settings import Settings, validate_workspace
 from agent.tools import Toolbox
 
 APPROVAL_TIMEOUT_S = 1800
+# D-038: while a task waits for the user's approval it does not need the model, so it lends the model lock to
+# chat and other tasks, then takes it back. Safe only together with the file pre-image check (agent/loop.py),
+# single-use approval ids and the per-folder write lease below. False restores the old behaviour.
+RELEASE_MODEL_WHILE_WAITING = True
 
 
 @dataclass
@@ -36,6 +41,8 @@ class Session:
     stored: bool = False                               # loaded from history (read-only)
     pending_approval: str = ""                         # approval_id the session is waiting on (P-1)
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)  # Stop sets it (P-4)
+    used_approvals: set[str] = field(default_factory=set, repr=False)  # each approval id is answered once (D-038)
+    holds_model: bool = field(default=False, repr=False)               # this task's thread holds the model lock
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -43,7 +50,12 @@ class Session:
             self.events.append(event)
             self._cond.notify_all()
         if self.on_event:
-            self.on_event(self, event)
+            try:
+                self.on_event(self, event)
+            except Exception:
+                with self._cond:   # not recorded: not shown either (only op_started records may fail loudly)
+                    self.events.remove(event)
+                raise
 
     def wait_events(self, after: int, timeout: float) -> list[dict[str, Any]]:
         with self._cond:
@@ -64,6 +76,8 @@ class SessionManager:
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
         self._store_lock = threading.Lock()  # first use of history happens from several requests at once
+        self._leases: dict[str, str] = {}    # project folder -> id of the task that may change files there (D-038)
+        self._lease_cond = threading.Condition()
         self.interrupted: list[str] = []
         self.store_error, self.store_backup, self._store_factory = "", "", None
 
@@ -90,6 +104,9 @@ class SessionManager:
             s.status = "waiting"  # the agent loop has already emitted the "approval" event
             with s._cond:
                 s._cond.notify_all()
+            if RELEASE_MODEL_WHILE_WAITING and s.holds_model:  # lend the model while the user reviews (D-038)
+                s.holds_model = False
+                self._lock.release()
             answer, deadline = "no", time.monotonic() + APPROVAL_TIMEOUT_S
             while True:
                 try:
@@ -100,6 +117,10 @@ class SessionManager:
                     answer = given
                     break
             s.pending_approval = ""
+            if not s.holds_model:   # take the model back; Stop still applies while waiting for it
+                s.status = "queued"
+                if not self._take_model(s):
+                    raise _Stopped()
             s.status = "running"
             if answer == "always" and s.agent:
                 s.agent.mode = "auto"
@@ -116,21 +137,60 @@ class SessionManager:
             s.push(event.kind, event.message, **event.data)
         return sink
 
-    def _run(self, s: Session, settings: Settings) -> None:
-        s.status = "queued"  # another task is using the model (one at a time on 8 GB)
-        s.push("info", "waiting for the model to be free")
+    def _take_model(self, s: Session) -> bool:
+        """Wait for the model lock; False if the task was stopped first."""
         while not self._lock.acquire(timeout=0.2):
-            if s._stop:  # Stop on a queued task applies at once
-                self._end_stopped(s, "stopped before it started")
-                return
-        try:
             if s._stop:
+                return False
+        s.holds_model = True
+        return True
+
+    def _take_folder(self, s: Session) -> bool:
+        """Write lease: one task at a time may change files in a project folder (D-038). False if stopped."""
+        with self._lease_cond:
+            def busy() -> bool:  # same folder, or one inside the other
+                mine = Path(s.workspace)
+                return any(sid != s.id and (mine == Path(w) or Path(w) in mine.parents or mine in Path(w).parents)
+                           for w, sid in self._leases.items())
+            if busy():
+                s.push("info", "waiting for another task that is changing files in this folder")
+            while busy():
+                if s._stop:
+                    return False
+                self._lease_cond.wait(0.2)
+            self._leases[s.workspace] = s.id
+            return True
+
+    def _free_folder(self, s: Session) -> None:
+        with self._lease_cond:
+            if self._leases.get(s.workspace) == s.id:
+                del self._leases[s.workspace]
+            self._lease_cond.notify_all()
+
+    def _run(self, s: Session, settings: Settings) -> None:
+        s.status = "queued"  # another task is using the model (one at a time on 8 GB) or changing this folder
+        writes = settings.mode != "readonly"
+        if writes and not self._take_folder(s):
+            self._end_stopped(s, "stopped before it started")
+            return
+        try:
+            s.push("info", "waiting for the model to be free")
+            if not self._take_model(s):  # Stop on a queued task applies at once
                 self._end_stopped(s, "stopped before it started")
                 return
-            s.status = "running"
-            self._run_locked(s, settings)
+            try:
+                if s._stop:
+                    self._end_stopped(s, "stopped before it started")
+                    return
+                s.status = "running"
+                self._run_locked(s, settings)
+            finally:
+                if s.holds_model:
+                    s.holds_model = False
+                    self._lock.release()
         finally:
-            self._lock.release()
+            if writes:
+                self._free_folder(s)
 
     def _end_stopped(self, s: Session, summary: str) -> None:
         s.status = "stopped"
@@ -225,7 +285,8 @@ class SessionManager:
             elif kind == "approval_result":
                 st.transition(s.id, "running", event["message"])
         except Exception:
-            pass
+            if event["kind"] == "op_started":
+                raise  # the action must not run unrecorded (P-3); the agent refuses it
 
     def history_status(self) -> dict[str, Any]:
         _ = self.store
@@ -310,8 +371,9 @@ class SessionManager:
         s = self.get(sid)
         if s.status != "waiting":
             raise ValueError("this session is not waiting for approval")
-        if not approval_id or approval_id != s.pending_approval:
+        if not approval_id or approval_id != s.pending_approval or approval_id in s.used_approvals:
             raise ApprovalMismatch("this approval is out of date or for a different action; review the current request")
+        s.used_approvals.add(approval_id)   # single use (D-038)
         s._answers.put((approval_id, answer))
 
     def stop(self, sid: str) -> None:
@@ -329,7 +391,11 @@ class SessionManager:
             raise ValueError("one-click undo is only available while OMNI is still open after the task; the original "
                              f"files are kept in {s.workspace}/.omni/backups/{s.id}")
         restored = s.toolbox.undo_all() if s.toolbox else []
+        skipped = s.toolbox.undo_skipped if s.toolbox else []
         s.push("info", f"undid changes to {len(restored)} file(s)", restored=restored)
+        if skipped:
+            s.push("warn", f"kept {len(skipped)} file(s) that changed after the task: {', '.join(skipped)}",
+                   skipped=skipped)
         return restored
 
 
