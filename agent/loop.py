@@ -178,7 +178,16 @@ class Agent:
                     return "The user declined this action. Do not retry it; explain what you wanted or propose another way."
                 if decision.tag == "test":
                     self.tests_approved.add(str(args.get("command", "")))
-        return self.toolbox.run(name, args).output
+        if spec["kind"] == "read":
+            return self.toolbox.run(name, args).output
+        # operation journal (P-3): the start is persisted before the side effect, the finish after it; after a crash
+        # an unmatched start is reported as "outcome unknown" and never re-run
+        op_id = uuid.uuid4().hex
+        target = str(args.get("path") or args.get("command") or args.get("message") or "")[:200]
+        self._emit("op_started", f"{name} {target}", op_id=op_id, tool=name, target=target)
+        output = self.toolbox.run(name, args).output
+        self._emit("op_finished", "", op_id=op_id, ok=not output.startswith("error"))
+        return output
 
     def run(self, task: str) -> AgentResult:
         system = SYSTEM_PROMPT + ("\n" + self.system_extra if self.system_extra else "")

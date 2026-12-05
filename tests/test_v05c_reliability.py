@@ -239,3 +239,37 @@ def test_changed_test_command_asks_again(tmp_path: Path) -> None:
     Agent(Runs(), Toolbox(tmp_path), mode="ask",
           approver=lambda req: asked.append(req.args["command"]) or True).run("t")
     assert asked == ["python -m pytest -q", "python -m pytest -q test_ok.py"]
+
+
+# ------------------------------------------------------------------ Task 4: operation journal (P-3)
+def test_side_effecting_tools_are_journaled(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    class Edit(ScriptedLLM):
+        script = [ChatReply(tool_calls=[ToolCall("read_file", {"path": "a.py"})]),
+                  ChatReply(tool_calls=[ToolCall("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})]),
+                  ChatReply(tool_calls=[ToolCall("run_command", {"command": "curl http://x"})]),   # denied: never starts
+                  ChatReply(content="done")]
+    events = []
+    Agent(Edit(), Toolbox(tmp_path), mode="auto", sink=events.append).run("t")
+    ops = [(e.kind, e.data.get("tool"), e.data.get("op_id")) for e in events if e.kind.startswith("op_")]
+    assert [k for k, _, _ in ops] == ["op_started", "op_finished"] and ops[0][1] == "edit_file"
+    assert ops[0][2] == ops[1][2] and len(ops[0][2]) == 32
+
+
+def test_crash_mid_operation_reports_outcome_unknown_and_never_reruns(tmp_path: Path) -> None:
+    s = Store(tmp_path / "o.db")
+    s.save_session({"id": "c1", "task": "t", "model": "m", "workspace": str(tmp_path), "status": "running"})
+    s.add_event("c1", {"seq": 0, "kind": "op_started", "message": "edit_file a.py", "time": 1.0,
+                       "data": {"op_id": "a" * 32, "tool": "edit_file", "target": "a.py"}})
+    s.add_event("c1", {"seq": 1, "kind": "op_started", "message": "run_command pytest", "time": 2.0,
+                       "data": {"op_id": "b" * 32, "tool": "run_command", "target": "pytest"}})
+    s.add_event("c1", {"seq": 2, "kind": "op_finished", "message": "", "time": 3.0,
+                       "data": {"op_id": "b" * 32, "ok": True}})
+    assert s.interrupt_unfinished() == ["c1"]
+    ev = s.events("c1")
+    warns = [e["message"] for e in ev if e["kind"] == "warn"]
+    assert len(warns) == 1 and "outcome unknown" in warns[0] and "a.py" in warns[0]
+    end = [e for e in ev if e["kind"] == "end"][-1]
+    assert end["data"]["uncertain_ops"] == [{"tool": "edit_file", "target": "a.py"}]
+    assert s.session("c1")["result"]["uncertain_ops"] == [{"tool": "edit_file", "target": "a.py"}]

@@ -190,14 +190,20 @@ class Store:
         replayed automatically; the user decides what to do next."""
         ids = [r["id"] for r in self._all(f"SELECT id FROM sessions WHERE status IN {UNFINISHED}")]
         for sid in ids:
-            with self._lock:
-                seq = self._db.execute("SELECT coalesce(max(seq), -1) + 1 FROM events WHERE session_id=?",
-                                       (sid,)).fetchone()[0]
+            events = self.events(sid)
+            seq = (max((e["seq"] for e in events), default=-1)) + 1
+            finished = {e["data"].get("op_id") for e in events if e["kind"] == "op_finished"}
+            uncertain = [{"tool": e["data"].get("tool", ""), "target": e["data"].get("target", "")}
+                         for e in events if e["kind"] == "op_started" and e["data"].get("op_id") not in finished]
+            for op in uncertain:  # P-3: say so, never re-run
+                self.add_event(sid, {"seq": seq, "kind": "warn", "time": time.time(), "data": op,
+                                     "message": f"outcome unknown: {op['tool']} {op['target']} was running when OMNI "
+                                                "closed. Check the files before running it again."})
+                seq += 1
             msg = "interrupted: OMNI was closed while this task was running. It was not resumed automatically."
-            self.add_event(sid, {"seq": seq, "kind": "end", "message": msg, "time": time.time(),
-                                 "data": {"status": "interrupted", "summary": msg, "changed_files": []}})
-            self._exec("UPDATE sessions SET result_json=? WHERE id=?",
-                       (json.dumps({"status": "interrupted", "summary": msg, "changed_files": []}), sid))
+            result = {"status": "interrupted", "summary": msg, "changed_files": [], "uncertain_ops": uncertain}
+            self.add_event(sid, {"seq": seq, "kind": "end", "message": msg, "time": time.time(), "data": result})
+            self._exec("UPDATE sessions SET result_json=? WHERE id=?", (json.dumps(result), sid))
             self.transition(sid, "interrupted", "app restarted")
         return ids
 
