@@ -1,6 +1,7 @@
 """Command parsing and allow/deny rules. Commands never run through a shell."""
 import os
 import shlex
+import shutil
 import sys
 from pathlib import Path
 
@@ -31,6 +32,27 @@ def _exe_name(token: str) -> str:
     return name
 
 
+_python_cache: dict[str, str | None] = {}
+
+
+def python_executable() -> str | None:
+    """The Python that runs project tests. From source: the current interpreter. In the packaged app sys.executable is
+    omni.exe itself, so the user's own Python on PATH is used instead (never OMNI)."""
+    if not getattr(sys, "frozen", False):
+        return sys.executable
+    if "python" not in _python_cache:
+        me = os.path.normcase(os.path.abspath(sys.executable))
+        found = None
+        for name in ("python", "python3", "py"):
+            path = shutil.which(name)
+            from agent.languages import is_store_placeholder
+            if path and os.path.normcase(os.path.abspath(path)) != me and not is_store_placeholder(path):
+                found = path
+                break
+        _python_cache["python"] = found
+    return _python_cache["python"]
+
+
 def parse_command(command: str) -> tuple[list[str] | None, str | None]:
     """Return (argv, error). Maps python/pytest to the running interpreter."""
     try:
@@ -43,10 +65,11 @@ def parse_command(command: str) -> tuple[list[str] | None, str | None]:
     if chained:
         return None, f"'{chained[0]}' is not supported: run one command at a time, with no pipes or redirects"
     exe = _exe_name(argv[0])
-    if exe in ("python", "python3", "py"):
-        argv = [sys.executable] + argv[1:]
-    elif exe == "pytest":
-        argv = [sys.executable, "-m", "pytest"] + argv[1:]
+    if exe in ("python", "python3", "py", "pytest"):
+        python = python_executable()
+        if not python:
+            return None, "Python is not installed or not on PATH, so this command cannot run"
+        argv = [python] + argv[1:] if exe != "pytest" else [python, "-m", "pytest"] + argv[1:]
     return argv, None
 
 
@@ -75,7 +98,7 @@ def is_test_command(argv: list[str]) -> bool:
 
 def is_safe_command(argv: list[str]) -> bool:
     """Commands that only run tests or read git state may run without approval."""
-    if argv[0] == sys.executable:
+    if argv[0] == python_executable():
         return argv[1:3] in (["-m", "pytest"], ["-m", "unittest"]) or argv[1:] == ["--version"]
     if _exe_name(argv[0]) == "git":
         sub = next((a for a in argv[1:] if not a.startswith("-")), "")

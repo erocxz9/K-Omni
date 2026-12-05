@@ -28,6 +28,12 @@ LANGUAGES: tuple[Language, ...] = (
 )
 BY_NAME = {lang.name: lang for lang in LANGUAGES}
 
+
+def is_store_placeholder(path: str | None) -> bool:
+    """Windows' "App execution alias" for python: a placeholder that opens the Microsoft Store instead of running."""
+    parts = [p.lower() for p in str(path or "").replace("\\", "/").split("/")]
+    return any(a == "microsoft" and b == "windowsapps" for a, b in zip(parts, parts[1:]))
+
 # Network-free test invocations that may run without approval (SR-04). Each tuple is a required argv prefix
 # (executable name without extension, then arguments) plus arguments that must also be present.
 SAFE_TEST_FORMS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
@@ -54,7 +60,7 @@ _probe_cache: dict[str, bool] = {}
 
 def toolchain_available(lang: Language) -> bool:
     exe = shutil.which(lang.toolchain)
-    if exe is None:
+    if exe is None or (lang.toolchain.startswith("py") and is_store_placeholder(exe)):
         return False
     probe = _PROBES.get(lang.toolchain)
     if not probe:

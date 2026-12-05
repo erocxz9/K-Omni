@@ -47,7 +47,7 @@ class Session:
 
     def wait_events(self, after: int, timeout: float) -> list[dict[str, Any]]:
         with self._cond:
-            if len(self.events) <= after and self.status in ("running", "waiting"):
+            if len(self.events) <= after and self.status in ("queued", "running", "waiting"):
                 self._cond.wait(timeout)
             return self.events[after:]
 
@@ -117,38 +117,58 @@ class SessionManager:
         return sink
 
     def _run(self, s: Session, settings: Settings) -> None:
+        s.status = "queued"  # another task is using the model (one at a time on 8 GB)
         s.push("info", "waiting for the model to be free")
-        with self._lock:
+        while not self._lock.acquire(timeout=0.2):
+            if s._stop:  # Stop on a queued task applies at once
+                self._end_stopped(s, "stopped before it started")
+                return
+        try:
+            if s._stop:
+                self._end_stopped(s, "stopped before it started")
+                return
+            s.status = "running"
+            self._run_locked(s, settings)
+        finally:
+            self._lock.release()
+
+    def _end_stopped(self, s: Session, summary: str) -> None:
+        s.status = "stopped"
+        s.result = {"status": "stopped", "summary": summary, "changed_files": []}
+        s.push("end", summary, **s.result)
+        self._persist(s)
+
+    def _run_locked(self, s: Session, settings: Settings) -> None:
+        try:
+            client = self._client(settings)
             try:
-                client = self._client(settings)
-                try:
-                    client.cancel = s.cancel_event  # lets Stop abort a model request in flight (P-4)
-                except AttributeError:
-                    pass
-                if settings.provider == "ollama":
-                    self._warn_low_memory(s, settings.model)
-                if getattr(client, "remote", False) or settings.provider != "ollama":
-                    s.push("info", f"model: {settings.provider} / {settings.model}")
-                s.toolbox = Toolbox(s.workspace, session_id=s.id)
-                detected = detect(s.workspace)
-                guidance = output_language_guidance(settings.output_language, detected)
-                s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
-                                sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
-                                verifier=project_verifier(s.toolbox, detected),
-                                max_seconds=settings.max_minutes * 60 if settings.max_minutes else None)
-                result: AgentResult = s.agent.run(s.task)
-                s.status = result.status
-                s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
-                            "tool_calls": result.tool_calls, "changed_files": result.changed_files}
-            except (_Stopped, LLMCancelled):
-                s.status = "stopped"
-                s.result = {"status": "stopped", "summary": "stopped by user",
-                            "changed_files": list(s.toolbox.changed) if s.toolbox else []}
-            except Exception as exc:  # surface any failure to the UI instead of a dead thread
-                s.status = "error"
-                s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}", "changed_files": []}
-            s.push("end", s.result["summary"], **s.result)
-            self._persist(s)
+                client.cancel = s.cancel_event  # lets Stop abort a model request in flight (P-4)
+            except AttributeError:
+                pass
+            if settings.provider == "ollama":
+                self._warn_low_memory(s, settings.model)
+            if getattr(client, "remote", False) or settings.provider != "ollama":
+                s.push("info", f"model: {settings.provider} / {settings.model}")
+            s.toolbox = Toolbox(s.workspace, session_id=s.id)
+            detected = detect(s.workspace)
+            guidance = output_language_guidance(settings.output_language, detected)
+            s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
+                            sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
+                            verifier=project_verifier(s.toolbox, detected),
+                            max_seconds=settings.max_minutes * 60 if settings.max_minutes else None)
+            result: AgentResult = s.agent.run(s.task)
+            s.status = result.status
+            s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
+                        "tool_calls": result.tool_calls, "changed_files": result.changed_files}
+        except (_Stopped, LLMCancelled):
+            s.status = "stopped"
+            s.result = {"status": "stopped", "summary": "stopped by user",
+                        "changed_files": list(s.toolbox.changed) if s.toolbox else []}
+        except Exception as exc:  # surface any failure to the UI instead of a dead thread
+            s.status = "error"
+            s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}", "changed_files": []}
+        s.push("end", s.result["summary"], **s.result)
+        self._persist(s)
 
     def _warn_low_memory(self, s: Session, model: str) -> None:
         try:
@@ -303,7 +323,7 @@ class SessionManager:
 
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)
-        if s.status in ("running", "waiting"):
+        if s.status in ("queued", "running", "waiting"):
             raise ValueError("stop the session before undoing its changes")
         if s.toolbox is None and s.stored:
             raise ValueError("one-click undo is only available while OMNI is still open after the task; the original "

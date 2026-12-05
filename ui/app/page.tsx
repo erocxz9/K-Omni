@@ -12,7 +12,7 @@ import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { MetricsBar } from "@/components/MetricsBar";
 
-const ACTIVE = new Set(["running", "waiting"]);
+const ACTIVE = new Set(["queued", "running", "waiting"]);
 
 export default function Home() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -178,7 +178,11 @@ export default function Home() {
     <div className="app">
       <aside className="side">
         <div className="brand"><b>OMNI</b><span className="spacer" />
-          <span className={`dot ${health?.ollama.ok ? "ok" : "bad"}`} title={health?.ollama.ok ? "Ollama connected" : "Ollama not reachable"} />
+          {(settings?.provider ?? "ollama") === "ollama" ? (
+            <span className={`dot ${health?.ollama.ok ? "ok" : "bad"}`} title={health?.ollama.ok ? "Ollama connected" : "Ollama not reachable"} />
+          ) : (
+            <span className="dot" title={`Model source: ${settings?.provider}`} />
+          )}
         </div>
         <div className="seg side-tabs" role="tablist">
           <button role="tab" aria-selected={view === "chat"} className={view === "chat" ? "on" : ""} onClick={() => setView("chat")}>Chats</button>

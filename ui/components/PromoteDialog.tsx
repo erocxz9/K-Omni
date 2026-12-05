@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TaskDraft } from "@/lib/api";
 
 const MODES: Record<string, string> = {
@@ -29,6 +29,12 @@ export function PromoteDialog({ draft, onStart, onClose }: {
       setStarting(false);
     }
   }
+
+  useEffect(() => {  // Escape closes the dialog
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

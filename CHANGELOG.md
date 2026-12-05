@@ -9,7 +9,15 @@
   task can access (project folder, approval mode, model, always-blocked actions). Nothing starts until you press
   *Start task*. The task links back to its chat, and the chat lists the tasks made from it.
 - Database migration v4 (conversations, messages, task → chat link).
-### Fixed
+### Fixed (found by testing the packaged exe)
+- **Critical: in the packaged app, `python` meant OMNI itself.** Test commands such as `python -m pytest` would have
+  started another copy of OMNI instead of running the tests (present since the first packaged release). The app now
+  uses the Python on PATH, never itself, and skips Windows' Microsoft Store placeholder `python.exe`; if no real
+  Python is found it says so clearly.
+- **Stop on a task waiting behind another task** now takes effect at once; such tasks show as *queued* ("waiting for
+  the model") instead of *running*.
+- Escape closes Settings and the task-review dialog. The sidebar status dot shows the selected model source instead of
+  always showing Ollama.
 - **History could be switched off on a fresh install:** the first page load opened the database from several requests at
   once and the migrations raced ("duplicate column"). History now opens once, under a lock, and each migration step
   re-reads the schema version inside SQLite's write lock, so two openers never apply the same step.

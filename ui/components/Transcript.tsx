@@ -128,6 +128,9 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun }: {
         }
       })}
       {session.status === "running" && <div className="line"><span className="dot running" /> working…</div>}
+      {session.status === "queued" && (
+        <div className="line"><span className="dot queued" /> waiting for the model: another task is using it. Stop cancels this one.</div>
+      )}
     </div>
   );
 }

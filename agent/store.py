@@ -98,9 +98,9 @@ def _migrate_audit_chain(db: sqlite3.Connection) -> None:
         db.execute(trigger)
 
 # lifecycle state shown in history for each session status (OMNI-TASK-001); draft/planned arrive with workflows
-LIFECYCLE = {"running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
+LIFECYCLE = {"queued": "queued", "running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
              "error": "blocked", "max_steps": "blocked", "interrupted": "blocked", "time_limit": "blocked"}
-UNFINISHED = ("running", "waiting")
+UNFINISHED = ("queued", "running", "waiting")
 
 
 class MigrationError(RuntimeError):

@@ -59,3 +59,39 @@ Then run, in this order:
   - app icon, menu and single instance
   - tray and notifications
   - companion prototype
+
+## Packaged-exe test (2026-12-05, no local LLM)
+- **Method:**
+  - Built `dist/omni/omni.exe` from `main`.
+  - A scripted OpenAI-compatible model server stood in for the model, selected through the *LM Studio* source.
+  - Separate test config folder and test project (`calc.py` with a bug and a pytest test).
+  - The exe's own UI and API were driven in the browser pane. Screen control of the native window can't be granted over Remote Control.
+- **Passed:**
+
+  | Area | Result |
+  |---|---|
+  | Startup and self-check | Passed |
+  | Settings | Model source LM Studio, model list from the server, time limit |
+  | Approval binding | Wrong or missing id → 409, nothing applied |
+  | Edit approval | Exact diff shown; applied only after approval |
+  | Undo | Restored the file |
+  | Workspace jail | A write outside the project was refused |
+  | Audit log | Chain verified |
+  | Stop | A running model call stopped in 68 ms |
+  | Restart after a forced kill | Task interrupted, not re-run; history and chats kept |
+  | Chat and Turn into task | Draft produced; nothing started |
+  | Real test run | With a real Python on PATH: approval asked once, tests ran and passed, final check reused the approval |
+
+- **Bugs found and fixed:**
+  - `python` → omni.exe in the packaged app (critical)
+  - the Microsoft Store placeholder python counted as Python
+  - Stop on a queued task, and the queued status
+  - Escape didn't close dialogs
+  - the status dot showed Ollama for every model source
+- **Not covered:**
+  - native window chrome, the folder dialog and WebView2 (need screen control from the desktop app)
+  - the local Qwen model, by the owner's choice
+  - online providers with real keys
+  - Linux
+- **Design issue noted, not changed:** a task waiting for approval holds the one-model lock, so other tasks and chat wait.
+  Releasing the lock during approvals needs a decision on the 8 GB one-model rule.

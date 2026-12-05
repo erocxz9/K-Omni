@@ -356,7 +356,7 @@ async def session_events(sid: str, after: int = 0) -> StreamingResponse:
             seq += len(batch)
             if not batch:
                 yield ": keep-alive\n\n"
-            if s.status not in ("running", "waiting") and seq >= len(s.events):
+            if s.status not in ("queued", "running", "waiting") and seq >= len(s.events):
                 return
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -118,6 +118,12 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
   const remote = providers.filter((p) => p.remote);
   const remoteBlocked = !!preset?.remote && !draft.allow_remote;
 
+  useEffect(() => {  // Escape closes the dialog
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside className="drawer" role="dialog" aria-label="Settings">
