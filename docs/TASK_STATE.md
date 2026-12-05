@@ -30,7 +30,17 @@ D-032 (Read-only denies tests) and D-033 (sandbox split out) were recorded.
 ## Next bounded task: v0.5b part 2 (needs the owner)
 Free about 3 GB of RAM (close browsers and other large apps). Ollama could not load qwen3:4b with 0.8 GB free.
 Then run, in this order:
-1. `uv run --python 3.12 python -m benchmarks --model qwen3:4b --set full --max-minutes 20 --json bench_v051_full.json`
+1. `uv run --python 3.12 python -m benchmarks --model qwen3:4b --set full --max-minutes 20 --json > bench_v051_full.json`
    to compare with the v0.3.1 result (3/6 in 58 min on the old 6 runnable tasks).
 2. The same with `--set heldout` to confirm.
 3. qwen3:8b on `--set quick` for comparison (it spills to the CPU on 4 GB of VRAM).
+
+## v0.5b part 2: partial real-model run (stopped by the owner, 2026-12-05)
+- **Run:** qwen3:4b, `--set full`, seed 42, time limit 20 min. Stopped after 9 of 12 tasks (2 skipped: no .NET or Java):
+  - **6 of 7 passed**: js-add-chunk, js-bugfix-clamp, js-bugfix-title-case, py-add-slugify, py-bugfix-average, py-bugfix-dedupe
+  - **1 failed**: ts-bugfix-word-count (910 s)
+  - Passing tasks took 190–447 s each.
+- **Comparison with v0.3.1** (same original tasks): 4 of 5 reached passed, against 3 of 6. About 6–7 minutes per task, against about 10.
+- **Caveats:** the run overlapped with test runs in another worktree, and about 22% of the model was on the CPU because
+  other apps held 1.3 GB of VRAM. The held-out set and qwen3:8b were not run (the owner chose to skip further Qwen runs).
+  Raw log: `docs/benchmarks/qwen3-4b/bench_v051_partial.log`.

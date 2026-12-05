@@ -1,0 +1,19 @@
+[1/12] csharp/cs-bugfix-palindrome
+    -> skipped (toolchain 'dotnet' not installed)
+[2/12] java/java-bugfix-max, ~0s left
+    -> skipped (toolchain 'java' not installed)
+[3/12] javascript/js-add-chunk, ~0s left
+    -> pass in 406.94s, 5 steps
+[4/12] javascript/js-bugfix-clamp, ~1221s left
+    -> pass in 446.63s, 5 steps
+[5/12] javascript/js-bugfix-title-case, ~1708s left
+    -> pass in 227.97s, 4 steps
+[6/12] javascript/ts-bugfix-word-count, ~1515s left
+    -> fail in 910.49s, 5 steps
+[7/12] python/py-add-slugify, ~1993s left
+    -> pass in 432.08s, 5 steps
+[8/12] python/py-bugfix-average, ~1732s left
+    -> pass in 190.76s, 4 steps
+[9/12] python/py-bugfix-dedupe, ~1308s left
+    -> pass in 207.32s, 4 steps
+[10/12] python/py-bugfix-inclusive-range, ~941s left

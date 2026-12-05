@@ -160,8 +160,14 @@ def gpu_plan(model: str, num_ctx: int = 0) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise HTTPException(404, f"cannot read model details: {exc}") from exc
     card = gpu.detect_gpu()
+    try:
+        loaded = ollama_admin.running()
+    except (OSError, ValueError):
+        loaded = []
+    usable = gpu.usable_vram(card, loaded)
     out = gpu.plan(shape["size_bytes"], gpu.kv_bytes_per_token(shape["model_info"]),
-                   card["total_bytes"] if card else None, shape["context_length"], num_ctx or None)
+                   usable, shape["context_length"], num_ctx or None)
+    out["vram_usable_bytes"] = usable
     ram = gpu.detect_memory()
     return {"model": model, "gpu": card, "ram": ram, "ram_advice": gpu.memory_advice(shape["size_bytes"], ram), **out}
 

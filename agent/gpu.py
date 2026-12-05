@@ -29,6 +29,17 @@ def detect_gpu() -> dict[str, Any] | None:
         return None
 
 
+def usable_vram(card: dict[str, Any] | None, loaded: list[dict[str, Any]]) -> int | None:
+    """GPU memory a model can use: total minus what other programs hold. Memory held by models Ollama has loaded is
+    counted as usable, because Ollama frees it when it loads the model being planned. Measured on the RTX 3050: with
+    about 0.8 GB used by the desktop and other apps, qwen3:4b at 4096 got only 2.8 of 3.6 GB onto the GPU."""
+    if not card:
+        return None
+    ours = sum(int(m.get("vram_bytes") or 0) for m in loaded)
+    others = max(0, int(card.get("used_bytes", 0)) - ours)
+    return max(0, int(card["total_bytes"]) - others)
+
+
 def kv_bytes_per_token(model_info: dict[str, Any]) -> int | None:
     """f16 KV-cache bytes per token from Ollama's /api/show model_info, or None if the shape is unknown."""
     def get(suffix: str) -> int | None:

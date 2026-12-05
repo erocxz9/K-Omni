@@ -84,3 +84,13 @@ def test_heldout_set_is_separate() -> None:
     quick = {t.id for t in load_tasks(task_set="quick")}
     assert held and not (held & full) and not (held & quick) and quick <= full
     assert {t.id for t in load_tasks(task_set="all")} == full | held
+
+
+def test_usable_vram_excludes_other_programs_but_not_ollama() -> None:
+    card = {"name": "x", "total_bytes": 4 * gpu.GB, "used_bytes": int(1.3 * gpu.GB)}
+    assert gpu.usable_vram(card, []) == 4 * gpu.GB - int(1.3 * gpu.GB)
+    loaded = [{"name": "qwen3:4b", "vram_bytes": int(1.0 * gpu.GB)}]   # Ollama's own model is reclaimable
+    assert gpu.usable_vram(card, loaded) == 4 * gpu.GB - int(0.3 * gpu.GB)
+    assert gpu.usable_vram(None, []) is None
+    kv = 2 * 36 * 8 * 128 * 2
+    assert gpu.plan(2_497_293_931, kv, gpu.usable_vram(card, []), 40960, 4096)["current_fits"] is False
