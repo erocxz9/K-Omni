@@ -20,8 +20,8 @@
 - To go back to the copy taken before the upgrade, call `POST /api/agent/recovery/restore-backup`. It:
   - checks the backup with SQLite's integrity check
   - swaps it in and keeps the replaced file as `omni.db.before-restore-<time>`
-  - reopens history
-- If the same app version fails again, install the previous release, which can open the restored database, and report the error.
+  - tells you to restart OMNI. It does not reopen history in the same run, because this version would repeat the failed upgrade on the restored copy
+- Restart with the previous release (which can open the restored database) or a fixed version, and report the error.
 - An in-app button for this is planned for the v0.6 diagnostics screen.
 
 **OMNI closed while a task was running.**
