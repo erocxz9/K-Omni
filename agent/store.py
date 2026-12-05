@@ -4,6 +4,7 @@ Schema versions are tracked with PRAGMA user_version and applied by ordered migr
 existing database is migrated, a copy is written next to it; a failed migration is rolled back (SQLite DDL is
 transactional) and the error is raised, so the old data is never half-converted.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -49,8 +50,40 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
     BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 """),
+    (3, lambda db: _migrate_audit_chain(db)),
 ]
 LATEST = MIGRATIONS[-1][0]
+
+GENESIS = "0" * 64
+AUDIT_TRIGGERS = (
+    "CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit "
+    "BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END",
+    "CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit "
+    "BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END",
+)
+
+
+def audit_hash(prev: str, time_: float, session_id: str, kind: str, tool: str, decision: str, detail_json: str) -> str:
+    """Hash-chain link for one audit row (P-2): SHA-256 over the previous hash and the row's content."""
+    body = json.dumps([repr(float(time_)), session_id, kind, tool, decision, detail_json], ensure_ascii=False)
+    return hashlib.sha256((prev + "\n" + body).encode("utf-8")).hexdigest()
+
+
+def _migrate_audit_chain(db: sqlite3.Connection) -> None:
+    """v3: add hash-chain columns; chain existing rows in id order and mark them legacy (recorded before the chain
+    existed, so their content is vouched for only from this point on)."""
+    db.execute("ALTER TABLE audit ADD COLUMN prev_hash TEXT")
+    db.execute("ALTER TABLE audit ADD COLUMN hash TEXT")
+    db.execute("ALTER TABLE audit ADD COLUMN legacy INTEGER DEFAULT 0")
+    db.execute("DROP TRIGGER IF EXISTS audit_no_update")
+    db.execute("DROP TRIGGER IF EXISTS audit_no_delete")
+    prev = GENESIS
+    for r in db.execute("SELECT id, time, session_id, kind, tool, decision, detail_json FROM audit ORDER BY id").fetchall():
+        h = audit_hash(prev, r[1], r[2] or "", r[3] or "", r[4] or "", r[5] or "", r[6] or "")
+        db.execute("UPDATE audit SET prev_hash=?, hash=?, legacy=1 WHERE id=?", (prev, h, r[0]))
+        prev = h
+    for trigger in AUDIT_TRIGGERS:
+        db.execute(trigger)
 
 # lifecycle state shown in history for each session status (OMNI-TASK-001); draft/planned arrive with workflows
 LIFECYCLE = {"running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
@@ -178,8 +211,28 @@ class Store:
 
     # ---- audit log (append-only; OMNI-SEC-010)
     def audit(self, session_id: str, kind: str, tool: str = "", decision: str = "", detail: dict | None = None) -> None:
-        self._exec("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json) VALUES (?,?,?,?,?,?)",
-                   (time.time(), session_id, kind, tool, decision, json.dumps(detail or {}, default=str)[:2000]))
+        now, detail_json = time.time(), json.dumps(detail or {}, default=str)[:2000]
+        with self._lock:  # read the chain head and append in one locked step
+            row = self._db.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
+            prev = (row[0] if row and row[0] else GENESIS)
+            h = audit_hash(prev, now, session_id, kind, tool, decision, detail_json)
+            self._db.execute("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json, prev_hash, hash) "
+                             "VALUES (?,?,?,?,?,?,?,?)", (now, session_id, kind, tool, decision, detail_json, prev, h))
+            self._db.commit()
+
+    def verify_audit(self) -> dict[str, Any]:
+        """Recompute the hash chain. Detects edited, deleted or reordered rows made outside OMNI. It cannot detect
+        someone who rewrites the whole chain consistently; compare `head` with a copy kept elsewhere for that."""
+        prev, count = GENESIS, 0
+        for r in self._all("SELECT id, time, session_id, kind, tool, decision, detail_json, prev_hash, hash "
+                           "FROM audit ORDER BY id"):
+            count += 1
+            expected = audit_hash(prev, r["time"], r["session_id"] or "", r["kind"] or "", r["tool"] or "",
+                                  r["decision"] or "", r["detail_json"] or "")
+            if r["prev_hash"] != prev or r["hash"] != expected:
+                return {"ok": False, "rows": count, "first_bad_id": r["id"], "head": prev}
+            prev = r["hash"]
+        return {"ok": True, "rows": count, "first_bad_id": None, "head": prev}
 
     def audit_entries(self, session_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
         if session_id:

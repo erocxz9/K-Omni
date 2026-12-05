@@ -93,3 +93,78 @@ def test_restore_endpoint_refuses_without_error(tmp_path: Path, monkeypatch) -> 
     app.include_router(api.router)
     c = TestClient(app, base_url="http://127.0.0.1")
     assert c.post("/api/agent/recovery/restore-backup").status_code == 409
+
+
+# ------------------------------------------------------------------ Task 2: audit hash chain (P-2)
+def _audit_store(tmp_path: Path) -> Store:
+    s = Store(tmp_path / "a.db")
+    for i in range(4):
+        s.audit("s1", "tool_call", "edit_file", "requested", {"path": f"f{i}.py"})
+    return s
+
+
+def _raw_edit(s: Store, sql: str) -> None:
+    s._db.execute("DROP TRIGGER audit_no_update")
+    s._db.execute("DROP TRIGGER audit_no_delete")
+    s._db.execute(sql)
+    s._db.commit()
+
+
+def test_clean_audit_chain_verifies(tmp_path: Path) -> None:
+    v = _audit_store(tmp_path).verify_audit()
+    assert v["ok"] is True and v["rows"] == 4 and v["first_bad_id"] is None and len(v["head"]) == 64
+
+
+def test_edited_audit_row_is_detected(tmp_path: Path) -> None:
+    s = _audit_store(tmp_path)
+    _raw_edit(s, "UPDATE audit SET decision='allow' WHERE id=2")
+    v = s.verify_audit()
+    assert v["ok"] is False and v["first_bad_id"] == 2
+
+
+def test_deleted_audit_row_is_detected(tmp_path: Path) -> None:
+    s = _audit_store(tmp_path)
+    _raw_edit(s, "DELETE FROM audit WHERE id=3")
+    v = s.verify_audit()
+    assert v["ok"] is False and v["first_bad_id"] == 4
+
+
+def test_v2_audit_rows_migrate_as_legacy_with_valid_chain(tmp_path: Path) -> None:
+    path = tmp_path / "v2.db"
+    old = Store(path)
+    old._db.execute("PRAGMA user_version = 2")
+    old._db.execute("DROP TRIGGER IF EXISTS audit_no_update")
+    old._db.execute("DROP TRIGGER IF EXISTS audit_no_delete")
+    old._db.commit()
+    old.close()
+    # rebuild a genuine v2 audit table (no hash columns) with rows
+    db = sqlite3.connect(path)
+    db.execute("DROP TABLE audit")
+    db.execute("CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, session_id TEXT, kind TEXT, "
+               "tool TEXT, decision TEXT, detail_json TEXT)")
+    db.executemany("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json) VALUES (?,?,?,?,?,?)",
+                   [(1.0, "s", "tool_call", "read_file", "requested", "{}"), (2.0, "s", "denied", "run_command", "deny", "{}")])
+    db.execute("PRAGMA user_version = 2")
+    db.commit()
+    db.close()
+    s = Store(path)
+    assert s.schema_version() >= 3
+    legacy = [r["legacy"] for r in s._all("SELECT legacy FROM audit ORDER BY id")]
+    assert legacy == [1, 1]
+    s.audit("s", "tool_call", "edit_file", "requested", {})
+    assert s.verify_audit()["ok"] is True
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        s._exec("UPDATE audit SET decision='x'")
+
+
+def test_audit_verify_endpoint(tmp_path: Path, monkeypatch) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from agent import api
+    from agent.service import SessionManager
+    monkeypatch.setattr(api, "manager", SessionManager(store=_audit_store(tmp_path)))
+    app = FastAPI()
+    app.include_router(api.router)
+    r = TestClient(app, base_url="http://127.0.0.1").get("/api/agent/audit/verify").json()
+    assert r["ok"] is True and r["rows"] == 4

@@ -200,6 +200,15 @@ def audit(session_id: str = "", limit: int = 200) -> dict[str, Any]:
     return {"entries": st.audit_entries(session_id or None, min(max(limit, 1), 1000)) if st else []}
 
 
+@router.get("/audit/verify")
+def audit_verify() -> dict[str, Any]:
+    """Check the audit log's hash chain (P-2)."""
+    st = manager.store
+    if st is None:
+        raise HTTPException(409, "history is not available")
+    return st.verify_audit()
+
+
 @router.get("/sessions/{sid}/transitions")
 def transitions(sid: str) -> dict[str, Any]:
     st = manager.store
