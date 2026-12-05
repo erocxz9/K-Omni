@@ -72,7 +72,11 @@ export function ChatView({ conversation, onChanged, onPromote, onError }: {
         ) : (
           <div className="thread">
             {messages.map((m) => (
-              <div key={m.seq} className={m.role === "user" ? "user-msg" : "assistant"}>{m.content}</div>
+              m.role === "task_context" ? (
+                <details key={m.seq} className="line"><summary>Task record this chat is about (read-only)</summary><pre>{m.content}</pre></details>
+              ) : (
+                <div key={m.seq} className={m.role === "user" ? "user-msg" : "assistant"}>{m.content}</div>
+              )
             ))}
             {busy && <div className="line"><span className="dot running" /> thinking…</div>}
             {tasks.length > 0 && (

@@ -36,12 +36,13 @@ function group(events: AgentEvent[]): (AgentEvent | Item)[] {
   return out;
 }
 
-export function Transcript({ session, events, onAnswer, onUndo, onRerun }: {
+export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }: {
   session: SessionSummary;
   events: AgentEvent[];
   onAnswer: (a: "yes" | "no" | "always", approvalId: string) => void;
   onUndo: () => void;
   onRerun?: () => void;
+  onAsk?: () => void;
 }) {
   const lastApproval = [...events].reverse().find((e) => e.kind === "approval");
   const pending = session.status === "waiting" && lastApproval &&
@@ -116,6 +117,11 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun }: {
                 {e.data.status === "interrupted" && onRerun && (
                   <button className="btn" onClick={onRerun} title="Starts a new task with the same request; nothing from the interrupted run is replayed">
                     Run again
+                  </button>
+                )}
+                {onAsk && (
+                  <button className="btn" onClick={onAsk} title="Opens a chat about this task. The chat cannot read files or run anything">
+                    Ask about this task
                   </button>
                 )}
                 {e.data.status !== "done" && <span style={{ width: "100%" }}>{e.message}</span>}

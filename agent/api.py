@@ -85,6 +85,42 @@ def health() -> dict[str, Any]:
             "history": manager.history_status()}
 
 
+@router.get("/diagnostics")
+def diagnostics() -> dict[str, Any]:
+    """One screen of health checks for the user (v0.6). Contains no keys, tokens or file contents."""
+    import platform
+    import sys
+    from pathlib import Path
+    s = settings_store.load()
+    checks: list[dict[str, Any]] = []
+    hist = manager.history_status()
+    checks.append({"name": "history", "status": "ok" if hist["ok"] else "error",
+                   "detail": "saved history is working" if hist["ok"] else hist["error"],
+                   "can_restore": bool(hist.get("backup"))})
+    st = manager.store
+    if st is None:
+        checks.append({"name": "audit log", "status": "error", "detail": "history is not available"})
+    else:
+        v = st.verify_audit()
+        checks.append({"name": "audit log", "status": "ok" if v.get("ok") else "error",
+                       "detail": f"chain intact ({v.get('rows', 0)} entries)" if v.get("ok")
+                       else f"chain broken at entry {v.get('first_bad_id')}"})
+    if s.provider == "ollama":
+        h = ollama_admin.health()
+        checks.append({"name": "model source", "status": "ok" if h.get("ok") else "error",
+                       "detail": "Ollama running" if h.get("ok") else "Ollama is not reachable"})
+    else:
+        checks.append({"name": "model source", "status": "ok" if s.base_url or s.provider else "warn",
+                       "detail": f"{s.provider}" + (" (remote allowed)" if s.allow_remote else "")})
+    checks.append({"name": "model", "status": "ok" if s.model else "warn", "detail": s.model or "no model chosen"})
+    ws = Path(s.workspace) if s.workspace else None
+    checks.append({"name": "project folder", "status": "ok" if ws and ws.is_dir() else "warn",
+                   "detail": "set and found" if ws and ws.is_dir() else ("not found" if ws else "not set")})
+    return {"checks": checks,
+            "system": {"os": f"{platform.system()} {platform.release()}", "python": platform.python_version(),
+                       "packaged": bool(getattr(sys, "frozen", False))}}
+
+
 @router.post("/recovery/restore-backup")
 def restore_backup() -> dict[str, Any]:
     """After a failed history migration, restore the backup written before it (no client-supplied paths)."""
@@ -300,6 +336,19 @@ def promote_conversation(cid: str) -> dict[str, Any]:
         return _chat().draft_task(cid, settings_store.load())
     except ValueError as exc:
         raise _bad(exc) from exc
+
+
+@router.post("/sessions/{sid}/ask")
+def ask_about_task(sid: str) -> dict[str, Any]:
+    """Open a chat about a finished task; the chat has no tools (OMNI-CHAT-006)."""
+    try:
+        return _chat().ask_about_task(sid)
+    except KeyError as exc:
+        raise HTTPException(404, "task not found") from exc
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @router.get("/history")

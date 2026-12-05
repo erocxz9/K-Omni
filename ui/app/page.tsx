@@ -10,6 +10,7 @@ import { ChatView } from "@/components/ChatView";
 import { PromoteDialog } from "@/components/PromoteDialog";
 import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
+import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
 import { MetricsBar } from "@/components/MetricsBar";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -23,6 +24,7 @@ export default function Home() {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [task, setTask] = useState("");
   const [showSettings, setShowSettings] = useState(false);
+  const [showDiag, setShowDiag] = useState(false);
   const [toast, setToast] = useState("");
   const [backendDown, setBackendDown] = useState(false);
   const [view, setView] = useState<"tasks" | "chat">("tasks");
@@ -223,6 +225,7 @@ export default function Home() {
             {settings?.provider && settings.provider !== "ollama" ? `${settings.provider} · ` : ""}{settings?.model || "no model"}
           </span>
           <span className="spacer" />
+          <button className="iconbtn" onClick={() => setShowDiag(true)} aria-label="Diagnostics" title="Diagnostics">🩺</button>
           <button className="iconbtn" onClick={openSettings} aria-label="Settings" title="Settings">⚙</button>
         </div>
       </aside>
@@ -260,6 +263,10 @@ export default function Home() {
             <Transcript session={current} events={events}
               onAnswer={async (a, approvalId) => { try { await api.answer(current.id, a, approvalId); } catch (e) { flash((e as Error).message); } }}
               onRerun={() => { setTask(current.task); flash("Review the request, then press Enter to run it again"); }}
+              onAsk={async () => {
+                try { const c = await api.askAboutTask(current.id); setCurrentChat(c); setView("chat"); refreshConversations(chatSearch); }
+                catch (e) { flash((e as Error).message); }
+              }}
               onUndo={async () => {
                 try { const r = await api.undo(current.id); flash(`Restored ${r.restored.length} file(s)`); await open(current.id); }
                 catch (e) { flash((e as Error).message); }
@@ -316,6 +323,7 @@ export default function Home() {
         </>)}
       </main>
 
+      {showDiag && <DiagnosticsDrawer onClose={() => setShowDiag(false)} />}
       {showSettings && settings && (
         <SettingsDrawer settings={settings} models={models} health={health}
           onSave={saveSettings} onClose={() => setShowSettings(false)} onModelsChanged={refreshModels} />

@@ -53,9 +53,9 @@ Then run, in this order:
   - UI build OK.
   - Checked in the real UI with a scripted model on a fresh database: chat, reload (saved), *Turn into task* dialog, Start → task ran and linked back.
 - **Next in v0.6:**
-  - ask about a finished task without execution rights (CHAT-006)
+  - ~~ask about a finished task without execution rights (CHAT-006)~~ done in v0.6 part 2
   - the access summary inside running tasks (CHAT-005)
-  - first-run wizard and diagnostics screen (with the restore button)
+  - first-run wizard (the diagnostics screen with the restore button is done in v0.6 part 2)
   - app icon, menu and single instance
   - tray and notifications
   - companion prototype
@@ -95,3 +95,16 @@ Then run, in this order:
   - Linux
 - **Design issue noted, not changed:** a task waiting for approval holds the one-model lock, so other tasks and chat wait.
   Releasing the lock during approvals needs a decision on the 8 GB one-model rule.
+
+## v0.6 part 2 (2026-12-05)
+- **CHAT-006, done:**
+  - "Ask about this task" on any finished task opens a chat whose first stored message (role `task_context`) holds the task record: request, status, summary, changed files and recent events.
+  - The record goes into the system prompt as data. The chat still gets no tools.
+  - Running tasks are refused (400), unknown ones return 404.
+- **Diagnostics screen, done:**
+  - `GET /api/agent/diagnostics` reports history, audit chain, model source, model and project folder, plus OS and Python. It holds no keys.
+  - Restore button (only after a failed upgrade), Copy report, Check again.
+- **Tests:** `tests/test_v06_ask_task.py` (4).
+  - With a real Python on PATH: full suite 197 passed, 1 skipped. Without one, 3 benchmark/API tests skip their test runs and fail; this is environmental and happens on unchanged code too.
+  - `test_api_reports_history_error_and_restores` failed once in one full run and passed on re-runs (flaky; to investigate).
+- **Left in v0.6:** CHAT-005 access summary, first-run wizard, icon/menu/single instance, tray and notifications, companion prototype.

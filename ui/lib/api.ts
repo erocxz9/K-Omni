@@ -20,7 +20,9 @@ export interface Settings {
 }
 
 export interface Conversation { id: string; title: string; created: number; updated: number; archived: number }
-export interface ChatMessage { seq: number; role: "user" | "assistant"; content: string; model?: string; time: number }
+export interface DiagnosticCheck { name: string; status: "ok" | "warn" | "error"; detail: string; can_restore?: boolean }
+export interface Diagnostics { checks: DiagnosticCheck[]; system: { os: string; python: string; packaged: boolean } }
+export interface ChatMessage { seq: number; role: "user" | "assistant" | "task_context"; content: string; model?: string; time: number }
 export interface TaskDraft {
   task: string; conversation_id: string; workspace: string; mode: Mode; model: string; provider: string;
 }
@@ -128,6 +130,7 @@ export const api = {
   renameConversation: (id: string, title: string) =>
     call<Conversation>(`conversations/${id}/rename`, { method: "POST", body: JSON.stringify({ title }) }),
   archiveConversation: (id: string) => call<Conversation>(`conversations/${id}/archive`, { method: "POST" }),
+  askAboutTask: (id: string) => call<Conversation>(`sessions/${id}/ask`, { method: "POST" }),
   promote: (id: string) => call<TaskDraft>(`conversations/${id}/promote`, { method: "POST" }),
   answer: (id: string, answer: "yes" | "no" | "always", approvalId: string) =>
     call(`sessions/${id}/approval`, { method: "POST", body: JSON.stringify({ answer, approval_id: approvalId }) }),
@@ -140,6 +143,8 @@ export const api = {
   runtime: () => call<Runtime>("runtime"),
   gpuPlan: (model: string, numCtx: number) =>
     call<GpuPlan>(`runtime/plan?model=${encodeURIComponent(model)}&num_ctx=${numCtx}`),
+  diagnostics: () => call<Diagnostics>("diagnostics"),
+  restoreBackup: () => call<{ restored: boolean; previous_file_kept_as: string }>("recovery/restore-backup", { method: "POST" }),
   capabilities: () => call<{ folder_picker: boolean }>("capabilities"),
   pickFolder: () => call<{ folder: string | null }>("pick-folder", { method: "POST" }).then((r) => r.folder),
 };

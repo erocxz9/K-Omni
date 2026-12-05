@@ -9,6 +9,10 @@
   task can access (project folder, approval mode, model, always-blocked actions). Nothing starts until you press
   *Start task*. The task links back to its chat, and the chat lists the tasks made from it.
 - Database migration v4 (conversations, messages, task → chat link).
+### Added (v0.6 part 2)
+- **Ask about this task:** a finished task's summary card opens a chat about it. The chat sees the task record but still cannot read files or run anything (OMNI-CHAT-006).
+- **Diagnostics screen** (🩺 in the sidebar): checks history, audit log, model source, model and project folder. Includes Copy report (no keys or file contents) and a Restore history button after a failed upgrade.
+
 ### Fixed (found by testing the packaged exe)
 - **Critical: in the packaged app, `python` meant OMNI itself.** Test commands such as `python -m pytest` would have
   started another copy of OMNI instead of running the tests (present since the first packaged release). The app now
