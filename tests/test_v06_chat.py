@@ -12,6 +12,7 @@ from agent import api as api_mod
 from agent.llm import ChatReply, ToolCall
 from agent.service import SessionManager
 from agent.store import Store
+from tests.conftest import AUTH
 
 
 class Recorder:
@@ -45,7 +46,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(api_mod, "manager", manager)
     app = FastAPI()
     app.include_router(api_mod.router)
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers=AUTH)
     c.put("/api/agent/settings", json={"model": "m:1", "workspace": str(project), "mode": "ask"})
     return c, project, manager
 

@@ -1,11 +1,6 @@
 $ErrorActionPreference = "Stop"
 $RepoDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$Url = "http://127.0.0.1:8090"
-
-$Listening = Test-NetConnection -ComputerName 127.0.0.1 -Port 8090 -InformationLevel Quiet -WarningAction SilentlyContinue
-if (-not $Listening) {
-    Start-Process -FilePath "uv" -ArgumentList "run", "uvicorn", "dashboard.app:app", "--host", "127.0.0.1", "--port", "8090" -WorkingDirectory $RepoDir -WindowStyle Hidden
-    Start-Sleep -Seconds 2
-}
-Start-Process $Url
-Write-Host "OMNI Control Plane available at $Url"
+# Starts OMNI from source through scripts/start.py, which creates the per-launch token and serves only the
+# token-protected agent API (SEC-01). The legacy control plane is no longer started.
+Set-Location $RepoDir
+& uv run --python 3.12 python scripts/start.py @args

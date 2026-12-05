@@ -126,12 +126,8 @@ def build_app(token: str):
 
 def agent_api():
     """Only the agent API (/api/agent/*). The legacy control plane (dashboard.app, litellm) is not part of the app."""
-    from fastapi import FastAPI
-
-    from agent.api import router  # imported after the token is set
-    api = FastAPI(title="OMNI", docs_url=None, redoc_url=None, openapi_url=None)
-    api.include_router(router)
-    return api
+    from agent.app import create_app  # imported after the token is set; same app as the source run (SEC-01)
+    return create_app()
 
 
 def serve(port: int, token: str):

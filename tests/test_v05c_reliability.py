@@ -73,7 +73,7 @@ def test_api_reports_history_error_and_restores(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setattr(api, "manager", SessionManager(store=Store))
     app = FastAPI()
     app.include_router(api.router)
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers=AUTH)
     h = c.get("/api/agent/health").json()["history"]
     assert h["ok"] is False and "migration" in h["error"] and h["backup"]
     r = c.post("/api/agent/recovery/restore-backup")
@@ -93,7 +93,7 @@ def test_restore_endpoint_refuses_without_error(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setattr(api, "manager", SessionManager(store=Store))
     app = FastAPI()
     app.include_router(api.router)
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers=AUTH)
     assert c.post("/api/agent/recovery/restore-backup").status_code == 409
 
 
@@ -168,7 +168,7 @@ def test_audit_verify_endpoint(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(api, "manager", SessionManager(store=_audit_store(tmp_path)))
     app = FastAPI()
     app.include_router(api.router)
-    r = TestClient(app, base_url="http://127.0.0.1").get("/api/agent/audit/verify").json()
+    r = TestClient(app, base_url="http://127.0.0.1", headers=AUTH).get("/api/agent/audit/verify").json()
     assert r["ok"] is True and r["rows"] == 4
 
 
@@ -281,6 +281,7 @@ import http.server  # noqa: E402
 import threading  # noqa: E402
 
 from agent.llm import LLMCancelled, OllamaClient, post_json  # noqa: E402
+from tests.conftest import AUTH
 
 
 class _Slow(http.server.BaseHTTPRequestHandler):

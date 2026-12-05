@@ -11,6 +11,7 @@ from agent.loop import Agent
 from agent.providers import provider_list
 from agent.tools import Toolbox
 from benchmarks.fake import ScriptedLLM
+from tests.conftest import AUTH
 
 QWEN3_4B = {"qwen3.block_count": 36, "qwen3.attention.head_count_kv": 8, "qwen3.attention.key_length": 128,
             "qwen3.context_length": 40960}
@@ -101,7 +102,7 @@ def _client() -> TestClient:
     from agent.api import router
     app = FastAPI()
     app.include_router(router)
-    return TestClient(app, base_url="http://127.0.0.1")
+    return TestClient(app, base_url="http://127.0.0.1", headers=AUTH)
 
 
 def test_folder_picker_only_in_app_window() -> None:

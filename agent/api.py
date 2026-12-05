@@ -24,13 +24,26 @@ from agent.store import Store
 manager = SessionManager(store=Store)
 
 
-def require_local_client(request: Request) -> None:
-    host = (request.headers.get("host") or "").rsplit(":", 1)[0].lower()
+def check_local_request(host_header: str | None, token_header: str | None) -> tuple[int, str] | None:
+    """Fail-closed check shared by every OMNI HTTP surface (SEC-01). Returns (status, reason) to refuse, else None.
+
+    Order: a non-loopback Host is refused (403); a server started without OMNI_API_TOKEN refuses everything (503)
+    instead of serving unauthenticated; a missing or wrong X-OMNI-Token is refused (401)."""
+    host = (host_header or "").rsplit(":", 1)[0].lower()
     if host not in LOOPBACK_HOSTS:
-        raise HTTPException(403, "requests must target a loopback host")
+        return 403, "requests must target a loopback host"
     expected = os.environ.get("OMNI_API_TOKEN", "")
-    if expected and not hmac.compare_digest(request.headers.get("x-omni-token", ""), expected):
-        raise HTTPException(401, "missing or wrong X-OMNI-Token")
+    if not expected:
+        return 503, "OMNI_API_TOKEN is not set, so this server refuses all requests; start OMNI with its launcher"
+    if not hmac.compare_digest((token_header or "").encode("utf-8"), expected.encode("utf-8")):
+        return 401, "missing or wrong X-OMNI-Token"
+    return None
+
+
+def require_local_client(request: Request) -> None:
+    refused = check_local_request(request.headers.get("host"), request.headers.get("x-omni-token"))
+    if refused:
+        raise HTTPException(*refused)
 
 
 router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)])

@@ -69,6 +69,7 @@ def test_cross_platform_launchers_exist_and_valid_utf8() -> None:
     ps1_script = (repo / "scripts" / "launch_gui.ps1").read_text(encoding="utf-8")
     desktop_file = (repo / "scripts" / "omni-gui.desktop").read_text(encoding="utf-8")
 
-    assert "127.0.0.1:8090" in sh_script
-    assert "127.0.0.1:8090" in ps1_script
+    # SEC-01: the launchers go through scripts/start.py (per-launch token, agent-only backend), not dashboard.app
+    assert "scripts/start.py" in sh_script and "dashboard.app" not in sh_script
+    assert "scripts/start.py" in ps1_script and "dashboard.app" not in ps1_script
     assert "Exec=" in desktop_file

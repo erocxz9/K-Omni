@@ -17,19 +17,22 @@ from mcp_servers.desktop_ops.server import (
     list_listening_ports,
 )
 
-from agent.api import LOOPBACK_HOSTS, router as agent_router
+from agent.api import check_local_request, router as agent_router
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-app = FastAPI(title="OMNI Local Control Plane")
+# Legacy control plane (D-037). No OMNI launcher starts it any more (SEC-01); if it is started by hand, every
+# route, including the HTML page and /docs, needs a loopback Host and the per-launch token, and nothing is served
+# when OMNI_API_TOKEN is unset.
+app = FastAPI(title="OMNI Local Control Plane (legacy)", docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.middleware("http")
-async def loopback_only(request: Request, call_next):
-    """Reject requests whose Host is not loopback (blocks DNS-rebinding access to legacy endpoints)."""
-    host = (request.headers.get("host") or "").rsplit(":", 1)[0].lower()
-    if host and host not in LOOPBACK_HOSTS and host != "testserver":
-        return JSONResponse({"detail": "requests must target a loopback host"}, status_code=403)
+async def require_token(request: Request, call_next):
+    """Fail-closed: the same Host and token check as the agent API, applied to every legacy route (SEC-01)."""
+    refused = check_local_request(request.headers.get("host"), request.headers.get("x-omni-token"))
+    if refused:
+        return JSONResponse({"detail": refused[1]}, status_code=refused[0])
     return await call_next(request)
 
 

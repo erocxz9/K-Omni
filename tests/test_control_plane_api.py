@@ -4,6 +4,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from dashboard.app import app
 from learning.traces.collector import TraceCollector
+from tests.conftest import AUTH
 
 
 def _mock_plan_llm(**_):
@@ -19,7 +20,7 @@ def _mock_plan_llm(**_):
 
 
 def test_dashboard_status_and_build_endpoints(tmp_path) -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     home = client.get("/")
     assert home.status_code == 200
     assert "OMNI" in home.text
@@ -37,7 +38,7 @@ def test_dashboard_status_and_build_endpoints(tmp_path) -> None:
 
 def test_plan_approve_and_sse_stream_lifecycle(tmp_path) -> None:
     db_file = str(tmp_path / "tasks.db")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
 
     with (
         patch("litellm.completion", side_effect=_mock_plan_llm),
@@ -75,7 +76,7 @@ def test_plan_approve_and_sse_stream_lifecycle(tmp_path) -> None:
 
 def test_plan_rejection_flow(tmp_path) -> None:
     db_file = str(tmp_path / "tasks_reject.db")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
 
     with patch("litellm.completion", side_effect=_mock_plan_llm):
         task = client.post(
@@ -95,7 +96,7 @@ def test_plan_rejection_flow(tmp_path) -> None:
 
 def test_model_override_and_approved_steps_forwarded_to_pipeline(tmp_path) -> None:
     db_file = str(tmp_path / "tasks_fwd.db")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
 
     with patch("litellm.completion", side_effect=_mock_plan_llm):
         plan_resp = client.post(
@@ -135,7 +136,7 @@ def test_model_override_and_approved_steps_forwarded_to_pipeline(tmp_path) -> No
 
 
 def test_codex_dark_gui_renders_all_panels() -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     resp = client.get("/")
     assert resp.status_code == 200
     html = resp.text
@@ -155,7 +156,7 @@ def test_workspace_inspector_endpoint(tmp_path) -> None:
     (ws / ".git").mkdir()
     (ws / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     resp = client.get("/api/workspace", params={"workspace_dir": str(ws)})
     assert resp.status_code == 200
     assert resp.json() == {"files": ["scanner/Dockerfile"]}
@@ -163,7 +164,7 @@ def test_workspace_inspector_endpoint(tmp_path) -> None:
 
 def test_companion_pet_and_qwen_model_flexibility(monkeypatch) -> None:
     from learning.eval.benchmark import load_gateway_model
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     html = client.get("/").text
     assert 'id="companion-pet"' in html
     assert "qwen3.5:2b" in html
@@ -175,7 +176,7 @@ def test_companion_pet_and_qwen_model_flexibility(monkeypatch) -> None:
 
 
 def test_gui_feedback_and_self_build_endpoints(tmp_path) -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     dpo_file = tmp_path / "dpo.jsonl"
 
     fb = client.post(
@@ -203,7 +204,7 @@ def test_gui_feedback_and_self_build_endpoints(tmp_path) -> None:
 
 
 def test_desktop_telemetry_endpoint_and_ui_card(tmp_path) -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     html = client.get("/").text
     assert 'id="desktop-telemetry"' in html
     assert "/api/desktop" in html
@@ -227,7 +228,7 @@ def test_distill_and_export_dpo_bundle_endpoint(tmp_path) -> None:
     collector.record_trace("va-tool", "Build VA", "FROM kali\nRUN fail", success=False, error_log="err")
     collector.record_trace("va-tool", "Build VA", "FROM kali\nRUN ok", success=True)
 
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     resp = client.post(
         "/api/distill",
         params={
@@ -244,7 +245,7 @@ def test_distill_and_export_dpo_bundle_endpoint(tmp_path) -> None:
 
 
 def test_skills_library_list_and_create(tmp_path) -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     skills_dir = tmp_path / "skills"
     save_resp = client.post(
         "/api/skills",
@@ -262,7 +263,7 @@ def test_skills_library_list_and_create(tmp_path) -> None:
 
 
 def test_connectors_and_plugins_registry(tmp_path) -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     db_file = tmp_path / "ext.db"
     initial = client.get("/api/connectors", params={"db_path": str(db_file)}).json()["connectors"]
     ids = {c["id"] for c in initial}
@@ -278,7 +279,7 @@ def test_connectors_and_plugins_registry(tmp_path) -> None:
 
 
 def test_model_catalog_and_gateway_selection(tmp_path) -> None:
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers=AUTH)
     cfg_file = tmp_path / "litellm_config.yaml"
     sel_resp = client.post(
         "/api/models/select",

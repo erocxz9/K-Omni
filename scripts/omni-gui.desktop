@@ -2,7 +2,7 @@
 Type=Application
 Name=OMNI
 Comment=Local Autonomous AI & DevSecOps Desktop Application
-Exec=/usr/bin/env bash -c 'cd "$HOME/omni" && if [ -x ./dist/omni/omni ]; then ./dist/omni/omni; else uv run --python 3.12 python omni_app.py; fi'
+Exec=/usr/bin/env bash -c 'cd "$HOME/omni" && if [ -x ./dist/omni/omni ]; then ./dist/omni/omni; else uv run --python 3.12 python scripts/start.py; fi'
 Icon=utilities-terminal
 Terminal=false
 Categories=Development;Security;

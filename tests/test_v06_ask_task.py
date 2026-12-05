@@ -8,6 +8,7 @@ from agent.chat import ChatService, TASK_CONTEXT_ROLE
 from agent.llm import ChatReply
 from agent.service import SessionManager
 from agent.store import Store
+from tests.conftest import AUTH
 
 
 class Recorder:
@@ -82,7 +83,7 @@ def test_diagnostics_reports_checks_without_secrets(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(api_mod, "manager", SessionManager(client_factory=Recorder, store=Store))
     app = FastAPI()
     app.include_router(api_mod.router)
-    c = TestClient(app, base_url="http://127.0.0.1")
+    c = TestClient(app, base_url="http://127.0.0.1", headers=AUTH)
     r = c.get("/api/agent/diagnostics")
     assert r.status_code == 200
     d = r.json()
@@ -102,7 +103,7 @@ def _api_client(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(api_mod, "manager", SessionManager(client_factory=Recorder, store=Store))
     app = FastAPI()
     app.include_router(api_mod.router)
-    return TestClient(app, base_url="http://127.0.0.1")
+    return TestClient(app, base_url="http://127.0.0.1", headers=AUTH)
 
 
 def test_setup_is_needed_on_a_fresh_install_and_reports_hardware(tmp_path: Path, monkeypatch) -> None:
