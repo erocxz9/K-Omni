@@ -10,6 +10,7 @@ from agent import api as api_mod
 from agent import settings as st
 from agent.llm import ChatReply, ToolCall
 from agent.service import SessionManager
+from tests.conftest import AUTH
 
 TOKEN = "test-token"
 
@@ -42,7 +43,7 @@ def env(tmp_path, monkeypatch):
     manager = SessionManager(client_factory=ScriptedLLM)
     monkeypatch.setattr(api_mod, "manager", manager)
     from dashboard.app import app
-    client = TestClient(app, base_url="http://127.0.0.1:8090", headers={"X-OMNI-Token": TOKEN})
+    client = TestClient(app, base_url="http://127.0.0.1:8090", headers={**AUTH, "x-omni-token": TOKEN})  # + session (SEC-02)
     return client, project, manager
 
 

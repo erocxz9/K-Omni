@@ -37,11 +37,14 @@ def _hostname(host: str) -> str:
     return host.split(":")[0]
 
 
-def refusal(headers: dict[str, str]) -> str | None:
-    """Same rules as ui/app/api/[...path]/route.ts."""
+def refusal(headers: dict[str, str], port: int | None = None) -> str | None:
+    """Same rules as ui/app/api/[...path]/route.ts. With the server's port known, the Host must name exactly that
+    port (SEC-02). These checks stop web pages; the session cookie (agent/session_auth.py) stops local programs."""
     host = headers.get("host", "")
     if _hostname(host).lower() not in LOOPBACK:
         return "requests must target a loopback host"
+    if port is not None and host[len(_hostname(host)):] != f":{port}":
+        return "requests must target this OMNI port"
     site = headers.get("sec-fetch-site")
     if site and site not in ("same-origin", "none"):
         return "cross-site requests are not allowed"
@@ -56,8 +59,8 @@ def refusal(headers: dict[str, str]) -> str | None:
 class DesktopApp:
     """ASGI wrapper: /api/* -> token-protected /api/agent/*, everything else -> static UI."""
 
-    def __init__(self, api_app, static_dir: Path, token: str) -> None:
-        self.api, self.static_dir, self.token = api_app, static_dir, token.encode()
+    def __init__(self, api_app, static_dir: Path, token: str, port: int | None = None) -> None:
+        self.api, self.static_dir, self.token, self.port = api_app, static_dir, token.encode(), port
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
@@ -69,7 +72,7 @@ class DesktopApp:
             return await self.api(scope, receive, send)  # direct calls still need the token, which the page lacks
         if path.startswith("/api/"):
             headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-            why = refusal(headers)
+            why = refusal(headers, self.port)
             rest = path[len("/api/"):]
             if why or any(p in ("..", ".") or "\\" in p for p in rest.split("/")):
                 return await _json(send, 403 if why else 400, why or "bad path")
@@ -119,9 +122,16 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def build_app(token: str):
+def build_app(token: str, port: int | None = None):
     os.environ["OMNI_API_TOKEN"] = token
-    return DesktopApp(agent_api(), ui_dir(), token)
+    return DesktopApp(agent_api(), ui_dir(), token, port)
+
+
+def launch_url(port: int) -> str:
+    """The URL for the app window: carries a fresh single-use launch code that the page trades for its session
+    cookie (SEC-02). Only this process creates codes; it is never printed or logged."""
+    from agent import session_auth
+    return f"http://127.0.0.1:{port}/?launch={session_auth.sessions.issue_launch_code()}"
 
 
 def agent_api():
@@ -132,7 +142,7 @@ def agent_api():
 
 def serve(port: int, token: str):
     import uvicorn
-    server = uvicorn.Server(uvicorn.Config(build_app(token), host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(build_app(token, port), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     for _ in range(200):
@@ -222,7 +232,12 @@ def main(argv: list[str] | None = None) -> int:
         import json
         import urllib.request
         page = urllib.request.urlopen(url + "/", timeout=10).read()
-        health = json.loads(urllib.request.urlopen(url + "/api/health", timeout=30).read())
+        code = launch_url(port).rsplit("=", 1)[1]
+        start = urllib.request.Request(url + "/api/session/start", data=json.dumps({"code": code}).encode(),
+                                       headers={"content-type": "application/json", "x-omni-request": "1"})
+        cookie = urllib.request.urlopen(start, timeout=10).headers["set-cookie"].split(";", 1)[0]
+        req = urllib.request.Request(url + "/api/health", headers={"cookie": cookie})
+        health = json.loads(urllib.request.urlopen(req, timeout=30).read())
         print(json.dumps({"ok": b"<html" in page.lower(), "ollama": health.get("ollama")}, default=str))
         server.should_exit = True
         return 0
@@ -235,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         import webview  # type: ignore[import-not-found]
 
         from agent import desktop_bridge
-        window = webview.create_window("OMNI", url, width=1280, height=840, min_size=(820, 560))
+        window = webview.create_window("OMNI", launch_url(port), width=1280, height=840, min_size=(820, 560))
         desktop_bridge.set_folder_picker(window_folder_picker(window))
         webview.start()
         desktop_bridge.set_folder_picker(None)
@@ -243,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_window:
             print(f"[WARN] app window unavailable ({exc}); opening the browser", flush=True)
             explain_missing_window(str(exc))
-        webbrowser.open(url)
+        webbrowser.open(launch_url(port))
         print("[INFO] press Ctrl+C to stop OMNI", flush=True)
         try:
             while True:

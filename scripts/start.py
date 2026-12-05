@@ -100,11 +100,17 @@ def main() -> int:
         say("ERR", "npm not found; install Node.js 20+ and run scripts/bootstrap")
         return 1
 
-    env = child_env(OMNI_API_TOKEN=secrets.token_urlsafe(32), OMNI_BACKEND_PORT=str(args.backend_port))
+    env = child_env(OMNI_API_TOKEN=secrets.token_urlsafe(32), OMNI_BACKEND_PORT=str(args.backend_port),
+                    OMNI_UI_PORT=str(args.port))
+    # SEC-02: a single-use launch code for the window's session cookie. Only the backend gets it (to accept it)
+    # and only the window URL carries it; the UI server never sees it. It is not printed.
+    launch_code = secrets.token_urlsafe(32)
+    env.pop("OMNI_LAUNCH_CODE", None)  # never inherited by the UI server
+    backend_env = {**env, "OMNI_LAUNCH_CODE": launch_code}
     procs: list[subprocess.Popen] = []
     try:
         say("INFO", f"starting backend on 127.0.0.1:{args.backend_port}")
-        procs.append(subprocess.Popen(backend_cmd(args.backend_port), cwd=str(ROOT), env=env, shell=False))
+        procs.append(subprocess.Popen(backend_cmd(args.backend_port), cwd=str(ROOT), env=backend_env, shell=False))
         if not wait_port(args.backend_port, procs[0], 60):
             say("ERR", "backend did not start; run scripts/doctor.py")
             return 1
@@ -115,7 +121,7 @@ def main() -> int:
             return 1
         url = f"http://127.0.0.1:{args.port}"
         say("OK", f"OMNI is running at {url}")
-        open_window(url, not args.no_window)
+        open_window(f"{url}/?launch={launch_code}", not args.no_window)
     except KeyboardInterrupt:
         pass
     finally:

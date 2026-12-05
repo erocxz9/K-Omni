@@ -29,6 +29,7 @@ export default function Home() {
   const [setupInfo, setSetupInfo] = useState<SetupInfo | null>(null);
   const [toast, setToast] = useState("");
   const [backendDown, setBackendDown] = useState(false);
+  const [noSession, setNoSession] = useState(false);   // page opened without the launcher's code (SEC-02)
   const [view, setView] = useState<"tasks" | "chat">("tasks");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentChat, setCurrentChat] = useState<Conversation | null>(null);
@@ -99,8 +100,10 @@ export default function Home() {
         const su = await api.setup().catch(() => null);
         if (su?.needed) setSetupInfo(su);   // first run: the wizard (OMNI-DESK-010)
         else if ((!h.settings.model && h.settings.provider !== "anthropic") || !h.settings.workspace) setShowSettings(true);
-      } catch {
+      } catch (e) {
+        if (/session/i.test((e as Error).message)) setNoSession(true);
         setBackendDown(true);
+        return;
       }
       await Promise.all([refreshModels(), refreshSessions(), refreshConversations()]);
     })();
@@ -260,8 +263,14 @@ export default function Home() {
         <div className="scroll" ref={scrollRef}>
           {backendDown ? (
             <div className="empty">
-              <h1>OMNI backend is not running</h1>
-              <div className="hint">Start OMNI with <code>python scripts/start.py</code>.</div>
+              {noSession ? (<>
+                <h1>This window is not signed in to OMNI</h1>
+                <div className="hint">For your safety OMNI only answers the window its launcher opened. Close this
+                  page and start OMNI again (the OMNI app, or <code>python scripts/start.py</code>).</div>
+              </>) : (<>
+                <h1>OMNI backend is not running</h1>
+                <div className="hint">Start OMNI with <code>python scripts/start.py</code>.</div>
+              </>)}
             </div>
           ) : current ? (
             <Transcript session={current} events={events}

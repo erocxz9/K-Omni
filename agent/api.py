@@ -12,10 +12,10 @@ from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from agent import ollama_admin, settings as settings_store
+from agent import ollama_admin, session_auth, settings as settings_store
 from agent.service import ApprovalMismatch, SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -40,10 +40,21 @@ def check_local_request(host_header: str | None, token_header: str | None) -> tu
     return None
 
 
+SESSION_START_PATH = "/api/agent/session/start"
+
+
 def require_local_client(request: Request) -> None:
+    """Every request: loopback Host and backend token (SEC-01), then a browser session (SEC-02, R-1), then the
+    X-OMNI-Request header on state-changing methods. Only /session/start works without a session: it turns the
+    launcher's single-use code into one."""
     refused = check_local_request(request.headers.get("host"), request.headers.get("x-omni-token"))
     if refused:
         raise HTTPException(*refused)
+    if request.url.path.rstrip("/") != SESSION_START_PATH:
+        if not session_auth.sessions.check(request.cookies.get(session_auth.COOKIE)):
+            raise HTTPException(401, "no OMNI session: open OMNI from its launcher")
+    if request.method not in ("GET", "HEAD") and request.headers.get(session_auth.REQUEST_HEADER) != "1":
+        raise HTTPException(403, "missing X-OMNI-Request header")
 
 
 router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)])
@@ -91,6 +102,30 @@ class PullIn(BaseModel):
 
 def _bad(exc: Exception) -> HTTPException:
     return HTTPException(400, str(exc))
+
+
+class SessionStartIn(BaseModel):
+    code: str = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/session/start")
+def session_start(body: SessionStartIn) -> JSONResponse:
+    """Redeem the launcher's single-use code for an HttpOnly, SameSite=Strict session cookie (SEC-02)."""
+    sid = session_auth.sessions.redeem(body.code)
+    if sid is None:
+        raise HTTPException(401, "launch code is invalid, used or expired: open OMNI from its launcher")
+    return JSONResponse({"ok": True}, headers={"set-cookie": session_auth.cookie_header(sid)})
+
+
+@router.post("/session/end")
+def session_end(request: Request) -> JSONResponse:
+    session_auth.sessions.end(request.cookies.get(session_auth.COOKIE))
+    return JSONResponse({"ok": True}, headers={"set-cookie": session_auth.clear_cookie_header()})
+
+
+@router.get("/session")
+def session_status() -> dict[str, Any]:
+    return {"ok": True}
 
 
 @router.get("/health")

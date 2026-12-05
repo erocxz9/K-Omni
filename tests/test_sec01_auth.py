@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.conftest import AUTH
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "sec01-test-token-0123456789"
@@ -142,7 +143,7 @@ def test_authenticated_agent_operations_still_work(monkeypatch, tmp_path) -> Non
     monkeypatch.setattr(api_mod, "manager", SessionManager(client_factory=Fake, store=Store))
     proj = tmp_path / "proj"
     proj.mkdir()
-    c = TestClient(_source_app(), base_url="http://127.0.0.1:8090", headers={"x-omni-token": TOKEN})
+    c = TestClient(_source_app(), base_url="http://127.0.0.1:8090", headers={**AUTH, "x-omni-token": TOKEN})  # + session
     assert c.get("/api/agent/health").status_code == 200
     assert c.put("/api/agent/settings", json={"model": "m:1", "workspace": str(proj), "mode": "ask"}).status_code == 200
     assert c.get("/api/agent/diagnostics").status_code == 200

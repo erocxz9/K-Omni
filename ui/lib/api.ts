@@ -112,10 +112,35 @@ export interface Health {
   settings: Settings;
 }
 
+// SEC-02: the launcher opens this page as /?launch=<single-use code>. Before any other API call the page trades the
+// code for its session cookie (HttpOnly, SameSite=Strict: scripts cannot read it) and removes the code from the URL.
+// Every request also carries X-OMNI-Request, which the backend requires on state-changing calls.
+const OMNI_HEADERS = { "X-OMNI-Request": "1" };
+let sessionReady: Promise<void> | null = null;
+
+export function ensureSession(): Promise<void> {
+  if (!sessionReady) {
+    sessionReady = (async () => {
+      if (typeof window === "undefined") return;
+      const code = new URLSearchParams(window.location.search).get("launch");
+      if (!code) return;   // reloads keep the cookie; the code was single-use anyway
+      window.history.replaceState(null, "", window.location.pathname);
+      await fetch("/api/session/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...OMNI_HEADERS },
+        body: JSON.stringify({ code }),
+        cache: "no-store",
+      }).catch(() => undefined);
+    })();
+  }
+  return sessionReady;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  await ensureSession();
   const res = await fetch(`/api/${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...OMNI_HEADERS, ...(init?.headers ?? {}) },
     cache: "no-store",
   });
   const body = await res.json().catch(() => ({}));
@@ -192,18 +217,18 @@ export async function readSSE(res: Response, onData: (data: unknown) => void, si
 }
 
 export function streamEvents(id: string, after: number, onEvent: (e: AgentEvent) => void, signal: AbortSignal) {
-  return fetch(`/api/sessions/${id}/events?after=${after}`, { signal, cache: "no-store" }).then((res) =>
+  return ensureSession().then(() => fetch(`/api/sessions/${id}/events?after=${after}`, { signal, cache: "no-store" })).then((res) =>
     readSSE(res, (d) => onEvent(d as AgentEvent), signal),
   );
 }
 
 export function pullModel(name: string, onProgress: (p: Record<string, unknown>) => void, signal?: AbortSignal) {
-  return fetch("/api/models/pull", {
+  return ensureSession().then(() => fetch("/api/models/pull", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...OMNI_HEADERS },
     body: JSON.stringify({ name }),
     signal,
-  }).then(async (res) => {
+  })).then(async (res) => {
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail ?? `HTTP ${res.status}`);

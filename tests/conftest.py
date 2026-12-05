@@ -1,7 +1,8 @@
 import pytest
 
 TEST_TOKEN = "omni-test-token"
-AUTH = {"x-omni-token": TEST_TOKEN}   # header for TestClients of the token-protected API (SEC-01)
+AUTH = {"x-omni-token": TEST_TOKEN}   # headers for TestClients of the protected API: token (SEC-01), plus a
+                                      # browser session cookie and X-OMNI-Request (SEC-02), refreshed per test
 
 
 @pytest.fixture(autouse=True)
@@ -10,6 +11,12 @@ def isolate_live_runtime_dbs(tmp_path, monkeypatch) -> None:
     iso_dir = tmp_path / "omni_test_runtime"
     iso_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("OMNI_API_TOKEN", TEST_TOKEN)  # tests that need another value set their own
+    from agent import session_auth
+    store = session_auth.SessionStore()             # a fresh in-memory session store per test (like a restart)
+    monkeypatch.setattr(session_auth, "sessions", store)
+    sid = store.redeem(store.issue_launch_code())
+    AUTH.clear()
+    AUTH.update({"x-omni-token": TEST_TOKEN, "cookie": f"{session_auth.COOKIE}={sid}", "x-omni-request": "1"})
     monkeypatch.setenv("OMNI_CONFIG_DIR", str(iso_dir / "config"))  # settings.json and omni.db stay out of %APPDATA%
     monkeypatch.setattr("core.orchestrator.planner_api.DEFAULT_TASKS_DB", iso_dir / "tasks.db", raising=False)
     monkeypatch.setattr("dashboard.app.DEFAULT_WORKSPACE", iso_dir / "workspace", raising=False)

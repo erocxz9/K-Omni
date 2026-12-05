@@ -13,6 +13,7 @@ from agent.service import Session, SessionManager
 from agent.store import MigrationError, Store
 from agent.tools import Toolbox
 from benchmarks.fake import ScriptedLLM
+from tests.conftest import AUTH
 
 V04_SCHEMA = """
 CREATE TABLE sessions (id TEXT PRIMARY KEY, task TEXT, model TEXT, workspace TEXT, status TEXT,
@@ -208,5 +209,6 @@ def test_api_rejects_foreign_origin_and_missing_token(monkeypatch) -> None:
     assert c.get("/api/agent/health", headers={"x-omni-token": "wrong"}).status_code == 401
     evil = TestClient(app, base_url="http://evil.example")
     assert evil.get("/api/agent/health", headers={"x-omni-token": "secret-token"}).status_code == 403
-    assert c.get("/api/agent/audit", headers={"x-omni-token": "secret-token"}).status_code == 200
-    json.dumps(c.get("/api/agent/audit", headers={"x-omni-token": "secret-token"}).json())
+    session = {"cookie": AUTH["cookie"]}   # SEC-02: the browser session is required too
+    assert c.get("/api/agent/audit", headers={"x-omni-token": "secret-token", **session}).status_code == 200
+    json.dumps(c.get("/api/agent/audit", headers={"x-omni-token": "secret-token", **session}).json())

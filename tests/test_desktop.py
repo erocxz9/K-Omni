@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import omni_desktop
+from tests.conftest import AUTH
 
 
 @pytest.fixture()
@@ -27,13 +28,13 @@ def test_static_ui_served(client) -> None:
 
 
 def test_proxy_adds_token(client) -> None:
-    r = client.get("/api/settings", headers={"Sec-Fetch-Site": "same-origin"})
+    r = client.get("/api/settings", headers={"Sec-Fetch-Site": "same-origin", "cookie": AUTH["cookie"]})
     assert r.status_code == 200 and "model" in r.json()
 
 
 def test_direct_agent_api_needs_token(client) -> None:
     assert client.get("/api/agent/settings").status_code == 401
-    assert client.get("/api/agent/settings", headers={"X-OMNI-Token": "tok123"}).status_code == 200
+    assert client.get("/api/agent/settings", headers={"X-OMNI-Token": "tok123", "cookie": AUTH["cookie"]}).status_code == 200
 
 
 def test_cross_site_and_foreign_host_refused(client) -> None:
