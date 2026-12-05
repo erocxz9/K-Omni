@@ -13,8 +13,12 @@
 | Workspace jail | `resolve_inside` resolves symlinks and `..`; drive root/home refused | `test_agent.py` (symlink test runs on Linux CI; skipped on Windows), `test_security.py` |
 | No shell | argv parsing, `shell=False` | `test_agent.py` |
 | Deny-list | shells, delete, network tools, package managers, `git push/reset/clean` | `test_agent.py`, `test_mcp_servers.py` |
-| Approvals | read = allow; write and command = ask (Ask), allow (Auto), deny (Read-only); test runs ask once per task (Ask), deny (Read-only) | `test_agent.py`, `test_v05_foundations.py` |
+| Approvals | read = allow; write and command = ask (Ask), allow (Auto), deny (Read-only); each exact test command asks once per task (Ask), deny (Read-only) | `test_agent.py`, `test_v05_foundations.py`, `test_v05c_reliability.py` |
+| Approval binding (v0.5c) | every approval has an `approval_id` and an `action_hash` (SHA-256 of session, tool, exact arguments, workspace); the answer must quote the pending id or it is refused (HTTP 409) and the action does not run; a changed test command asks again | `test_v05c_reliability.py` |
 | Audit log | append-only `audit` table (triggers), `/api/audit` | `test_v05_foundations.py` |
+| Audit integrity (v0.5c) | hash chain (`prev_hash`, `hash`); `GET /api/audit/verify` reports the first edited, deleted or reordered row. Limit: someone with write access to the file who recomputes the whole chain is not detected; keep the reported `head` elsewhere to detect that. Rows recorded before v0.5c are marked `legacy` | `test_v05c_reliability.py` |
+| Operation journal (v0.5c) | `op_started` is saved before each side-effecting tool and `op_finished` after it; after a crash an unmatched start is shown as "outcome unknown" and is never re-run | `test_v05c_reliability.py` |
+| Stop (v0.5c) | Stop aborts a model request in flight (connection closed) and the task ends as stopped | `test_v05c_reliability.py` |
 | Backups and undo | `.omni/backups/`, `undo_all` | `test_agent.py`, `test_agent_api.py` |
 | Local API | loopback bind, per-launch token, Host/Origin checks | `test_desktop.py`, `test_agent_api.py` |
 | Remote providers | opt-in, env-only keys, never returned | `test_v04.py`, `test_providers.py` |

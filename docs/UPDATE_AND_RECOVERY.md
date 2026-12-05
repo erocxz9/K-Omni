@@ -12,6 +12,27 @@
   | Per-project backups | `.omni/backups/` |
 - Since v0.5.0: schema versions (`PRAGMA user_version`); before an upgrade a copy `omni.db.bak-v<old>-<time>` is written next to the database; a failed migration is rolled back and the data is unchanged.
 
+## Recovery procedures (v0.5c)
+**A history-database upgrade failed.**
+- OMNI keeps running without history, and `GET /api/agent/health` shows
+  `"history": {"ok": false, "error": …, "backup": …}`.
+- Nothing was changed: a failed migration is rolled back.
+- To go back to the copy taken before the upgrade, call `POST /api/agent/recovery/restore-backup`. It:
+  - checks the backup with SQLite's integrity check
+  - swaps it in and keeps the replaced file as `omni.db.before-restore-<time>`
+  - reopens history
+- If the same app version fails again, install the previous release, which can open the restored database, and report the error.
+- An in-app button for this is planned for the v0.6 diagnostics screen.
+
+**OMNI closed while a task was running.**
+- On the next start, the task is shown as *Interrupted* and is never resumed automatically.
+- If an edit, file write or command was in progress, the task lists it as **outcome unknown**. Check those files (or
+  the command's effect) before running the task again. One-click undo is not available after a restart; the
+  original files are in `<project>/.omni/backups/<task id>/`.
+
+**Checking the audit log.** `GET /api/agent/audit/verify` returns `ok`, the row count, the first broken row and the
+chain `head`. Save the `head` value somewhere outside OMNI if you need to detect a complete rewrite later.
+
 ## Proposed
 - **Update check (OMNI-DESK-012):** prompted, never silent. Shows version, notes, size and SHA-256. The download is
   verified against the published checksum (and the signature once signing exists).
