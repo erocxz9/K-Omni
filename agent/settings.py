@@ -35,6 +35,7 @@ class Settings:
     base_url: str = ""             # optional server address for local OpenAI-compatible servers
     allow_remote: bool = False     # remote/paid APIs send code off this PC: explicit opt-in (D-016)
     max_minutes: int = 30          # wall-clock budget per task (PF-08); 0 = no limit
+    setup_done: bool = False       # first-run wizard finished or skipped (OMNI-DESK-010)
 
 
 def validate_workspace(path: str) -> Path:

@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api, streamEvents,
   type AgentEvent, type Conversation, type Health, type Mode, type ModelInfo, type SessionSummary, type Settings,
-  type TaskDraft,
+  type SetupInfo, type TaskDraft,
 } from "@/lib/api";
 import { ChatView } from "@/components/ChatView";
 import { PromoteDialog } from "@/components/PromoteDialog";
 import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
+import { SetupWizard } from "@/components/SetupWizard";
 import { MetricsBar } from "@/components/MetricsBar";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -25,6 +26,7 @@ export default function Home() {
   const [task, setTask] = useState("");
   const [showSettings, setShowSettings] = useState(false);
   const [showDiag, setShowDiag] = useState(false);
+  const [setupInfo, setSetupInfo] = useState<SetupInfo | null>(null);
   const [toast, setToast] = useState("");
   const [backendDown, setBackendDown] = useState(false);
   const [view, setView] = useState<"tasks" | "chat">("tasks");
@@ -94,7 +96,9 @@ export default function Home() {
         setHealth(h);
         setSettings(h.settings);
         setBackendDown(false);
-        if ((!h.settings.model && h.settings.provider !== "anthropic") || !h.settings.workspace) setShowSettings(true);
+        const su = await api.setup().catch(() => null);
+        if (su?.needed) setSetupInfo(su);   // first run: the wizard (OMNI-DESK-010)
+        else if ((!h.settings.model && h.settings.provider !== "anthropic") || !h.settings.workspace) setShowSettings(true);
       } catch {
         setBackendDown(true);
       }
@@ -323,6 +327,11 @@ export default function Home() {
         </>)}
       </main>
 
+      {setupInfo && !showSettings && (
+        <SetupWizard info={setupInfo}
+          onDone={async (s) => { await saveSettings(s); setSetupInfo(null); }}
+          onOpenSettings={openSettings} />
+      )}
       {showDiag && <DiagnosticsDrawer onClose={() => setShowDiag(false)} />}
       {showSettings && settings && (
         <SettingsDrawer settings={settings} models={models} health={health}

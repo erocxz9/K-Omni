@@ -11,6 +11,7 @@
 - Database migration v4 (conversations, messages, task → chat link).
 ### Added (v0.6 part 2)
 - **Ask about this task:** a finished task's summary card opens a chat about it. The chat sees the task record but still cannot read files or run anything (OMNI-CHAT-006).
+- **First-run wizard:** five steps (welcome, your PC, model, privacy, project folder), each skippable. Existing users with a model and folder set don't see it.
 - **Diagnostics screen** (🩺 in the sidebar): checks history, audit log, model source, model and project folder. Includes Copy report (no keys or file contents) and a Restore history button after a failed upgrade.
 
 ### Fixed (found by testing the packaged exe)

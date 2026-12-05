@@ -91,3 +91,39 @@ def test_diagnostics_reports_checks_without_secrets(tmp_path: Path, monkeypatch)
     assert all(chk["status"] in ("ok", "warn", "error") for chk in d["checks"])
     assert d["system"]["os"] and d["system"]["python"]
     assert "sk-test-secret-value" not in r.text
+
+
+# ------------------------------------------------------------------ first-run wizard (OMNI-DESK-010)
+def _api_client(tmp_path: Path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from agent import api as api_mod
+    monkeypatch.setenv("OMNI_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setattr(api_mod, "manager", SessionManager(client_factory=Recorder, store=Store))
+    app = FastAPI()
+    app.include_router(api_mod.router)
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+def test_setup_is_needed_on_a_fresh_install_and_reports_hardware(tmp_path: Path, monkeypatch) -> None:
+    c = _api_client(tmp_path, monkeypatch)
+    d = c.get("/api/agent/setup").json()
+    assert d["needed"] is True
+    assert d["hardware"]["os"] and "ram" in d["hardware"] and "gpu" in d["hardware"]
+    assert d["recommendation"]                       # plain advice, not a hard-coded model name
+    assert d["settings"]["allow_remote"] is False    # remote stays off by default
+
+
+def test_finishing_or_skipping_setup_is_remembered(tmp_path: Path, monkeypatch) -> None:
+    c = _api_client(tmp_path, monkeypatch)
+    s = c.get("/api/agent/settings").json()
+    assert c.put("/api/agent/settings", json={**s, "setup_done": True}).status_code == 200
+    assert c.get("/api/agent/setup").json()["needed"] is False
+
+
+def test_existing_configured_users_do_not_see_the_wizard(tmp_path: Path, monkeypatch) -> None:
+    c = _api_client(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    c.put("/api/agent/settings", json={"model": "m:1", "workspace": str(proj)})   # an older client: no setup_done
+    assert c.get("/api/agent/setup").json()["needed"] is False

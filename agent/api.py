@@ -51,6 +51,7 @@ class SettingsIn(BaseModel):
     base_url: str = Field("", max_length=300)
     allow_remote: bool = False
     max_minutes: int = 30
+    setup_done: bool = False
 
 
 class TaskIn(BaseModel):
@@ -83,6 +84,37 @@ def _bad(exc: Exception) -> HTTPException:
 def health() -> dict[str, Any]:
     return {"ollama": ollama_admin.health(), "settings": asdict(settings_store.load()),
             "history": manager.history_status()}
+
+
+def recommend_model_size(ram: dict | None, card: dict | None) -> str:
+    """Plain advice on model size for this PC. No model names: those change and depend on the user's sources."""
+    GB = 1024 ** 3
+    ram_gb = (ram or {}).get("total_bytes", 0) / GB
+    vram_gb = (card or {}).get("total_bytes", 0) / GB
+    if ram_gb and ram_gb <= 9:
+        size = "a 3-4B parameter model at 4-bit (about 2.5 GB download)"
+    elif ram_gb and ram_gb <= 17:
+        size = "a 7-8B parameter model at 4-bit (about 5 GB download)"
+    else:
+        size = "a 7-14B parameter model at 4-bit (5-9 GB download)"
+    gpu = (f" Your GPU has {vram_gb:.0f} GB, so a model up to about {max(vram_gb - 1, 0):.0f} GB runs fastest."
+           if vram_gb else " No NVIDIA GPU was found, so models run on the CPU: smaller is faster.")
+    return f"For {ram_gb:.0f} GB of RAM, start with {size}.{gpu}" if ram_gb else f"Start with {size}.{gpu}"
+
+
+@router.get("/setup")
+def setup() -> dict[str, Any]:
+    """What the first-run wizard needs (OMNI-DESK-010). Users who already chose a model and folder skip it."""
+    import platform
+    from agent.gpu import detect_disk, detect_gpu, detect_memory
+    from agent.settings import config_dir
+    s = settings_store.load()
+    configured = bool(s.workspace) and (bool(s.model) or s.provider == "anthropic")
+    ram, card = detect_memory(), detect_gpu()
+    return {"needed": not s.setup_done and not configured, "settings": asdict(s),
+            "hardware": {"os": f"{platform.system()} {platform.release()}", "ram": ram, "gpu": card,
+                         "disk": detect_disk(config_dir().parent)},
+            "ollama": ollama_admin.health(), "recommendation": recommend_model_size(ram, card)}
 
 
 @router.get("/diagnostics")

@@ -8,6 +8,19 @@
 - **Provider:** model source picker. Remote providers are locked until "Allow remote models" is on, and Settings shows whether the key variable is set.
 - **Hardware:** GPU name and VRAM (NVIDIA), with a recommended context for the chosen model.
 
+## Current: first-run wizard (v0.6, branch `v0.6-first-run-wizard`)
+- **When it shows:** on start, if `setup_done` is false and no model and folder are set yet (`GET /api/agent/setup` → `needed`). Users who already set a model and folder never see it.
+- **Steps:**
+  1. Welcome
+  2. Your PC: OS, RAM, NVIDIA GPU and VRAM, free disk, Ollama status, and size advice from RAM/VRAM. No model names are hard-coded.
+  3. Model: installed Ollama models, or "Open model settings" for other sources and downloads
+  4. Privacy: what stays local; remote is off; what is always blocked
+  5. Project folder: Browse in the desktop window, or type a path
+- **Finish** saves the model, the folder and `setup_done`. A bad folder is refused with the reason and the wizard stays open.
+- **Skip setup** saves only `setup_done`.
+- Nothing is downloaded or sent from the wizard.
+- **Not in this version:** detecting other runtimes (LM Studio and others) on the PC step, companion options (no companion yet), voice.
+
 ## Proposed wizard (OMNI-DESK-010)
 1. **Welcome:** local-first, with remote providers optional.
 2. **Hardware check:** OS, CPU, RAM, GPU/VRAM, free disk, installed runtimes (Ollama, LM Studio and others).

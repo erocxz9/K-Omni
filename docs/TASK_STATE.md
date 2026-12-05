@@ -108,3 +108,14 @@ Then run, in this order:
   - With a real Python on PATH: full suite 197 passed, 1 skipped. Without one, 3 benchmark/API tests skip their test runs and fail; this is environmental and happens on unchanged code too.
   - `test_api_reports_history_error_and_restores` failed once in one full run and passed on re-runs (flaky; to investigate).
 - **Left in v0.6:** CHAT-005 access summary, first-run wizard, icon/menu/single instance, tray and notifications, companion prototype.
+
+## Verification and first-run wizard (2026-12-05)
+- **`b4fc786` verified:** clean tree, 10 files, 1 commit ahead of origin (not pushed).
+- **Smoke test** (app run from source with the fake model server):
+  - Diagnostics: all five checks shown, Escape closes it.
+  - Ask about this task: a chat opens with the task record and the reply arrives; the model request had no tools; an unknown task returns 404.
+  - Noted: if the model call fails, the user's message stays saved without a reply (existing chat behaviour).
+- **Flaky test** `test_api_reports_history_error_and_restores`: not reproduced in 4 full runs and repeated isolated runs. No code change; watch for it.
+- **First-run wizard:** on branch `v0.6-first-run-wizard`, not merged.
+  - 3 new tests; full suite 200 passed, 1 skipped (real Python on PATH).
+  - Clicked through on a fresh config: an invalid folder was refused; Finish saved; the wizard did not return after a reload.

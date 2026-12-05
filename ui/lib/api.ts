@@ -17,9 +17,22 @@ export interface Settings {
   base_url?: string;
   allow_remote?: boolean;
   max_minutes?: number;
+  setup_done?: boolean;
 }
 
 export interface Conversation { id: string; title: string; created: number; updated: number; archived: number }
+export interface SetupInfo {
+  needed: boolean;
+  settings: Settings;
+  hardware: {
+    os: string;
+    ram: { total_bytes: number; available_bytes: number } | null;
+    gpu: { name: string; total_bytes: number; used_bytes: number } | null;
+    disk: { total_bytes: number; free_bytes: number } | null;
+  };
+  ollama: { ok: boolean };
+  recommendation: string;
+}
 export interface DiagnosticCheck { name: string; status: "ok" | "warn" | "error"; detail: string; can_restore?: boolean }
 export interface Diagnostics { checks: DiagnosticCheck[]; system: { os: string; python: string; packaged: boolean } }
 export interface ChatMessage { seq: number; role: "user" | "assistant" | "task_context"; content: string; model?: string; time: number }
@@ -143,6 +156,7 @@ export const api = {
   runtime: () => call<Runtime>("runtime"),
   gpuPlan: (model: string, numCtx: number) =>
     call<GpuPlan>(`runtime/plan?model=${encodeURIComponent(model)}&num_ctx=${numCtx}`),
+  setup: () => call<SetupInfo>("setup"),
   diagnostics: () => call<Diagnostics>("diagnostics"),
   restoreBackup: () => call<{ restored: boolean; previous_file_kept_as: string }>("recovery/restore-backup", { method: "POST" }),
   capabilities: () => call<{ folder_picker: boolean }>("capabilities"),
