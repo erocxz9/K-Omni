@@ -51,6 +51,7 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
     BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 """),
     (3, lambda db: _migrate_audit_chain(db)),
+    (4, lambda db: _migrate_conversations(db)),
 ]
 LATEST = MIGRATIONS[-1][0]
 
@@ -67,6 +68,17 @@ def audit_hash(prev: str, time_: float, session_id: str, kind: str, tool: str, d
     """Hash-chain link for one audit row (P-2): SHA-256 over the previous hash and the row's content."""
     body = json.dumps([repr(float(time_)), session_id, kind, tool, decision, detail_json], ensure_ascii=False)
     return hashlib.sha256((prev + "\n" + body).encode("utf-8")).hexdigest()
+
+
+def _migrate_conversations(db: sqlite3.Connection) -> None:
+    """v4: chat conversations and their messages; tasks can link to the chat they came from (OMNI-CHAT-003/004)."""
+    db.execute("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, title TEXT, created REAL, updated REAL, "
+               "archived INTEGER DEFAULT 0)")
+    db.execute("CREATE TABLE IF NOT EXISTS messages (conversation_id TEXT, seq INTEGER, role TEXT, content TEXT, "
+               "model TEXT, time REAL, PRIMARY KEY (conversation_id, seq))")
+    columns = {r[1] for r in db.execute("PRAGMA table_info(sessions)").fetchall()}
+    if "conversation_id" not in columns:  # safe to run again
+        db.execute("ALTER TABLE sessions ADD COLUMN conversation_id TEXT")
 
 
 def _migrate_audit_chain(db: sqlite3.Connection) -> None:
@@ -139,28 +151,34 @@ class Store:
         return int(self._db.execute("PRAGMA user_version").fetchone()[0])
 
     def _migrate(self) -> None:
+        """Apply pending migrations one version at a time. Each step takes SQLite's write lock (BEGIN IMMEDIATE) and
+        re-reads the version inside it, so two openers (threads or processes) never apply the same step twice."""
         with self._lock:
-            version = self.schema_version()
-            has_tables = self._db.execute("SELECT count(*) FROM sqlite_master WHERE name='sessions'").fetchone()[0]
-            if version == 0 and has_tables:
-                version = 1  # a v0.3/v0.4 database: created by SCHEMA without a version number
-            pending = [(v, sql) for v, sql in MIGRATIONS if v > version]
-            if not pending:
-                return
-            if has_tables and str(self.path) != ":memory:":
-                self.backup_path = self.path.with_name(f"{self.path.name}.bak-v{version}-{int(time.time())}")
-                shutil.copy2(self.path, self.backup_path)
-            for v, sql in pending:
+            backed_up = False
+            while True:
+                self._db.execute("BEGIN IMMEDIATE")
+                version = self.schema_version()
+                has_tables = self._db.execute("SELECT count(*) FROM sqlite_master WHERE name='sessions'").fetchone()[0]
+                if version == 0 and has_tables:
+                    version = 1  # a v0.3/v0.4 database: created by SCHEMA without a version number
+                pending = [(v, step) for v, step in MIGRATIONS if v > version]
+                if not pending:
+                    self._db.execute("COMMIT")
+                    return
+                if has_tables and not backed_up and str(self.path) != ":memory:":
+                    self.backup_path = self.path.with_name(f"{self.path.name}.bak-v{version}-{int(time.time())}")
+                    shutil.copy2(self.path, self.backup_path)
+                    backed_up = True
+                v, step = pending[0]
                 try:
-                    self._db.execute("BEGIN")
-                    if callable(sql):  # a Python step, run inside the same transaction
-                        sql(self._db)
+                    if callable(step):  # a Python step, run inside the same transaction
+                        step(self._db)
                     else:
-                        for statement in [s.strip() for s in _split_sql(sql) if s.strip()]:
+                        for statement in [s.strip() for s in _split_sql(step) if s.strip()]:
                             self._db.execute(statement)
                     self._db.execute(f"PRAGMA user_version = {int(v)}")
                     self._db.execute("COMMIT")
-                except sqlite3.Error as exc:
+                except Exception as exc:
                     self._db.execute("ROLLBACK")
                     self._db.close()  # release the file so it can be restored (Windows locks open files)
                     raise MigrationError(f"database migration to version {v} failed ({exc}); "
@@ -215,6 +233,48 @@ class Store:
         r["result"] = json.loads(r.pop("result_json") or "null")
         return r
 
+    # ---- conversations (chat; OMNI-CHAT-002/003/007)
+    def create_conversation(self, title: str = "") -> str:
+        import uuid
+        cid, now = uuid.uuid4().hex[:12], time.time()
+        self._exec("INSERT INTO conversations (id, title, created, updated, archived) VALUES (?,?,?,?,0)",
+                   (cid, title, now, now))
+        return cid
+
+    def conversation(self, cid: str) -> dict[str, Any] | None:
+        rows = self._all("SELECT id, title, created, updated, archived FROM conversations WHERE id=?", (cid,))
+        return rows[0] if rows else None
+
+    def conversations(self, query: str = "", archived: bool = False, limit: int = 200) -> list[dict[str, Any]]:
+        sql = "SELECT id, title, created, updated, archived FROM conversations WHERE archived=?"
+        params: list[Any] = [1 if archived else 0]
+        if query:
+            sql += (" AND (title LIKE ? OR id IN (SELECT conversation_id FROM messages WHERE content LIKE ?))")
+            params += [f"%{query}%", f"%{query}%"]
+        return self._all(sql + " ORDER BY updated DESC LIMIT ?", (*params, limit))
+
+    def add_message(self, cid: str, role: str, content: str, model: str = "") -> None:
+        now = time.time()
+        with self._lock:
+            seq = self._db.execute("SELECT count(*) FROM messages WHERE conversation_id=?", (cid,)).fetchone()[0]
+            self._db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (cid, seq, role, content, model, now))
+            self._db.execute("UPDATE conversations SET updated=? WHERE id=?", (now, cid))
+            self._db.commit()
+
+    def messages(self, cid: str) -> list[dict[str, Any]]:
+        return self._all("SELECT seq, role, content, model, time FROM messages WHERE conversation_id=? ORDER BY seq",
+                         (cid,))
+
+    def rename_conversation(self, cid: str, title: str) -> None:
+        self._exec("UPDATE conversations SET title=? WHERE id=?", (title, cid))
+
+    def archive_conversation(self, cid: str, archived: bool = True) -> None:
+        self._exec("UPDATE conversations SET archived=? WHERE id=?", (1 if archived else 0, cid))
+
+    def tasks_for_conversation(self, cid: str) -> list[dict[str, Any]]:
+        return self._all("SELECT id, task, status, created FROM sessions WHERE conversation_id=? ORDER BY created",
+                         (cid,))
+
     # ---- audit log (append-only; OMNI-SEC-010)
     def audit(self, session_id: str, kind: str, tool: str = "", decision: str = "", detail: dict | None = None) -> None:
         now, detail_json = time.time(), json.dumps(detail or {}, default=str)[:2000]
@@ -265,9 +325,10 @@ class Store:
     # ---- sessions
     def save_session(self, s: dict[str, Any], events: list[dict[str, Any]] | None = None) -> None:
         self._exec("INSERT OR REPLACE INTO sessions (id, task, model, workspace, status, result_json, created, finished, "
-                   "updated) VALUES (?,?,?,?,?,?,?,?,?)",
+                   "updated, conversation_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
                    (s["id"], s["task"], s["model"], s["workspace"], s["status"],
-                    json.dumps(s.get("result")), s.get("created", time.time()), s.get("finished"), time.time()))
+                    json.dumps(s.get("result")), s.get("created", time.time()), s.get("finished"), time.time(),
+                    s.get("conversation_id") or None))
         for e in events or []:
             self._exec("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?)",
                        (s["id"], e["seq"], e["kind"], e["message"], json.dumps(e.get("data", {}), default=str),

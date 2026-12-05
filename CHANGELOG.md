@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — v0.6 part 1: chat and task separation
+### Added
+- **Chat** (sidebar: Chats | Tasks): questions, explanations and planning. A chat never receives tools, cannot see or
+  change the project, and never runs anything; if the model asks for a tool, nothing runs and the reply points to
+  *Turn into task*. Chats are saved, searchable, renamable and archivable, and survive restarts.
+- **Turn into task:** builds a task brief from the chat (your last request plus the chat's notes) and shows what the
+  task can access (project folder, approval mode, model, always-blocked actions). Nothing starts until you press
+  *Start task*. The task links back to its chat, and the chat lists the tasks made from it.
+- Database migration v4 (conversations, messages, task → chat link).
+### Fixed
+- **History could be switched off on a fresh install:** the first page load opened the database from several requests at
+  once and the migrations raced ("duplicate column"). History now opens once, under a lock, and each migration step
+  re-reads the schema version inside SQLite's write lock, so two openers never apply the same step.
+- A non-SQLite error inside a migration step now rolls back too (deferred review minor #3).
+
 ## 2026-12-05 — v0.5.1 speed groundwork (milestone v0.5b, part 1)
 - **Stable prompt prefix:** when the conversation gets too long, older tool output is trimmed down to 60% of the budget
   in one go (the newest result is never trimmed), so the next steps start with the same text and Ollama can reuse its

@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api, streamEvents,
-  type AgentEvent, type Health, type Mode, type ModelInfo, type SessionSummary, type Settings,
+  type AgentEvent, type Conversation, type Health, type Mode, type ModelInfo, type SessionSummary, type Settings,
+  type TaskDraft,
 } from "@/lib/api";
+import { ChatView } from "@/components/ChatView";
+import { PromoteDialog } from "@/components/PromoteDialog";
 import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { MetricsBar } from "@/components/MetricsBar";
@@ -22,6 +25,11 @@ export default function Home() {
   const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState("");
   const [backendDown, setBackendDown] = useState(false);
+  const [view, setView] = useState<"tasks" | "chat">("tasks");
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [currentChat, setCurrentChat] = useState<Conversation | null>(null);
+  const [chatSearch, setChatSearch] = useState("");
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamAbort = useRef<AbortController | null>(null);
 
@@ -30,6 +38,47 @@ export default function Home() {
   const refreshModels = useCallback(async () => {
     try { setModels(await api.models()); } catch { setModels([]); }
   }, []);
+
+  const refreshConversations = useCallback(async (q = "") => {
+    try {
+      const list = await api.conversations(q);
+      setConversations(list);
+      setCurrentChat((c) => (c ? list.find((x) => x.id === c.id) ?? c : c));
+    } catch { /* history unavailable */ }
+  }, []);
+
+  async function newChat() {
+    try {
+      const c = await api.newConversation();
+      setCurrentChat(c);
+      setView("chat");
+      refreshConversations(chatSearch);
+    } catch (e) { flash((e as Error).message); }
+  }
+
+  async function archiveChat(c: Conversation) {
+    try {
+      await api.archiveConversation(c.id);
+      if (currentChat?.id === c.id) setCurrentChat(null);
+      refreshConversations(chatSearch);
+    } catch (e) { flash((e as Error).message); }
+  }
+
+  async function promote() {
+    if (!currentChat) return;
+    try { setDraft(await api.promote(currentChat.id)); } catch (e) { flash((e as Error).message); }
+  }
+
+  async function startFromDraft(text: string) {
+    if (!draft) return;
+    const s = await api.start(text, draft.conversation_id);
+    setDraft(null);
+    setView("tasks");
+    setCurrent(s);
+    setEvents([]);
+    follow(s, []);
+    refreshSessions();
+  }
 
   const refreshSessions = useCallback(async () => {
     try { setSessions(await api.sessions()); } catch { /* backend down handled by health */ }
@@ -47,9 +96,9 @@ export default function Home() {
       } catch {
         setBackendDown(true);
       }
-      await Promise.all([refreshModels(), refreshSessions()]);
+      await Promise.all([refreshModels(), refreshSessions(), refreshConversations()]);
     })();
-  }, [refreshModels, refreshSessions]);
+  }, [refreshModels, refreshSessions, refreshConversations]);
 
   // follow the selected session's live events
   const follow = useCallback((s: SessionSummary, from: AgentEvent[]) => {
@@ -131,15 +180,40 @@ export default function Home() {
         <div className="brand"><b>OMNI</b><span className="spacer" />
           <span className={`dot ${health?.ollama.ok ? "ok" : "bad"}`} title={health?.ollama.ok ? "Ollama connected" : "Ollama not reachable"} />
         </div>
-        <button className="newbtn" onClick={newTask}>+ New task</button>
-        <div className="sessions">
-          {sessions.map((s) => (
-            <button key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`} onClick={() => open(s.id)} title={s.task}>
-              <span className={`dot ${s.status}`} />
-              <span className="label">{s.task}</span>
-            </button>
-          ))}
+        <div className="seg side-tabs" role="tablist">
+          <button role="tab" aria-selected={view === "chat"} className={view === "chat" ? "on" : ""} onClick={() => setView("chat")}>Chats</button>
+          <button role="tab" aria-selected={view === "tasks"} className={view === "tasks" ? "on" : ""} onClick={() => setView("tasks")}>Tasks</button>
         </div>
+        {view === "tasks" ? (
+          <>
+            <button className="newbtn" onClick={newTask}>+ New task</button>
+            <div className="sessions">
+              {sessions.map((s) => (
+                <button key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`} onClick={() => open(s.id)} title={s.task}>
+                  <span className={`dot ${s.status}`} />
+                  <span className="label">{s.task}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <button className="newbtn" onClick={newChat}>+ New chat</button>
+            <input className="input side-search" placeholder="Search chats" value={chatSearch}
+              onChange={(e) => { setChatSearch(e.target.value); refreshConversations(e.target.value); }} />
+            <div className="sessions">
+              {conversations.map((c) => (
+                <div key={c.id} className={`sess ${currentChat?.id === c.id ? "active" : ""}`}>
+                  <button className="label linklike" onClick={() => { setCurrentChat(c); setView("chat"); }} title={c.title}>
+                    {c.title || "New chat"}
+                  </button>
+                  <button className="iconbtn small" onClick={() => archiveChat(c)} title="Archive chat" aria-label="Archive chat">×</button>
+                </div>
+              ))}
+              {conversations.length === 0 && <div className="hint-small" style={{ padding: "8px 12px" }}>No chats yet.</div>}
+            </div>
+          </>
+        )}
         <div className="side-foot">
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {settings?.provider && settings.provider !== "ollama" ? `${settings.provider} · ` : ""}{settings?.model || "no model"}
@@ -157,6 +231,21 @@ export default function Home() {
           {current && <span>{current.model}</span>}
         </div>
 
+        {view === "chat" ? (
+          currentChat ? (
+            <ChatView conversation={currentChat} onChanged={() => refreshConversations(chatSearch)}
+              onPromote={promote} onError={flash} />
+          ) : (
+            <div className="scroll">
+              <div className="empty">
+                <h1>Chat with OMNI</h1>
+                <div className="hint">Ask questions and plan work. Chat cannot see or change your project; turn a chat into
+                  a task when you want OMNI to work on files.</div>
+                <div style={{ marginTop: 12 }}><button className="btn primary" onClick={newChat}>New chat</button></div>
+              </div>
+            </div>
+          )
+        ) : (<>
         <div className="scroll" ref={scrollRef}>
           {backendDown ? (
             <div className="empty">
@@ -220,12 +309,14 @@ export default function Home() {
             </div>
           </div>
         </div>
+        </>)}
       </main>
 
       {showSettings && settings && (
         <SettingsDrawer settings={settings} models={models} health={health}
           onSave={saveSettings} onClose={() => setShowSettings(false)} onModelsChanged={refreshModels} />
       )}
+      {draft && <PromoteDialog draft={draft} onStart={startFromDraft} onClose={() => setDraft(null)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

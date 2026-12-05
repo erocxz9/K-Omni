@@ -22,6 +22,7 @@ class Session:
     task: str
     model: str
     workspace: str
+    conversation_id: str = ""   # the chat this task was promoted from (OMNI-CHAT-004)
     status: str = "running"  # running | waiting | done | error | max_steps | stopped
     events: list[dict[str, Any]] = field(default_factory=list)
     result: dict[str, Any] | None = None
@@ -53,7 +54,7 @@ class Session:
     def summary(self) -> dict[str, Any]:
         return {"id": self.id, "task": self.task, "model": self.model, "workspace": self.workspace,
                 "status": self.status, "result": self.result, "created": self.created,
-                "events": len(self.events)}
+                "events": len(self.events), "conversation_id": self.conversation_id}
 
 
 class SessionManager:
@@ -62,10 +63,11 @@ class SessionManager:
         self.sessions: dict[str, Session] = {}
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
         self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
+        self._store_lock = threading.Lock()  # first use of history happens from several requests at once
         self.interrupted: list[str] = []
         self.store_error, self.store_backup, self._store_factory = "", "", None
 
-    def start(self, task: str, settings: Settings) -> Session:
+    def start(self, task: str, settings: Settings, conversation_id: str = "") -> Session:
         if not task.strip():
             raise ValueError("task is empty")
         if not settings.model and settings.provider != "anthropic":
@@ -73,7 +75,9 @@ class SessionManager:
         if not settings.workspace:
             raise ValueError("choose a project folder first")
         root = validate_workspace(settings.workspace)
-        s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root))
+        if conversation_id and (self.store is None or self.store.conversation(conversation_id) is None):
+            raise KeyError(conversation_id)
+        s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root), conversation_id=conversation_id)
         s.on_event = self._record
         self.sessions[s.id] = s
         self._save(s, "running", "started")
@@ -221,6 +225,10 @@ class SessionManager:
 
     @property
     def store(self):
+        with self._store_lock:
+            return self._open_store()
+
+    def _open_store(self):
         # a class or factory is opened on first use; an instance is used as is (passing the Store class
         # itself used to skip this check and call save_session unbound, so history was never saved)
         if isinstance(self._store, type) or (callable(self._store) and not hasattr(self._store, "save_session")):

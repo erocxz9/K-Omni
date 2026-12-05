@@ -19,6 +19,12 @@ export interface Settings {
   max_minutes?: number;
 }
 
+export interface Conversation { id: string; title: string; created: number; updated: number; archived: number }
+export interface ChatMessage { seq: number; role: "user" | "assistant"; content: string; model?: string; time: number }
+export interface TaskDraft {
+  task: string; conversation_id: string; workspace: string; mode: Mode; model: string; provider: string;
+}
+
 export interface Provider {
   name: string;
   kind: "ollama" | "openai" | "anthropic";
@@ -109,7 +115,20 @@ export const api = {
   saveSettings: (s: Settings) => call<Settings>("settings", { method: "PUT", body: JSON.stringify(s) }),
   sessions: () => call<{ sessions: SessionSummary[] }>("sessions").then((r) => r.sessions),
   session: (id: string) => call<SessionSummary & { events: AgentEvent[] }>(`sessions/${id}`),
-  start: (task: string) => call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task }) }),
+  start: (task: string, conversationId = "") =>
+    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId }) }),
+  conversations: (q = "") =>
+    call<{ conversations: Conversation[] }>(`conversations?q=${encodeURIComponent(q)}`).then((r) => r.conversations),
+  newConversation: () => call<Conversation>("conversations", { method: "POST", body: JSON.stringify({}) }),
+  conversation: (id: string) =>
+    call<Conversation & { messages: ChatMessage[]; tasks: { id: string; task: string; status: string }[] }>(`conversations/${id}`),
+  sendMessage: (id: string, text: string) =>
+    call<{ conversation: Conversation; reply: { role: string; content: string } }>(`conversations/${id}/messages`,
+      { method: "POST", body: JSON.stringify({ text }) }),
+  renameConversation: (id: string, title: string) =>
+    call<Conversation>(`conversations/${id}/rename`, { method: "POST", body: JSON.stringify({ title }) }),
+  archiveConversation: (id: string) => call<Conversation>(`conversations/${id}/archive`, { method: "POST" }),
+  promote: (id: string) => call<TaskDraft>(`conversations/${id}/promote`, { method: "POST" }),
   answer: (id: string, answer: "yes" | "no" | "always", approvalId: string) =>
     call(`sessions/${id}/approval`, { method: "POST", body: JSON.stringify({ answer, approval_id: approvalId }) }),
   stop: (id: string) => call(`sessions/${id}/stop`, { method: "POST" }),

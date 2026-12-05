@@ -44,3 +44,18 @@ Then run, in this order:
 - **Caveats:** the run overlapped with test runs in another worktree, and about 22% of the model was on the CPU because
   other apps held 1.3 GB of VRAM. The held-out set and qwen3:8b were not run (the owner chose to skip further Qwen runs).
   Raw log: `docs/benchmarks/qwen3-4b/bench_v051_partial.log`.
+
+## v0.6 part 1: chat and task separation (2026-12-05, on `main`, not released)
+- **Done:** chat with no tools (CHAT-001); saved, searchable, renamable and archivable chats (CHAT-002/003/007); explicit, reviewable *Turn into task* with an access summary, and a task → chat link (CHAT-004). Migration v4.
+- **Bug found by the in-app check and fixed:** racing migrations on first page load disabled history on fresh installs.
+- **Checks:**
+  - `pytest -q` → 188 passed, 1 skipped.
+  - UI build OK.
+  - Checked in the real UI with a scripted model on a fresh database: chat, reload (saved), *Turn into task* dialog, Start → task ran and linked back.
+- **Next in v0.6:**
+  - ask about a finished task without execution rights (CHAT-006)
+  - the access summary inside running tasks (CHAT-005)
+  - first-run wizard and diagnostics screen (with the restore button)
+  - app icon, menu and single instance
+  - tray and notifications
+  - companion prototype

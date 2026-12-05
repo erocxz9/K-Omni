@@ -1,0 +1,84 @@
+"""Chat (OMNI-CHAT-001..007): questions, explanations and planning with no tools and no side effects.
+
+A chat never receives tool definitions, never reads the project and never runs anything. If the model asks for a tool
+anyway, nothing is executed and the user is pointed to "Turn into task", which opens a reviewable task brief.
+"""
+from typing import Any
+
+from agent.settings import Settings
+
+CHAT_SYSTEM = (
+    "You are OMNI's chat assistant. In chat you cannot read the user's files, run commands or change anything; you "
+    "only see this conversation. Answer questions, explain code the user pastes, and help plan work. When the user "
+    "wants files read or code changed, tell them to use 'Turn into task', which lets them review the task before "
+    "anything runs. Be concise."
+)
+CONTEXT_MESSAGES = 20          # recent messages sent to the model (keeps the prompt small on 4096-token contexts)
+NO_TOOLS_NOTE = ("Chat cannot read files, run commands or change anything. To let OMNI work on your project, use "
+                 "'Turn into task' and review the task before it starts.")
+DRAFT_NOTES_CHARS = 1500
+
+
+class ChatBusy(RuntimeError):
+    """The model is in use by a running task."""
+
+
+class ChatService:
+    def __init__(self, manager) -> None:
+        self.manager = manager
+
+    @property
+    def store(self):
+        st = self.manager.store
+        if st is None:
+            raise RuntimeError("history is not available, so chat cannot be saved")
+        return st
+
+    def create(self, title: str = "") -> dict[str, Any]:
+        return self.store.conversation(self.store.create_conversation(title.strip()[:120]))
+
+    def send(self, conversation_id: str, text: str, settings: Settings) -> dict[str, Any]:
+        st = self.store
+        conv = st.conversation(conversation_id)
+        if conv is None:
+            raise KeyError(conversation_id)
+        text = text.strip()
+        if not text:
+            raise ValueError("message is empty")
+        st.add_message(conversation_id, "user", text)
+        if not conv["title"]:
+            st.rename_conversation(conversation_id, text.splitlines()[0][:60])
+        history = st.messages(conversation_id)[-CONTEXT_MESSAGES:]
+        messages = [{"role": "system", "content": CHAT_SYSTEM}] + [
+            {"role": m["role"], "content": m["content"]} for m in history]
+        if not self.manager._lock.acquire(timeout=1):  # one model at a time (8 GB RAM)
+            raise ChatBusy("a task is using the model; chat again when it finishes")
+        try:
+            client = self.manager._client(settings)
+            reply = client.chat(messages, [])  # no tools, ever
+        finally:
+            self.manager._lock.release()
+        content = (reply.content or "").strip()
+        if reply.tool_calls or not content:
+            content = (content + "\n\n" if content else "") + NO_TOOLS_NOTE
+        st.add_message(conversation_id, "assistant", content, model=f"{settings.provider}/{settings.model}")
+        return {"conversation": st.conversation(conversation_id),
+                "reply": {"role": "assistant", "content": content}}
+
+    def draft_task(self, conversation_id: str, settings: Settings) -> dict[str, Any]:
+        """A task brief for the user to review and edit. Nothing starts until they confirm it."""
+        st = self.store
+        if st.conversation(conversation_id) is None:
+            raise KeyError(conversation_id)
+        msgs = st.messages(conversation_id)
+        users = [m["content"] for m in msgs if m["role"] == "user"]
+        if not users:
+            raise ValueError("this chat has no request to turn into a task yet")
+        task = users[-1]
+        answers = [m["content"] for m in msgs if m["role"] == "assistant" and m["content"] != NO_TOOLS_NOTE]
+        if answers:
+            notes = answers[-1].replace(NO_TOOLS_NOTE, "").strip()[:DRAFT_NOTES_CHARS]
+            if notes:
+                task += "\n\nNotes from the chat (for reference):\n" + notes
+        return {"task": task, "conversation_id": conversation_id, "workspace": settings.workspace,
+                "mode": settings.mode, "model": settings.model, "provider": settings.provider}

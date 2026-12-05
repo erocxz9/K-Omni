@@ -55,6 +55,15 @@ class SettingsIn(BaseModel):
 
 class TaskIn(BaseModel):
     task: str = Field(..., min_length=1, max_length=20000)
+    conversation_id: str = Field("", max_length=40)
+
+
+class ConversationIn(BaseModel):
+    title: str = Field("", max_length=120)
+
+
+class MessageIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=20000)
 
 
 class AnswerIn(BaseModel):
@@ -222,6 +231,77 @@ def transitions(sid: str) -> dict[str, Any]:
     return {"transitions": st.transitions(sid) if st else []}
 
 
+# ---- chat (OMNI-CHAT-001..007): no tools, no side effects
+def _chat():
+    from agent.chat import ChatService
+    return ChatService(manager)
+
+
+def _conversation_or_404(cid: str) -> dict[str, Any]:
+    st = manager.store
+    conv = st.conversation(cid) if st else None
+    if conv is None:
+        raise HTTPException(404, "no such conversation")
+    return conv
+
+
+@router.get("/conversations")
+def list_conversations(q: str = "", archived: bool = False) -> dict[str, Any]:
+    st = manager.store
+    return {"conversations": st.conversations(q.strip()[:200], archived) if st else []}
+
+
+@router.post("/conversations")
+def create_conversation(body: ConversationIn) -> dict[str, Any]:
+    try:
+        return _chat().create(body.title)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@router.get("/conversations/{cid}")
+def get_conversation(cid: str) -> dict[str, Any]:
+    conv = _conversation_or_404(cid)
+    return {**conv, "messages": manager.store.messages(cid), "tasks": manager.store.tasks_for_conversation(cid)}
+
+
+@router.post("/conversations/{cid}/messages")
+def send_message(cid: str, body: MessageIn) -> dict[str, Any]:
+    from agent.chat import ChatBusy
+    from agent.llm import LLMError
+    _conversation_or_404(cid)
+    try:
+        return _chat().send(cid, body.text, settings_store.load())
+    except ChatBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (LLMError, ValueError) as exc:
+        raise _bad(exc) from exc
+
+
+@router.post("/conversations/{cid}/rename")
+def rename_conversation(cid: str, body: ConversationIn) -> dict[str, Any]:
+    _conversation_or_404(cid)
+    manager.store.rename_conversation(cid, body.title.strip())
+    return manager.store.conversation(cid)
+
+
+@router.post("/conversations/{cid}/archive")
+def archive_conversation(cid: str, archived: bool = True) -> dict[str, Any]:
+    _conversation_or_404(cid)
+    manager.store.archive_conversation(cid, archived)
+    return manager.store.conversation(cid)
+
+
+@router.post("/conversations/{cid}/promote")
+def promote_conversation(cid: str) -> dict[str, Any]:
+    """A reviewable task brief built from the chat. Starts nothing (OMNI-CHAT-004)."""
+    _conversation_or_404(cid)
+    try:
+        return _chat().draft_task(cid, settings_store.load())
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
 @router.get("/history")
 def history(limit: int = 100) -> dict[str, Any]:
     return {"sessions": manager.history(min(max(limit, 1), 500))}
@@ -243,7 +323,9 @@ def list_sessions() -> dict[str, Any]:
 @router.post("/sessions")
 def start_session(body: TaskIn) -> dict[str, Any]:
     try:
-        return manager.start(body.task, settings_store.load()).summary()
+        return manager.start(body.task, settings_store.load(), body.conversation_id).summary()
+    except KeyError as exc:
+        raise HTTPException(404, "no such conversation") from exc
     except ValueError as exc:
         raise _bad(exc) from exc
 
