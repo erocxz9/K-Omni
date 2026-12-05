@@ -76,10 +76,11 @@ def test_api_reports_history_error_and_restores(tmp_path: Path, monkeypatch) -> 
     c = TestClient(app, base_url="http://127.0.0.1")
     h = c.get("/api/agent/health").json()["history"]
     assert h["ok"] is False and "migration" in h["error"] and h["backup"]
-    monkeypatch.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:-1])   # the fixed app version
     r = c.post("/api/agent/recovery/restore-backup")
-    assert r.status_code == 200 and c.get("/api/agent/health").json()["history"]["ok"] is True
+    assert r.status_code == 200 and "Restart" in r.json()["previous_file_kept_as"]
+    assert "restart" in c.get("/api/agent/health").json()["history"]["error"]
     assert rows(path) == good
+    assert c.post("/api/agent/recovery/restore-backup").status_code == 409   # nothing left to restore
 
 
 def test_restore_endpoint_refuses_without_error(tmp_path: Path, monkeypatch) -> None:
@@ -361,3 +362,50 @@ def test_stop_during_model_call_stops_session(tmp_path: Path) -> None:
     while time.monotonic() - start < 3 and m.get(s.id).status == "running":
         time.sleep(0.02)
     assert m.get(s.id).status == "stopped" and time.monotonic() - start < 2
+
+
+# ------------------------------------------------------------------ final-review fixes
+def test_restore_does_not_remigrate_the_restored_copy(tmp_path: Path, monkeypatch) -> None:
+    """Restoring with the same (still failing) app version must leave the pre-upgrade copy untouched."""
+    from agent.service import SessionManager
+    monkeypatch.setenv("OMNI_CONFIG_DIR", str(tmp_path))
+    path = make_db(store_mod.default_path())
+    probe = sqlite3.connect(path)
+    version_before = probe.execute("PRAGMA user_version").fetchone()[0]
+    probe.close()
+    rows_before = rows(path)
+    monkeypatch.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS + [(store_mod.LATEST + 1, "CREATE TABLE sessions (x);")])
+    m = SessionManager(store=Store)
+    assert m.history_status()["ok"] is False
+    note = m.restore_history_backup()
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == version_before   # not re-migrated
+    db.close()
+    assert rows(path) == rows_before and "restart" in note.lower()
+
+
+def test_unrecorded_operation_is_not_run(tmp_path: Path) -> None:
+    """If the op_started record cannot be saved, the side effect must not happen (P-3)."""
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    class Edit(ScriptedLLM):
+        script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "a.py", "old_text": "x = 1", "new_text": "x = 2"})]),
+                  ChatReply(content="done")]
+
+    def sink(event):
+        if event.kind == "op_started":
+            raise OSError("disk full")
+    Agent(Edit(), Toolbox(tmp_path), mode="auto", sink=sink).run("t")
+    assert (tmp_path / "a.py").read_text(encoding="utf-8") == "x = 1\n"
+
+
+def test_proxied_urls_keep_the_urllib_path(monkeypatch) -> None:
+    """Requests that need a proxy go through urllib (which honours it), not the cancellable direct connection."""
+    import urllib.request
+
+    from agent import llm
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://proxy.corp:3128"})
+    monkeypatch.setattr(urllib.request, "proxy_bypass", lambda host: False)
+    assert llm.direct_connection_ok("https://remote-provider.example/v1/chat/completions") is False
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
+    assert llm.direct_connection_ok("http://127.0.0.1:11434/api/chat") is True

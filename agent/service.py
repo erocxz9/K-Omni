@@ -213,10 +213,11 @@ class SessionManager:
         if not self.store_error or not self.store_backup or self._store_factory is None:
             raise ValueError("history is working; there is nothing to restore")
         kept = restore_backup(default_path(), self.store_backup)
-        self._store, self.store_error, self.store_backup = self._store_factory, "", ""
-        if self.store is None:
-            raise ValueError(f"history still cannot be opened after restoring: {self.store_error}")
-        return str(kept)
+        # Do not reopen here: this app version would run the failing upgrade on the restored copy again.
+        self.store_error = ("the pre-upgrade copy of your history was restored; restart OMNI with the previous "
+                            "release (or a fixed version) to use it")
+        self.store_backup = ""
+        return f"Restored. Restart OMNI to use the restored history. The replaced file was kept as {kept}"
 
     @property
     def store(self):

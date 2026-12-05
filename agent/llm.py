@@ -75,6 +75,16 @@ def post_json(url: str, payload: dict[str, Any], timeout: float, cancel: threadi
     return json.loads(data.decode("utf-8"))
 
 
+def direct_connection_ok(url: str) -> bool:
+    """True when no proxy applies to url, so the cancellable direct connection (post_json) behaves like urllib.
+    With a proxy configured, callers keep urllib, which honours it (Stop then takes effect after the request)."""
+    parts = urllib.parse.urlsplit(url)
+    proxies = urllib.request.getproxies()
+    if not proxies.get(parts.scheme):
+        return True
+    return bool(urllib.request.proxy_bypass(parts.hostname or ""))
+
+
 class LLMTimeout(LLMError):
     """One request took too long; the agent may retry the step."""
 
@@ -164,7 +174,7 @@ class OllamaClient:
         req = urllib.request.Request(self.base_url + path, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="POST")
         try:
-            if self.cancel is not None:  # stoppable request (P-4)
+            if self.cancel is not None and direct_connection_ok(self.base_url + path):  # stoppable request (P-4)
                 return post_json(self.base_url + path, payload, self.timeout, self.cancel)
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
