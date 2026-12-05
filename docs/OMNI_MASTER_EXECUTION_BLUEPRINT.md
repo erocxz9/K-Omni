@@ -1,5 +1,6 @@
 OMNI
 Master Execution Blueprint
+Superseded instructions (2026-12-06): all Pi CLI / Pi coding-agent instructions in this blueprint are superseded by DECISIONS.md D-039 and must not be followed. Claude Code does the work directly. The rest of the blueprint is unchanged.
 Multi-session development · Subagentic orchestration · Roadmap v0.5c → v1.0
 Document purpose: establish one durable source of truth for OMNI's product goal, remaining phases, engineering boundaries, independent Claude Code sessions, Git isolation, integration governance, quality gates and release acceptance. Every development session must use this blueprint and its task-specific handoff as its scope boundary.
 Document control and authority

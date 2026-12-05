@@ -107,7 +107,7 @@ origin/main d843bc4
         └─ v0.6-first-run-wizard f9a8018
              └─ sec-01-source-run-auth af5cb0d
                   └─ sec-02-proxy-session 7442199
-                       └─ d038-approval-safeguards  (uncommitted: D-038 + audit fixes + docs)
+                       └─ d038-approval-safeguards daf3a50 (D-038 + audit fixes + docs, committed)
 Worktrees (merged, kept): ../K-Omni-v05c (feature/v05c-reliability), ../K-Omni-review (review/security-qa)
 ```
 
@@ -226,9 +226,9 @@ Estimates assume the current working pattern: one owner plus an AI lead engineer
 
 ### B7. Decisions waiting on the owner
 
-1. Review and commit D-038 plus audit fixes; then merge order and the v0.6.0-beta release.
+1. ~~Review and commit D-038 plus audit fixes~~ committed as `daf3a50`. Next: merge order and the v0.6.0-beta release.
 2. D-037 deletion step (bulk deletion of older modules needs explicit approval).
 3. L-2/L-3 hardening now or later.
 4. N10 keychain and N11 code signing (cost).
-5. Pi model choice and Claude CLI install, if the multi-session blueprint is to be used.
+5. ~~Pi model choice~~ closed: on 2026-12-06 the owner decided not to use Pi (D-039).
 6. When to resume real Qwen benchmarks (deferred).

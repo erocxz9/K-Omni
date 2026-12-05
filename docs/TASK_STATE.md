@@ -1,6 +1,8 @@
 # Task state
 
-> Part of the OMNI documentation set. Updated 2026-12-05.
+> Part of the OMNI documentation set. Updated 2026-12-06.
+>
+> **Now:** branch `d038-approval-safeguards` at `daf3a50`, clean, 4 commits ahead of local `main` (`b4fc786`), which is 1 ahead of `origin/main` (`d843bc4`). Nothing pushed or merged. Latest release: v0.5.1. Newest sections are at the end.
 
 ## Current
 - **v0.5.0 (milestone v0.5a Foundations)** is done:
@@ -119,3 +121,28 @@ Then run, in this order:
 - **First-run wizard:** on branch `v0.6-first-run-wizard`, not merged.
   - 3 new tests; full suite 200 passed, 1 skipped (real Python on PATH).
   - Clicked through on a fresh config: an invalid folder was refused; Finish saved; the wizard did not return after a reload.
+
+## SEC-01: source-run API auth (2026-12-05, branch `sec-01-source-run-auth`, `af5cb0d`)
+- The source run serves only the token-protected agent API (`agent/app.py`); the older `dashboard.app` routes are no longer served by it. Auth fails closed (no token configured → 503).
+- Report: `docs/SECURITY_REMEDIATION_REPORT.md`.
+
+## SEC-02 (R-1): UI proxy sessions (2026-12-05, branch `sec-02-proxy-session`, `7442199`)
+- Single-use launch code → HttpOnly, SameSite=Strict session cookie; writes need `X-OMNI-Request: 1`; proxies check the exact host:port. Local programs can no longer borrow the backend token through the UI.
+- Report: `docs/SEC02_PROXY_SECURITY_REPORT.md`.
+
+## D-038 and audit fixes 1–2 (2026-12-05, branch `d038-approval-safeguards`, `daf3a50`)
+- The model is lent out while a task waits for approval, guarded by file pre-image binding, single-use approval ids and a per-folder write lease (parent/child folders included). Still one model call at a time.
+- Audit fix 1: a failed `op_started` journal save blocks the action. Audit fix 2: Undo keeps files changed after the task and reports them.
+- **Checks:** full suite 252 passed, 1 skipped, three runs in a row (real Python on PATH); live source-run check passed. Not re-run after the commit.
+- Report: `docs/D038_APPROVAL_SAFEGUARDS_REPORT.md`. Record and retrospective: `docs/PROJECT_RECORD_AND_RETROSPECTIVE.md`.
+
+## Owner decision (2026-12-06)
+- **Pi is not used** (D-039). Claude Code does the work directly. The Pi role in `OMNI_MASTER_EXECUTION_BLUEPRINT.md` is superseded but that file is not edited.
+
+## Open gates (owner)
+1. Merge wizard → SEC-01 → SEC-02 → D-038 into `main`, then release v0.6.0-beta.
+2. D-037 deletion of older modules.
+3. L-2/L-3 hardening timing.
+4. N10 keychain, N11 code signing.
+5. Resume real Qwen benchmarks (deferred).
+6. Audit findings 3–7: chat orphan message, legacy clean-up, version unification, test PATH dependence, flaky restore test.
