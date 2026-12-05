@@ -15,7 +15,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, http_url, strip_think
+from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, http_url, post_json, strip_think
 
 
 @dataclass(frozen=True)
@@ -85,6 +85,8 @@ class OpenAICompatClient:
         req = urllib.request.Request(self.base_url + path, data=json.dumps(payload).encode("utf-8"),
                                      headers=headers, method="POST")
         try:
+            if getattr(self, "cancel", None) is not None:  # stoppable request (P-4)
+                return post_json(self.base_url + path, payload, self.timeout, self.cancel, headers)
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:

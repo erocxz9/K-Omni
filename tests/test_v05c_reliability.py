@@ -273,3 +273,91 @@ def test_crash_mid_operation_reports_outcome_unknown_and_never_reruns(tmp_path: 
     end = [e for e in ev if e["kind"] == "end"][-1]
     assert end["data"]["uncertain_ops"] == [{"tool": "edit_file", "target": "a.py"}]
     assert s.session("c1")["result"]["uncertain_ops"] == [{"tool": "edit_file", "target": "a.py"}]
+
+
+# ------------------------------------------------------------------ Task 5: cancel a model call in flight (P-4)
+import http.server  # noqa: E402
+import threading  # noqa: E402
+
+from agent.llm import LLMCancelled, OllamaClient, post_json  # noqa: E402
+
+
+class _Slow(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):  # noqa: N802
+        time.sleep(10)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def slow_server():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Slow)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def _cancel_after(event: threading.Event, seconds: float) -> None:
+    threading.Timer(seconds, event.set).start()
+
+
+def test_post_json_is_cancelled_quickly(slow_server) -> None:
+    cancel = threading.Event()
+    _cancel_after(cancel, 0.3)
+    start = time.monotonic()
+    with pytest.raises(LLMCancelled):
+        post_json(slow_server + "/api/chat", {"x": 1}, timeout=30, cancel=cancel)
+    assert time.monotonic() - start < 2
+
+
+def test_ollama_chat_is_cancelled_quickly(slow_server) -> None:
+    client = OllamaClient(model="m", base_url=slow_server)
+    client.cancel = threading.Event()
+    _cancel_after(client.cancel, 0.3)
+    start = time.monotonic()
+    with pytest.raises(LLMCancelled):
+        client.chat([{"role": "user", "content": "x"}], [])
+    assert time.monotonic() - start < 2
+
+
+def test_post_json_without_cancel_returns_json(slow_server) -> None:
+    class _Fast(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Fast)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert post_json(f"http://127.0.0.1:{srv.server_address[1]}/x", {"a": 1}, timeout=5,
+                         cancel=threading.Event()) == {"a": 1}
+    finally:
+        srv.shutdown()
+
+
+def test_stop_during_model_call_stops_session(tmp_path: Path) -> None:
+    from agent import settings as settings_store
+    from agent.service import SessionManager
+
+    class Blocking(ScriptedLLM):
+        def chat(self, messages, tools):
+            if getattr(self, "cancel", None) and self.cancel.wait(10):
+                raise LLMCancelled("cancelled")
+            return ChatReply(content="too late")
+    m = SessionManager(client_factory=Blocking)
+    s = m.start("t", settings_store.Settings(model="m", workspace=str(tmp_path), mode="auto"))
+    time.sleep(0.3)
+    start = time.monotonic()
+    m.stop(s.id)
+    while time.monotonic() - start < 3 and m.get(s.id).status == "running":
+        time.sleep(0.02)
+    assert m.get(s.id).status == "stopped" and time.monotonic() - start < 2

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 from agent.events import Event, EventSink, null_sink
-from agent.llm import ChatReply, LLMError, LLMTimeout
+from agent.llm import ChatReply, LLMCancelled, LLMError, LLMTimeout
 from agent.policy import Decision, decide
 from agent.schema import validate_args
 from agent.tools import SPECS_BY_NAME, TOOL_SPECS, Toolbox, native_tool_schemas
@@ -215,6 +215,8 @@ class Agent:
                 reply = self.llm.chat(messages, tools)
                 self._metrics(step, reply, time.perf_counter() - started,
                               sum(len(str(m.get("content", ""))) for m in messages) // 3)
+            except LLMCancelled:
+                raise  # the session turns this into "stopped" (P-4)
             except LLMTimeout as exc:
                 if timeout_retries < MAX_TIMEOUT_RETRIES:
                     timeout_retries += 1

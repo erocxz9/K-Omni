@@ -8,6 +8,7 @@ from typing import Any
 
 from agent.events import Event
 from agent.languages import detect, output_language_guidance
+from agent.llm import LLMCancelled
 from agent.loop import Agent, AgentResult, ApprovalRequest
 from agent.settings import Settings, validate_workspace
 from agent.tools import Toolbox
@@ -33,6 +34,7 @@ class Session:
     on_event: Any = field(default=None, repr=False)   # persists each event as it happens (OMNI-TASK-001)
     stored: bool = False                               # loaded from history (read-only)
     pending_approval: str = ""                         # approval_id the session is waiting on (P-1)
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)  # Stop sets it (P-4)
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -115,6 +117,10 @@ class SessionManager:
         with self._lock:
             try:
                 client = self._client(settings)
+                try:
+                    client.cancel = s.cancel_event  # lets Stop abort a model request in flight (P-4)
+                except AttributeError:
+                    pass
                 if settings.provider == "ollama":
                     self._warn_low_memory(s, settings.model)
                 if getattr(client, "remote", False) or settings.provider != "ollama":
@@ -130,7 +136,7 @@ class SessionManager:
                 s.status = result.status
                 s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
                             "tool_calls": result.tool_calls, "changed_files": result.changed_files}
-            except _Stopped:
+            except (_Stopped, LLMCancelled):
                 s.status = "stopped"
                 s.result = {"status": "stopped", "summary": "stopped by user",
                             "changed_files": list(s.toolbox.changed) if s.toolbox else []}
@@ -282,6 +288,7 @@ class SessionManager:
     def stop(self, sid: str) -> None:
         s = self.get(sid)
         s._stop = True
+        s.cancel_event.set()
         if s.status == "waiting":
             s._answers.put(("*", "no"))
 
