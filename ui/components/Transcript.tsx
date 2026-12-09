@@ -1,6 +1,37 @@
 "use client";
 
-import type { AgentEvent, SessionSummary } from "@/lib/api";
+import type { AccessAction, AgentEvent, SessionSummary, TaskAccess } from "@/lib/api";
+
+const ACTION: Record<AccessAction, string> = { allow: "allowed", ask: "asks you first", deny: "blocked" };
+const MODE_LABEL: Record<string, string> = { ask: "Ask before changes", auto: "Automatic", readonly: "Read-only" };
+
+/** What this task can access, as captured when it started (OMNI-CHAT-005). Display only. */
+function AccessPanel({ access }: { access: TaskAccess | null | undefined }) {
+  if (!access) {
+    return <details className="line"><summary>What this task can access</summary>
+      <div className="help">Not recorded for this task (it was started before this OMNI session).</div></details>;
+  }
+  const r = access.rules;
+  const rows: [string, AccessAction][] = [
+    ["Read files in the project folder", r.read_files], ["Change files", r.change_files],
+    ["Run the project's tests", r.test_commands], ["Read-only git commands", r.readonly_git],
+    ["Other commands", r.other_commands], ["Git commit", r.commit], ["Anything outside the project folder", r.outside_folder],
+  ];
+  return (
+    <details className="line">
+      <summary>What this task can access</summary>
+      <div className="scope">
+        <div><b>Project folder:</b> <code>{access.workspace}</code></div>
+        <div><b>Model:</b> {access.provider} · {access.model || "default"}{access.remote ? " (online: sends the task and files off this PC)" : " (on this PC)"}{access.endpoint && <> · <code>{access.endpoint}</code></>}</div>
+        <div><b>Approvals:</b> {MODE_LABEL[access.mode] ?? access.mode} · up to {access.max_steps} steps{access.max_minutes ? `, ${access.max_minutes} min` : ""}</div>
+        <div><b>Tools:</b> read {access.tools.read.join(", ")}; change {access.tools.write.join(", ")}; run {access.tools.command.join(", ")}</div>
+        {rows.map(([label, action]) => <div key={label}>{label}: <b>{ACTION[action] ?? action}</b></div>)}
+        <div className="help">Always blocked: {access.always_denied.programs.join(", ")}; git {access.always_denied.git.join(", ")}.
+          These are the settings this task started with; changing Settings now does not change them.</div>
+      </div>
+    </details>
+  );
+}
 
 function Diff({ text }: { text: string }) {
   return (
@@ -51,6 +82,7 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }
   return (
     <div className="thread">
       <div className="user-msg">{session.task}</div>
+      <AccessPanel access={session.access} />
       {group(events).map((item) => {
         if ("call" in item) {
           const { call, result } = item;

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agent.access import access_summary, rules as access_rules
 from agent.events import Event
 from agent.languages import detect, output_language_guidance
 from agent.llm import LLMCancelled
@@ -43,6 +44,7 @@ class Session:
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)  # Stop sets it (P-4)
     used_approvals: set[str] = field(default_factory=set, repr=False)  # each approval id is answered once (D-038)
     holds_model: bool = field(default=False, repr=False)               # this task's thread holds the model lock
+    access: dict[str, Any] | None = None   # what this task can access, from its own settings at start (CHAT-005)
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -66,7 +68,7 @@ class Session:
     def summary(self) -> dict[str, Any]:
         return {"id": self.id, "task": self.task, "model": self.model, "workspace": self.workspace,
                 "status": self.status, "result": self.result, "created": self.created,
-                "events": len(self.events), "conversation_id": self.conversation_id}
+                "events": len(self.events), "conversation_id": self.conversation_id, "access": self.access}
 
 
 class SessionManager:
@@ -92,6 +94,7 @@ class SessionManager:
         if conversation_id and (self.store is None or self.store.conversation(conversation_id) is None):
             raise KeyError(conversation_id)
         s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root), conversation_id=conversation_id)
+        s.access = access_summary(settings, str(root))   # the same settings object _run uses
         s.on_event = self._record
         self.sessions[s.id] = s
         self._save(s, "running", "started")
@@ -124,6 +127,8 @@ class SessionManager:
             s.status = "running"
             if answer == "always" and s.agent:
                 s.agent.mode = "auto"
+                if s.access:   # the panel must say what the task can now do
+                    s.access = {**s.access, "mode": "auto", "rules": access_rules("auto")}
             s.push("approval_result", answer, approved=answer in ("yes", "always"))
             return answer in ("yes", "always") and not s._stop
         return approve
@@ -362,7 +367,7 @@ class SessionManager:
         for r in past:
             live.setdefault(r["id"], {"id": r["id"], "task": r["task"], "model": r["model"], "workspace": r["workspace"],
                                       "status": r["status"], "result": r["result"], "created": r["created"] or 0,
-                                      "events": 0})
+                                      "events": 0, "access": None})
         return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
 
     def answer(self, sid: str, answer: str, approval_id: str = "") -> None:
