@@ -58,3 +58,36 @@ def test_companion_module_cannot_reach_tools_keys_or_the_service() -> None:
                 for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
                 for a in (n.names if isinstance(n, ast.Import) else [n])}
     assert imported <= {"dataclasses", "typing", "agent.store", "__future__"}, imported
+
+
+# ---- OMNI-V06-COMP-02: status aggregated from the sessions' current statuses
+@pytest.mark.parametrize("sessions, activity", [
+    ([("a", "queued")], "waiting"),
+    ([("a", "queued"), ("b", "running")], "working"),
+    ([("a", "running"), ("b", "waiting")], "needs_you"),
+    ([("a", "done")], "celebrating"),
+    ([("a", "stopped")], "idle"),
+    ([("a", "error")], "concerned"),
+    ([], "idle"),
+])
+def test_aggregate_follows_session_statuses(sessions, activity) -> None:
+    assert companion.from_sessions(sessions, companion.CompanionState()).activity == activity
+
+
+def test_aggregate_counts_every_waiting_approval() -> None:
+    s = companion.from_sessions([("a", "waiting"), ("b", "running"), ("c", "waiting")], companion.CompanionState())
+    assert s.needs_approval == 2
+    s = companion.from_sessions([("a", "done"), ("b", "running"), ("c", "waiting")], companion.CompanionState())
+    assert s.needs_approval == 1
+
+
+def test_aggregate_does_nothing_when_disabled() -> None:
+    off = companion.CompanionState(enabled=False)
+    assert companion.from_sessions([("a", "waiting")], off) == off
+
+
+def test_public_view_has_no_ids_or_text() -> None:
+    s = companion.from_sessions([("task-123", "waiting")], companion.CompanionState())
+    view = companion.public_view(s)
+    assert view == {"enabled": True, "name": "OMNI", "activity": "needs_you", "needs_approval": 1}
+    assert "task-123" not in str(view)

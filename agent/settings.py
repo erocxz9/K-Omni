@@ -36,6 +36,7 @@ class Settings:
     allow_remote: bool = False     # remote/paid APIs send code off this PC: explicit opt-in (D-016)
     max_minutes: int = 30          # wall-clock budget per task (PF-08); 0 = no limit
     setup_done: bool = False       # first-run wizard finished or skipped (OMNI-DESK-010)
+    companion_enabled: bool = False  # read-only status companion (OMNI-V06-COMP-02); off by default
 
 
 def validate_workspace(path: str) -> Path:

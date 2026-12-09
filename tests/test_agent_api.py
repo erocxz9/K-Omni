@@ -200,3 +200,60 @@ def test_models_endpoint_reports_unreachable_ollama(env, monkeypatch):
 def test_pull_rejects_bad_model_name(env):
     client, _, _ = env
     assert client.post("/api/agent/models/pull", json={"name": "../../etc"}).status_code == 400
+
+
+# ---- companion status (OMNI-V06-COMP-02): read-only, off by default
+def test_companion_is_off_by_default(env):
+    client, _, _ = env
+    assert client.get("/api/agent/settings").json()["companion_enabled"] is False
+    assert client.get("/api/agent/companion").json() == {"enabled": False}
+
+
+def test_companion_counts_waiting_tasks_without_sensitive_data(env, tmp_path):
+    client, project, manager = env
+    other = tmp_path / "proj2"
+    other.mkdir()
+    ScriptedLLM.script = [ChatReply(tool_calls=[ToolCall("write_file", {"path": "a.txt", "content": "TOPSECRET"})])]
+    sids = []
+    for folder in (project, other):
+        client.put("/api/agent/settings", json={"model": "m:1", "workspace": str(folder), "mode": "ask"})
+        sids.append(client.post("/api/agent/sessions", json={"task": "secret-task-text"}).json()["id"])
+        wait_status(manager, sids[-1], {"waiting"})
+    client.put("/api/agent/settings", json={"model": "m:1", "workspace": str(project), "mode": "ask",
+                                            "companion_enabled": True})
+    r = client.get("/api/agent/companion")
+    assert r.json() == {"enabled": True, "name": "OMNI", "activity": "needs_you", "needs_approval": 2}
+    for secret in ("secret-task-text", "TOPSECRET", str(project), *sids,
+                   *(pending_id(manager, sid) for sid in sids)):
+        assert secret not in r.text
+    for sid in sids:
+        client.post(f"/api/agent/sessions/{sid}/stop")
+        wait_status(manager, sid, {"stopped"})
+    assert client.get("/api/agent/companion").json()["needs_approval"] == 0
+
+
+def test_companion_api_is_read_only_and_protected(env):
+    client, _, _ = env
+    paths = {p: set(m) for p, m in client.app.openapi()["paths"].items() if "companion" in p}
+    assert paths == {"/api/agent/companion": {"get"}}
+    assert TestClient(client.app, base_url="http://127.0.0.1:8090").get("/api/agent/companion").status_code == 401
+    for method in ("post", "put", "delete"):
+        assert getattr(client, method)("/api/agent/companion").status_code == 405
+
+
+def test_companion_flag_survives_settings_saved_without_it(env):
+    client, project, _ = env
+    base = {"model": "m:1", "workspace": str(project), "mode": "ask"}
+    assert client.put("/api/agent/settings", json={**base, "companion_enabled": True}).json()["companion_enabled"] is True
+    r = client.put("/api/agent/settings", json={**base, "max_steps": 12})       # today's UI form: no companion_enabled
+    assert r.json()["companion_enabled"] is True and r.json()["max_steps"] == 12
+    assert client.get("/api/agent/companion").json()["enabled"] is True
+
+
+def test_companion_flag_explicit_false_disables_it(env):
+    client, project, _ = env
+    base = {"model": "m:1", "workspace": str(project), "mode": "ask"}
+    client.put("/api/agent/settings", json={**base, "companion_enabled": True})
+    assert client.put("/api/agent/settings", json={**base, "companion_enabled": False}).json()["companion_enabled"] is False
+    assert client.get("/api/agent/companion").json() == {"enabled": False}
+    assert client.put("/api/agent/settings", json=base).json()["companion_enabled"] is False   # omitted on a new install

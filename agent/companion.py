@@ -68,3 +68,22 @@ class CompanionState:
         if "waiting_on" in clean:
             clean["waiting_on"] = tuple(clean["waiting_on"])
         return cls(**clean)
+
+
+_URGENCY = {"queued": 1, "running": 2, "waiting": 3}   # finished tasks first, so the most urgent status wins
+
+
+def from_sessions(sessions: list[tuple[str, str]], base: CompanionState) -> CompanionState:
+    """Companion state from the tasks' current (id, status) pairs. Reads status only: no text, no events, no data."""
+    if not base.enabled:
+        return base
+    state = base
+    for task_id, status in sorted(sessions, key=lambda p: _URGENCY.get(p[1], 0)):
+        state = state.apply(from_status(task_id, status))
+    return state
+
+
+def public_view(state: CompanionState) -> dict[str, Any]:
+    """What the status API shows: no task ids, no text."""
+    return {"enabled": state.enabled, "name": state.name, "activity": state.activity,
+            "needs_approval": state.needs_approval}
