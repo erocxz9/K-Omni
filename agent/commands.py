@@ -81,6 +81,8 @@ def denial_reason(argv: list[str]) -> str | None:
     if argv[1:3] == ["-m", "pip"]:
         return "'pip' is blocked (no package installation)"
     if exe == "git":
+        if len(argv) > 1 and argv[1].startswith("-"):  # -C/-c take a value that would hide the subcommand
+            return "git options before the subcommand are blocked"
         sub = next((a for a in argv[1:] if not a.startswith("-")), "")
         if sub in DENY_GIT:
             return f"'git {sub}' is blocked"
@@ -102,6 +104,7 @@ def is_safe_command(argv: list[str]) -> bool:
         return argv[1:3] in (["-m", "pytest"], ["-m", "unittest"]) or argv[1:] == ["--version"]
     if _exe_name(argv[0]) == "git":
         sub = next((a for a in argv[1:] if not a.startswith("-")), "")
-        return sub in SAFE_GIT
+        # --output writes a file anywhere; --ext-diff runs a configured program
+        return sub in SAFE_GIT and not any(a.startswith(("--output", "--ext-diff")) for a in argv[1:])
     from agent.languages import is_safe_test_form  # network-free test runners (SR-04)
     return is_safe_test_form(_exe_name(argv[0]), argv[1:])
