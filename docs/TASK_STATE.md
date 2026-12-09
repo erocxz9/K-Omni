@@ -146,3 +146,24 @@ Then run, in this order:
 4. N10 keychain, N11 code signing.
 5. Resume real Qwen benchmarks (deferred).
 6. Audit findings 3–7: chat orphan message, legacy clean-up, version unification, test PATH dependence, flaky restore test.
+
+## OMNI-DIR-01 contracts (2026-12-06, branch `omni-dir-01-contracts`, `917c293`)
+- Provider and agent registry contract (`agent/registry.py`) and companion event contract (`agent/companion.py`), reuse and gap matrix, and end-of-day report. Reviewed and committed.
+
+## OMNI-V06-COMP-02: companion status wiring (2026-12-06, branch `omni-v06-comp-02` from `917c293`, uncommitted)
+- **Read-only status API:** `GET /api/agent/companion`, derived from the in-memory tasks' current statuses. Off by default (`companion_enabled`); when off it returns `{"enabled": false}` only. Enabled through `PUT /api/agent/settings` with `"companion_enabled": true`; a settings save that omits the field keeps the stored value (revision 1, after review).
+- **Protection:** existing router auth. No mutation route. No task ids, text, paths, file contents or approval ids in the response.
+- **Not built:** UI, notifications, persistence, telemetry. Details: `docs/COMPANION_DESIGN.md` "Current".
+- **Note:** this branch does not contain the uncommitted v0.6.0-beta candidate changes in `K-Omni-main`.
+
+## OMNI-CHAT-005: access summary for a running task (2026-12-06, branch `omni-v06-comp-02`, uncommitted)
+- Accepted for its backend, API and contract tests. **UI build unverified:** Node.js and npm are not available here. Details: `docs/CHAT_AND_WORKSPACE.md`.
+
+## OMNI-DIR-02: read-only registry API (2026-12-06, branch `omni-v06-comp-02`, uncommitted)
+- `GET /api/agent/registry` returns `{"entries": [...]}`, the data from `agent/registry.load()` unchanged. Every route keeps its own verification status, capabilities and evidence.
+- Catalogue entries stay unknown and unverified, Pi stays rejected, and nothing claims "verified".
+- Protected by the existing router auth. GET only: POST, PUT, DELETE and PATCH return 405.
+- `key_env` is the environment variable's name only. The endpoint never reads a key value.
+- Tests: `tests/test_dir02_registry_api.py`.
+
+- **Review status:** Claude reports 77 focused tests passing; OMNI-DIR-02 is paused awaiting independent Codex review. See [next-phase delivery plan](NEXT_PHASES_2026-12-06.md).
