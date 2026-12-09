@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import PYTHON_VERSION, ROOT, UI_DIR, say, which  # noqa: E402
 
-VERSION = "0.5.1"
+VERSION = "0.6.0-beta"
 SEP = ";" if os.name == "nt" else ":"
 
 

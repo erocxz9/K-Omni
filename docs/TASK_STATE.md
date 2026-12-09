@@ -2,7 +2,7 @@
 
 > Part of the OMNI documentation set. Updated 2026-12-06.
 >
-> **Now:** branch `d038-approval-safeguards` at `daf3a50`, clean, 4 commits ahead of local `main` (`b4fc786`), which is 1 ahead of `origin/main` (`d843bc4`). Nothing pushed or merged. Latest release: v0.5.1. Newest sections are at the end.
+> **Now:** v0.6.0-beta release candidate being prepared on branch `d038-approval-safeguards` (base `4a938df`, 5 commits ahead of local `main` `b4fc786`, which is 1 ahead of `origin/main` `d843bc4`). Nothing pushed, merged or tagged. Latest published release: v0.5.1. Newest sections are at the end.
 
 ## Current
 - **v0.5.0 (milestone v0.5a Foundations)** is done:
@@ -141,6 +141,7 @@ Then run, in this order:
 
 ## Open gates (owner)
 1. Merge wizard → SEC-01 → SEC-02 → D-038 into `main`, then release v0.6.0-beta.
+   - **Release gate, unverified:** packaged-app build and smoke check (`scripts/build_app.py`, `omni.exe --check`). Blocked 2026-12-06: npm/Node.js not available in the build shell. UI build covered by the reviewer's direct Next.js production build. Python suite 255 passed, 1 skipped; `uv lock --check` passed.
 2. D-037 deletion of older modules.
 3. L-2/L-3 hardening timing.
 4. N10 keychain, N11 code signing.

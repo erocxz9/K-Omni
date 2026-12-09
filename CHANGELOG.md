@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased — v0.6 part 1: chat and task separation
-### Added
+## v0.6.0-beta — chat, first-run setup, security hardening (candidate, not yet released)
+### Security
+- **Source run serves only the token-protected agent API** (SEC-01). The older `dashboard` routes are no longer reachable
+  from `scripts/start.py`, and API auth fails closed: no token configured → 503, wrong or missing token → 401.
+- **UI proxies no longer lend the backend token to other local programs** (SEC-02). The window signs in with a single-use
+  launch code (10 minutes) that becomes an HttpOnly, SameSite=Strict session cookie kept in memory only. Changes also
+  need an `X-OMNI-Request` header, and the proxy checks the exact host and port.
+
+### Changed
+- **Chat and other tasks keep working while a task waits for your approval** (D-038). Still one model call at a time.
+  Safeguards: an approved file change is refused if the file changed after you saw the preview; each approval works
+  once; only one task that can write works in a project folder (or its parent or child folders) at a time.
+- **Undo never overwrites later edits.** Files changed after the task are kept and listed.
+- **An action is refused if OMNI cannot record it** in the task journal first.
+- One version number everywhere (`0.6.0-beta`): build script, Python package, lock file, UI package.
+
+### Added (v0.6 part 1: chat and task separation)
 - **Chat** (sidebar: Chats | Tasks): questions, explanations and planning. A chat never receives tools, cannot see or
   change the project, and never runs anything; if the model asks for a tool, nothing runs and the reply points to
   *Turn into task*. Chats are saved, searchable, renamable and archivable, and survive restarts.

@@ -1,5 +1,7 @@
 # Task board
 
+> **Superseded (2026-12-06):** all Pi CLI / Pi coding-agent instructions here are superseded by [DECISIONS.md](../DECISIONS.md) D-039 and must not be followed. Claude Code does the work directly.
+
 Status vocabulary: Implemented / Partially Implemented / Not Implemented / Unverified / Deferred / Rejected.
 Gates G0–G7 follow the blueprint §10. This board is updated by the orchestrator only.
 

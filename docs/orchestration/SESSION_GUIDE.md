@@ -1,5 +1,7 @@
 # Multi-session development guide (terminal-first)
 
+> **Superseded (2026-12-06):** all Pi CLI / Pi coding-agent instructions here are superseded by [DECISIONS.md](../DECISIONS.md) D-039 and must not be followed. Claude Code does the work directly.
+
 How OMNI is built with Claude Code and Pi working in parallel (Master Execution Blueprint §0, §7, §7A, §8, §8A). All
 commands are PowerShell. Each session runs in its **own Windows Terminal tab**, in its own worktree.
 
