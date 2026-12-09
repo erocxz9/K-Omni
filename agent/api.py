@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from agent import companion, ollama_admin, session_auth, settings as settings_store
+from agent import companion, ollama_admin, registry, session_auth, settings as settings_store
 from agent.service import ApprovalMismatch, SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -265,6 +265,12 @@ def companion_status() -> dict[str, Any]:
         return {"enabled": False}
     tasks = [(s.id, s.status) for s in list(manager.sessions.values())]
     return companion.public_view(companion.from_sessions(tasks, companion.CompanionState()))
+
+
+@router.get("/registry")
+def provider_registry() -> dict[str, Any]:
+    """Read-only provider/agent registry (OMNI-DIR-02). key_env is a variable name; no key value is ever read."""
+    return {"entries": [asdict(e) for e in registry.load().values()]}
 
 
 @router.get("/providers")
