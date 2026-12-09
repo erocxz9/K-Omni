@@ -8,6 +8,27 @@
 - Sessions are listed in the sidebar, including earlier runs from history (read-only). Since v0.5.0 every status change and event is
   saved as it happens; a task that was running when OMNI closed shows as *Interrupted* and is never resumed automatically.
 
+### Access summary for a running task (OMNI-CHAT-005, branch `omni-v06-comp-02`, uncommitted)
+- **What it shows:** under the task request, a collapsed "What this task can access" panel. It lists:
+  - the project folder;
+  - the model, the provider, and whether it runs on this PC or online;
+  - the endpoint (scheme, host and port only);
+  - the approval mode and the step and time limits;
+  - the tools by kind (read, change, run);
+  - for each kind of action, whether it is allowed, asks you first, or is blocked;
+  - the programs and git commands that are always blocked.
+- **Where it comes from:** `agent/access.py` builds it once, when the task starts, from the same settings the task runs with. Changing Settings later does not change it.
+  - Every rule is the answer `agent/policy.py` gives for the task's mode.
+  - The always-blocked lists come from `agent/commands.py`, and the tool groups from `agent/tools.py`.
+  - It only reports permissions: it grants nothing and changes no approval behaviour.
+- **Command rules are examples:** the policy decides each actual command. The summary shows its answer for representative commands: `python -m pytest` for tests, `git status` for read-only git, `make build` for other commands.
+- **Privacy:**
+  - The project folder is the only path shown.
+  - The endpoint never includes a user name, password, path or query.
+  - No API key value or key variable name is included.
+- **Limit:** the summary is kept in memory only. Tasks from earlier runs (history) show "not recorded"; storing it would need a database migration.
+- **API:** `access` is included in `GET /api/agent/sessions` and `GET /api/agent/sessions/{id}`, and is `null` for tasks from history.
+
 ## Proposed (OMNI-CHAT-001..007, OMNI-TASK-001/002)
 - **Conversations:**
   - a separate service and table

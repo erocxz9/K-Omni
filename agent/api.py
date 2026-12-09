@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from agent import ollama_admin, session_auth, settings as settings_store
+from agent import companion, ollama_admin, registry, session_auth, settings as settings_store
 from agent.service import ApprovalMismatch, SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -76,6 +76,7 @@ class SettingsIn(BaseModel):
     allow_remote: bool = False
     max_minutes: int = 30
     setup_done: bool = False
+    companion_enabled: bool | None = None   # omitted (older UI forms) = keep the stored value
 
 
 class TaskIn(BaseModel):
@@ -249,9 +250,27 @@ def get_settings() -> dict[str, Any]:
 @router.put("/settings")
 def put_settings(body: SettingsIn) -> dict[str, Any]:
     try:
-        return asdict(settings_store.save(settings_store.Settings(**body.model_dump())))
+        data = body.model_dump()
+        if data["companion_enabled"] is None:
+            data["companion_enabled"] = settings_store.load().companion_enabled
+        return asdict(settings_store.save(settings_store.Settings(**data)))
     except ValueError as exc:
         raise _bad(exc) from exc
+
+
+@router.get("/companion")
+def companion_status() -> dict[str, Any]:
+    """Read-only companion status (OMNI-V06-COMP-02): derived from task statuses only; off unless enabled."""
+    if not settings_store.load().companion_enabled:
+        return {"enabled": False}
+    tasks = [(s.id, s.status) for s in list(manager.sessions.values())]
+    return companion.public_view(companion.from_sessions(tasks, companion.CompanionState()))
+
+
+@router.get("/registry")
+def provider_registry() -> dict[str, Any]:
+    """Read-only provider/agent registry (OMNI-DIR-02). key_env is a variable name; no key value is ever read."""
+    return {"entries": [asdict(e) for e in registry.load().values()]}
 
 
 @router.get("/providers")

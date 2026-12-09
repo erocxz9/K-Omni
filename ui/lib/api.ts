@@ -105,6 +105,27 @@ export interface SessionSummary {
   status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
+  access?: TaskAccess | null;  // captured when the task started (OMNI-CHAT-005); null for tasks from history
+}
+
+export type AccessAction = "allow" | "ask" | "deny";
+
+/** What a task can access, from its own settings at start. Mirrors agent/access.py. */
+export interface TaskAccess {
+  workspace: string;
+  provider: string;
+  model: string;
+  remote: boolean;
+  endpoint: string;
+  mode: Mode;
+  max_steps: number;
+  max_minutes: number;
+  tools: { read: string[]; write: string[]; command: string[] };
+  rules: {
+    read_files: AccessAction; change_files: AccessAction; commit: AccessAction; test_commands: AccessAction;
+    readonly_git: AccessAction; other_commands: AccessAction; outside_folder: AccessAction;
+  };
+  always_denied: { programs: string[]; git: string[] };
 }
 
 export interface Health {
