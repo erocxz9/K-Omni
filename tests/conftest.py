@@ -1,4 +1,11 @@
+import os
+import sys
+
 import pytest
+
+# Tool detection looks up `python` on PATH; put the interpreter running the tests first, so results don't depend on
+# the shell (on Windows PATH may hold only the Microsoft Store placeholder). Audit finding 6.
+os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
 
 TEST_TOKEN = "omni-test-token"
 AUTH = {"x-omni-token": TEST_TOKEN}   # headers for TestClients of the protected API: token (SEC-01), plus a
