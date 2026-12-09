@@ -124,6 +124,8 @@ export default function Home() {
         if (e.kind === "end") return { ...c, status: e.data.status as SessionSummary["status"] };
         return c;
       });
+      if (e.kind === "approval_result" || e.kind === "end")   // "Approve all" changes what the task can do
+        api.session(s.id).then((f) => setCurrent((c) => (c && c.id === s.id ? { ...c, access: f.access } : c))).catch(() => {});
       if (e.kind === "end") refreshSessions();
     }, ctrl.signal).catch(() => { /* aborted or backend gone */ });
   }, [refreshSessions]);
