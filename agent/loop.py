@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
+from agent.commands import is_test_command, parse_command
 from agent.events import Event, EventSink, null_sink
 from agent.llm import ChatReply, LLMCancelled, LLMError, LLMTimeout
 from agent.policy import Decision, decide
@@ -52,7 +53,7 @@ class LLM(Protocol):
 
 @dataclass
 class AgentResult:
-    status: str  # done | max_steps | error
+    status: str  # done | needs_review | max_steps | error | time_limit
     summary: str
     steps: int = 0
     tool_calls: int = 0
@@ -223,6 +224,7 @@ class Agent:
         tools = native_tool_schemas()
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
         verify_retries, timeout_retries, truncated_streak = 0, 0, 0
+        tests_failing = False  # the model's own last test run failed: never report that as done
         for step in range(1, self.max_steps + 1):
             if deadline and time.monotonic() > deadline:
                 minutes = round(self.max_seconds / 60, 1)
@@ -279,6 +281,9 @@ class Agent:
                         continue
                 if reply.content.strip():
                     self._emit("final", reply.content)
+                    if tests_failing:
+                        self._emit("warn", "the last test run failed, so this result needs your review")
+                        return AgentResult("needs_review", reply.content, step, calls_made, list(self.toolbox.changed))
                     return AgentResult("done", reply.content, step, calls_made, list(self.toolbox.changed))
                 empty_streak += 1
                 if empty_streak >= 2:
@@ -299,6 +304,10 @@ class Agent:
                            tool=call.name, args=call.arguments)
                 output = self._execute(call.name, call.arguments)
                 calls_made += 1
+                if call.name == "run_command" and output.startswith("exit code"):
+                    argv, _ = parse_command(str(call.arguments.get("command", "")))
+                    if argv and is_test_command(argv):
+                        tests_failing = not output.startswith("exit code 0")
                 failed = output.startswith(("error:", "DENIED", "The user declined"))
                 invalid_streak = invalid_streak + 1 if output.startswith("error: invalid") or \
                     output.startswith("error: unknown tool") else 0

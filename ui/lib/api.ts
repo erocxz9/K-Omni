@@ -102,7 +102,7 @@ export interface SessionSummary {
   task: string;
   model: string;
   workspace: string;
-  status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit";
+  status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit" | "needs_review";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
   access?: TaskAccess | null;  // captured when the task started (OMNI-CHAT-005); null for tasks from history

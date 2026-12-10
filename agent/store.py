@@ -99,7 +99,8 @@ def _migrate_audit_chain(db: sqlite3.Connection) -> None:
 
 # lifecycle state shown in history for each session status (OMNI-TASK-001); draft/planned arrive with workflows
 LIFECYCLE = {"queued": "queued", "running": "running", "waiting": "awaiting_approval", "done": "completed", "stopped": "cancelled",
-             "error": "blocked", "max_steps": "blocked", "interrupted": "blocked", "time_limit": "blocked"}
+             "error": "blocked", "max_steps": "blocked", "interrupted": "blocked", "time_limit": "blocked",
+             "needs_review": "blocked"}
 UNFINISHED = ("queued", "running", "waiting")
 
 

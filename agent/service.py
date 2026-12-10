@@ -29,7 +29,7 @@ class Session:
     model: str
     workspace: str
     conversation_id: str = ""   # the chat this task was promoted from (OMNI-CHAT-004)
-    status: str = "running"  # running | waiting | done | error | max_steps | stopped
+    status: str = "running"  # running | waiting | done | needs_review | error | max_steps | stopped
     events: list[dict[str, Any]] = field(default_factory=list)
     result: dict[str, Any] | None = None
     created: float = field(default_factory=time.time)

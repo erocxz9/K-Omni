@@ -1,6 +1,7 @@
 """Terminal interface: python -m agent.cli {check,run,demo}. Output uses [INFO]/[OK]/[WARN]/[ERR]."""
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -128,6 +129,11 @@ def build_parser() -> argparse.ArgumentParser:
     runopts(r)
     r.add_argument("task", help="what you want done")
     r.add_argument("-w", "--workspace", default=".", help="project folder (default: current folder)")
+    t = sub.add_parser("tui", help="interactive terminal app (the default with no command)")
+    runopts(t)
+    t.add_argument("-w", "--workspace", default=os.environ.get("OMNI_CWD", "."), help="project folder")
+    t.add_argument("--provider", default="ollama", help="provider preset: ollama, lmstudio, llamacpp, openai, ...")
+    t.add_argument("--base-url", help="override the provider's address")
     return parser
 
 
@@ -135,8 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        argv = ["tui", *argv]  # no command: open the interactive app
     args = build_parser().parse_args(argv)
-    handlers = {"check": cmd_check, "demo": cmd_demo, "run": cmd_run}
+    from agent import tui
+    handlers = {"check": cmd_check, "demo": cmd_demo, "run": cmd_run, "tui": tui.main}
     try:
         return handlers[args.command](args)
     except KeyboardInterrupt:
