@@ -1,5 +1,6 @@
 """The agent loop: the model picks tools, sees results, and continues until the task is done."""
 import hashlib
+import re
 import json
 import time
 import uuid
@@ -107,6 +108,16 @@ def project_overview(root, limit: int = 60) -> str:
 def tests_ok(output: str, command: str) -> bool:
     """A test run passed, or pytest found no tests at all (exit 5): nothing failed, so it is not a failure."""
     return output.startswith("exit code 0") or (output.startswith("exit code 5") and "pytest" in command)
+
+
+TOOL_TEXT = re.compile(r'^\s*(</?tool_call>|\{\s*"(name|tool)"\s*:.*\}\s*(</tool_call>)?)\s*$')
+
+
+def clean_answer(text: str) -> str:
+    """The model's final answer without stray tool-call markup that small models sometimes leave in it.
+    A reply that is only such markup cleans to "" and counts as empty (Kali repro: tool-call JSON as text)."""
+    text = re.sub(r"<tool_response>.*?(</tool_response>|\Z)", "", text, flags=re.DOTALL)
+    return "\n".join(l for l in text.strip().splitlines() if not TOOL_TEXT.match(l)).strip()
 
 
 class Agent:
@@ -232,6 +243,7 @@ class Agent:
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
         verify_retries, timeout_retries, truncated_streak = 0, 0, 0
         tests_failing = False  # the model's own last test run failed: never report that as done
+        verified = False       # the project test check actually ran this task
         for step in range(1, self.max_steps + 1):
             if deadline and time.monotonic() > deadline:
                 minutes = round(self.max_seconds / 60, 1)
@@ -275,9 +287,11 @@ class Agent:
                 continue
             truncated_streak = 0
             if not reply.tool_calls:
-                if reply.content.strip() and self.verifier is not None and verify_retries < MAX_VERIFY_RETRIES \
+                answer = clean_answer(reply.content)
+                if answer and self.verifier is not None and verify_retries < MAX_VERIFY_RETRIES \
                         and self._may_verify():
                     ok, output = self.verifier()
+                    verified = True
                     tests_failing = not ok
                     if not ok:
                         verify_retries += 1
@@ -287,12 +301,17 @@ class Agent:
                                          "The project's tests still fail, so the task is not done. Test output:\n"
                                          + output[-1500:] + "\nFind the cause and fix the code (not the tests)."})
                         continue
-                if reply.content.strip():
-                    self._emit("final", reply.content)
+                if answer:
+                    self._emit("final", answer)
                     if tests_failing:
                         self._emit("warn", "the last test run failed, so this result needs your review")
-                        return AgentResult("needs_review", reply.content, step, calls_made, list(self.toolbox.changed))
-                    return AgentResult("done", reply.content, step, calls_made, list(self.toolbox.changed))
+                        return AgentResult("needs_review", answer, step, calls_made, list(self.toolbox.changed))
+                    if self.mode == "ask" and getattr(self.verifier, "command", "") and not verified \
+                            and not self.toolbox.changed:
+                        self._emit("warn", "nothing was changed and the project's tests were not run, so this "
+                                           "result is not verified; review it")
+                        return AgentResult("needs_review", answer, step, calls_made, list(self.toolbox.changed))
+                    return AgentResult("done", answer, step, calls_made, list(self.toolbox.changed))
                 empty_streak += 1
                 if empty_streak >= 2:
                     self._emit("error", "the model returned nothing twice in a row")

@@ -75,7 +75,7 @@ def test_api_shows_the_access_captured_at_start_not_current_settings(env, tmp_pa
     assert listed["access"] == a
     dumped = json.dumps(a)
     assert str(tmp_path / "cfg") not in dumped          # no config folder; the workspace is the only path
-    wait_status(manager, sid, {"done", "error", "max_steps"})
+    wait_status(manager, sid, {"done", "needs_review", "error", "max_steps"})
 
 
 def test_a_task_from_history_has_no_access_record(tmp_path) -> None:

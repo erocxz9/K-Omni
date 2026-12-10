@@ -148,7 +148,8 @@ def test_declined_approval_leaves_file_untouched(env):
     sid = client.post("/api/agent/sessions", json={"task": "write"}).json()["id"]
     wait_status(manager, sid, {"waiting"})
     client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no", "approval_id": pending_id(manager, sid)})
-    wait_status(manager, sid, {"done"})
+    s = wait_status(manager, sid, {"done", "needs_review"})
+    assert s.status == "needs_review"   # declined, nothing changed, nothing verified: never "done" (audit item 1)
     assert not (project / "new.txt").exists()
 
 
