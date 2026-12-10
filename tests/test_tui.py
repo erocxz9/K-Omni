@@ -131,6 +131,27 @@ class SessionTests(unittest.TestCase):
         _, out = session(["fix it"], Scripted([ChatReply(content="I fixed it.")]))
         self.assertIn("no files were changed", out)
 
+    def test_default_output_hides_internals(self) -> None:
+        llm = Scripted([call("read_file", path="calc.py"),
+                        call("edit_file", path="calc.py", old_text="a - b", new_text="a + b"),
+                        ChatReply(content="Fixed the sign in add().")])
+        _, out = session(["/mode auto", "fix it"], llm)
+        for hidden in ("step 1", '"old_text"', "tok/s", "asking the model", "return a - b"):
+            self.assertNotIn(hidden, out)
+        self.assertIn("Read calc.py", out)
+        self.assertIn("Edited calc.py", out)
+        self.assertIn("Fixed the sign in add().", out)
+
+    def test_final_answer_drops_raw_tool_call_text(self) -> None:
+        from agent.tui import clean_answer
+        raw = 'Fixed it.\n{"name": "read_file", "arguments": {"path": "a"}}\n</tool_call>\nAll good.'
+        self.assertEqual(clean_answer(raw), "Fixed it.\nAll good.")
+
+    def test_verbose_shows_internals(self) -> None:
+        llm = Scripted([call("read_file", path="calc.py"), ChatReply(content="ok")])
+        _, out = session(["/verbose", "fix it"], llm)
+        self.assertIn("step 1", out)
+
     def test_no_colour_codes_when_disabled(self) -> None:
         _, out = session(["/help"])
         self.assertNotIn("\033[", out)

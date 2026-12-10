@@ -2,6 +2,7 @@
 slash commands. Standard library only; chat mode sends no tools, so chat never gets task permissions (B.3)."""
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -20,6 +21,9 @@ from agent.tools import Toolbox
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = ("ask", "auto", "readonly")
+ANSI = re.compile(r"\033\[[0-9;]*m")
+DOING = {"read_file": "Reading", "write_file": "Writing", "edit_file": "Editing", "list_files": "Looking",
+         "grep": "Searching", "run_command": "Running"}
 
 
 def version() -> str:
@@ -45,6 +49,58 @@ class Style:
                          for l in text.splitlines())
 
 
+class Spinner:
+    """One status line ("✻ Thinking… 12s") redrawn in place while the model works. TTY only."""
+    FRAMES = "✻✽✶✳✢·"
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled, self.label, self.started = enabled, "", 0.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self, label: str) -> None:
+        self.label = label
+        if not self.enabled or self._thread:
+            return
+        self.started, self._stop = time.monotonic(), threading.Event()
+        self._thread = threading.Thread(target=self._spin, daemon=True)
+        self._thread.start()
+
+    def _spin(self) -> None:
+        i = 0
+        while not self._stop.wait(0.12):
+            secs = int(time.monotonic() - self.started)
+            sys.stdout.write(f"\r\033[K\033[35m{self.FRAMES[i % len(self.FRAMES)]} {self.label}…\033[0m "
+                             f"\033[2m({secs}s · ctrl+c to stop)\033[0m")
+            sys.stdout.flush()
+            i += 1
+
+    def stop(self) -> None:
+        if self._thread:
+            self._stop.set()
+            self._thread.join()
+            self._thread = None
+            sys.stdout.write("\r\033[K")
+            sys.stdout.flush()
+
+
+def describe(tool: str, args: dict[str, Any]) -> str:
+    """A tool call as a short human action, never the raw arguments."""
+    path = str(args.get("path") or "")
+    return {"read_file": f"Read {path}", "write_file": f"Wrote {path}", "edit_file": f"Edited {path}",
+            "list_files": "Listed files", "grep": f"Searched for {str(args.get('pattern', ''))[:40]!r}",
+            "run_command": f"Ran {str(args.get('command', ''))[:60]}",
+            }.get(tool, tool.replace("_", " ").capitalize())
+
+
+TOOL_TEXT = re.compile(r'^\s*(</?tool_call>|\{\s*"(name|tool)"\s*:.*\}\s*(</tool_call>)?)\s*$')
+
+
+def clean_answer(text: str) -> str:
+    """The model's final answer without stray tool-call markup that small models sometimes leave in it."""
+    return "\n".join(l for l in text.strip().splitlines() if not TOOL_TEXT.match(l)).strip()
+
+
 class Session:
     """State of one interactive session. `read` and `write` are swappable so tests can script a whole session."""
 
@@ -64,18 +120,30 @@ class Session:
         self.last: Any = None
         self.log_path = ""
         self.running = True
+        self.verbose = False
+        self.spinner = Spinner(color)
+        self._pending: tuple[str, dict[str, Any]] | None = None
 
     # --- output -------------------------------------------------------------------------------------------------
     def say(self, text: str = "") -> None:
+        self.spinner.stop()
         self.write(text)
 
     def banner(self) -> None:
         s = self.s
-        self.say(s("1;36", f"OMNI {version()}") + s("2", "  local coding agent"))
-        self.say(f"  workspace  {self.workspace}")
-        self.say(f"  model      {self.provider}/{self.model or '(none)'}   mode {self.mode}   "
-                 f"{'chat' if self.chat_mode else 'task'}")
-        self.say(s("2", "  Type a task, or /help for commands. Ctrl+C stops a task, Ctrl+D quits."))
+        home = str(Path.home())
+        where = str(self.workspace)
+        where = "~" + where[len(home):] if where.startswith(home) else where
+        lines = [s("1;35", "✻ ") + s("1", "Welcome to OMNI") + s("2", f"  v{version()}"), "",
+                 s("2", "  /help for commands · ctrl+c stops a task · ctrl+d quits"), "",
+                 s("2", "  cwd:   ") + where,
+                 s("2", "  model: ") + f"{self.provider}/{self.model or '(none)'}" + s("2", f"  ·  {self.mode} mode")]
+        visible = [len(ANSI.sub("", line)) for line in lines]
+        width = max(visible)
+        self.say(s("35", "╭" + "─" * (width + 2) + "╮"))
+        for line, n in zip(lines, visible):
+            self.say(s("35", "│ ") + line + " " * (width - n) + s("35", " │"))
+        self.say(s("35", "╰" + "─" * (width + 2) + "╯"))
 
     def client(self) -> Any:
         return self.client_factory(self.provider, self.model, self.base_url, num_ctx=self.num_ctx)
@@ -86,6 +154,33 @@ class Session:
             with open(self.log_path, "a", encoding="utf-8") as log:
                 log.write(json.dumps({"kind": event.kind, "message": event.message, "data": event.data},
                                      default=str) + "\n")
+        if self.verbose:
+            self._verbose(event)
+            return
+        if event.kind == "info" and event.data.get("step"):
+            self.spinner.start("Thinking")
+        elif event.kind == "tool_call":
+            self._pending = (event.data.get("tool", ""), event.data.get("args") or {})
+            self.spinner.start(DOING.get(self._pending[0], "Working"))
+        elif event.kind == "tool_result" and self._pending:
+            tool, args = self._pending
+            self._pending = None
+            if event.data.get("ok"):
+                self.say(s("32", "⏺ ") + describe(tool, args))
+            else:
+                self.say(s("31", "⏺ ") + describe(tool, args))
+                self.say(s("2", "  ⎿  ") + s("31", msg.replace("\n", " ")[:110]))
+        elif event.kind == "warn" and not msg.startswith("tests still fail"):
+            self.say(s("33", "⚠ ") + msg)
+        elif event.kind == "warn":
+            self.say(s("33", "⚠ ") + "Tests still fail; trying again")
+        elif event.kind == "error":
+            self.say(s("31", "✗ ") + msg)
+        elif event.kind == "final":
+            self.say("\n" + clean_answer(msg) + "\n")
+
+    def _verbose(self, event: Event) -> None:
+        s, msg = self.s, event.message.strip()
         if event.kind == "tool_call":
             self.say(s("33", "● ") + msg[:200])
         elif event.kind == "tool_result":
@@ -96,21 +191,18 @@ class Session:
             self.say(s("2", f"  ({event.data['seconds']}s" + (f", {rate} tok/s)" if rate else ")")))
         elif event.kind == "info" and event.data.get("step"):
             self.say(s("2", f"… {msg}"))
-        elif event.kind == "assistant":
-            self.say(s("37", msg))
-        elif event.kind == "warn":
-            self.say(s("33", "! ") + msg)
-        elif event.kind == "error":
-            self.say(s("31", "✗ ") + msg)
-        elif event.kind == "final":
-            self.say("\n" + msg)
+        elif event.kind in ("assistant", "warn", "error", "final"):
+            self.say({"warn": s("33", "! "), "error": s("31", "✗ ")}.get(event.kind, "") + msg)
 
     def approve(self, agent: Agent) -> Callable[[ApprovalRequest], bool]:
         def ask(req: ApprovalRequest) -> bool:
-            self.say(self.s("1;35", f"\n? {req.tool}") + self.s("2", f"  ({req.reason})" if req.reason else ""))
-            self.say(self.s.diff(req.preview or json.dumps(req.args, indent=2)))
+            s = self.s
+            self.say(s("1;33", "\n? ") + s("1", describe(req.tool, req.args)) + s("2", f"  — {req.reason}" if req.reason else ""))
+            body = req.preview or json.dumps(req.args, indent=2)
+            for line in s.diff(body).splitlines()[:40]:
+                self.say(s("2", "  │ ") + line)
             try:
-                answer = self.read("Apply? [y]es / [n]o / [a]ll from now on: ").strip().lower()
+                answer = self.read(s("1", "  Allow? ") + s("2", "[y]es · [n]o · [a]lways ") + "› ").strip().lower()
             except EOFError:
                 return False
             if answer.startswith("a"):
@@ -143,15 +235,17 @@ class Session:
         finally:
             signal.signal(signal.SIGINT, previous)
         self.last = result
-        colour = "32" if result.status == "done" else "33"
-        files = f"  changed: {', '.join(result.changed_files)}" if result.changed_files else "  no files were changed"
-        self.say(self.s(colour, f"\n{result.status}") + self.s("2", f"  {result.steps} steps, {result.tool_calls} "
-                 f"tool calls, {time.monotonic() - started:.0f}s{files}"))
+        ok = result.status == "done"
+        label = {"done": "done", "needs_review": "needs review — the tests do not pass"}.get(result.status, result.status)
+        files = f" · changed {', '.join(result.changed_files)}" if result.changed_files else " · no files were changed"
+        self.say(self.s("32" if ok else "33", ("✓ " if ok else "⚠ ") + label)
+                 + self.s("2", f" · {time.monotonic() - started:.0f}s{files}"))
 
     def run_chat(self, text: str) -> None:
         try:
             client = self.client()
             self.chat_history.append({"role": "user", "content": text})
+            self.spinner.start("Thinking")
             reply = client.chat(self.chat_history, [])  # no tools: chat cannot edit files or run commands
         except LLMError as exc:
             self.chat_history.pop()
@@ -253,6 +347,10 @@ class Session:
                          start_new_session=os.name != "nt")
         self.say("opening the OMNI window…")
 
+    def cmd_verbose(self, _: str) -> None:
+        self.verbose = not self.verbose
+        self.say(f"details: {'shown (steps, tool output, speed)' if self.verbose else 'hidden'}")
+
     def cmd_quit(self, _: str) -> None:
         self.running = False
 
@@ -276,8 +374,9 @@ class Session:
         self.banner()
         while self.running:
             try:
-                prompt = self.s("1;36", "chat› " if self.chat_mode else "omni› ")
-                line = self.read("\n" + prompt)
+                self.say(self.s("2", "─" * 60))
+                prompt = self.s("1;36", "chat ❯ " if self.chat_mode else "❯ ")
+                line = self.read(prompt)
             except EOFError:
                 break
             except KeyboardInterrupt:
@@ -303,6 +402,7 @@ COMMANDS: dict[str, tuple[Callable[[Session, str], None], str]] = {
     "/status": (Session.cmd_status, "last task result"),
     "/clear": (Session.cmd_clear, "clear the screen and chat history"),
     "/gui": (Session.cmd_gui, "open the native OMNI window"),
+    "/verbose": (Session.cmd_verbose, "show or hide step details and tool output"),
     "/quit": (Session.cmd_quit, "exit"),
 }
 
