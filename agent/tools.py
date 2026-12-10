@@ -60,6 +60,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
     _spec("git_commit", "command", "Stage all changes and commit.", {"message": "string:commit message"}, ["message"]),
 ]
 SPECS_BY_NAME = {s["name"]: s for s in TOOL_SPECS}
+IN_WORKTREE = ("error: git_commit is not available in an OMNI managed worktree. When you merge the task, OMNI commits "
+               "the files the task edited; finish the task without committing.")
 
 
 def native_tool_schemas() -> list[dict[str, Any]]:
@@ -222,6 +224,8 @@ class Toolbox:
                 argv, error = parse_command(args["command"])
                 return Preview(" ".join(argv or []), error)
             if name == "git_commit":
+                if self._in_managed_worktree():
+                    return Preview(error=IN_WORKTREE)   # refused before any approval is asked
                 return Preview(f"commit message: {args['message']}\n" + self.git_status({}).output)
         except (ValueError, UnicodeDecodeError, OSError) as exc:
             return Preview(error=str(exc))
@@ -339,7 +343,13 @@ class Toolbox:
             return []
         return ["-c", "user.name=OMNI Agent", "-c", "user.email=omni@local"]
 
+    def _in_managed_worktree(self) -> bool:
+        from agent import worktrees
+        return worktrees.owns(self.root)
+
     def git_commit(self, args: dict[str, Any]) -> ToolResult:
+        if self._in_managed_worktree():
+            return ToolResult(False, IN_WORKTREE)
         if not (self.root / ".git").exists():
             return ToolResult(False, "error: this workspace is not a git repository")
         staged = self._exec(["git", "add", "-A", "--", ".", ":(exclude).omni"], 60)

@@ -25,6 +25,11 @@ def isolate_live_runtime_dbs(tmp_path, monkeypatch) -> None:
     AUTH.clear()
     AUTH.update({"x-omni-token": TEST_TOKEN, "cookie": f"{session_auth.COOKIE}={sid}", "x-omni-request": "1"})
     monkeypatch.setenv("OMNI_CONFIG_DIR", str(iso_dir / "config"))  # settings.json and omni.db stay out of %APPDATA%
+    try:  # legacy modules need the optional 'legacy' extra; without it their tests skip and there is nothing to isolate
+        import core.orchestrator.graph  # noqa: F401
+        import dashboard.app  # noqa: F401
+    except ImportError:
+        return
     monkeypatch.setattr("core.orchestrator.planner_api.DEFAULT_TASKS_DB", iso_dir / "tasks.db", raising=False)
     monkeypatch.setattr("dashboard.app.DEFAULT_WORKSPACE", iso_dir / "workspace", raising=False)
 

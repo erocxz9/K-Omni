@@ -1,3 +1,6 @@
+import pytest
+
+pytest.importorskip("sqlite_utils", reason="legacy module: install the legacy extra")
 from learning.racd.distiller import distill_dpo_dataset, record_explicit_feedback
 from learning.rlhf.dpo_trainer import prepare_remote_dpo_bundle
 from learning.traces.collector import TraceCollector

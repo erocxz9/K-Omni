@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-import omni_app
+import pytest
 
 
 def _mock_llm(payload: dict):
@@ -10,6 +10,8 @@ def _mock_llm(payload: dict):
 
 
 def test_bundle_and_runtime_dirs_handle_frozen_and_dev_modes(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("litellm", reason="legacy launcher (omni_app.py): install the legacy extra")
+    import omni_app
     # Development mode resolves relative to repo root
     dev_bundle = omni_app.get_bundle_root()
     assert (dev_bundle / "omni_app.py").exists()
@@ -29,6 +31,8 @@ def test_bundle_and_runtime_dirs_handle_frozen_and_dev_modes(tmp_path, monkeypat
 
 
 def test_launch_ui_headless_and_browser_fallback() -> None:
+    pytest.importorskip("litellm", reason="legacy launcher (omni_app.py): install the legacy extra")
+    import omni_app
     import sys
     no_gui = SimpleNamespace(create_window=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no GUI in tests")))
     with (

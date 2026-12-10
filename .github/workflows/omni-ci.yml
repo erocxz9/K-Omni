@@ -20,7 +20,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: uv sync --frozen --python 3.12
+        # tui: the Textual terminal app; its tests importorskip textual, so without it they are silently skipped.
+        # legacy: tests/test_security.py is skipped as a whole without it, and it also holds two app-wide checks
+        # (no hard-coded secrets or paid endpoints; model server must be http/https). Drop it when that file is split.
+        run: uv sync --frozen --python 3.12 --extra tui --extra legacy
+      - name: Textual app imports (its tests must run, not skip)
+        run: uv run --python 3.12 python -c "import textual, agent.tui_app.app"
       - name: Run test suite
         run: uv run --python 3.12 pytest -q
       - name: Benchmark with scripted fake model (AC-12)

@@ -1,6 +1,7 @@
 """Terminal interface: python -m agent.cli {check,run,demo}. Output uses [INFO]/[OK]/[WARN]/[ERR]."""
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -9,8 +10,6 @@ from typing import Any
 from agent.demo import DEMO_TASK, create_demo_project
 from agent.events import Event
 from agent.llm import LLMError, OllamaClient, resolve_model
-from agent.loop import Agent, ApprovalRequest
-from agent.tools import Toolbox
 
 
 def say(tag: str, text: str) -> None:
@@ -41,19 +40,15 @@ def make_sink(log_path: str | None):
     return sink
 
 
-def make_approver(holder: dict[str, Any]):
-    def approve(req: ApprovalRequest) -> bool:
-        print("\n--- proposed action: " + req.tool + " ---")
-        print(req.preview or json.dumps(req.args, indent=2))
-        try:
-            answer = input("Apply this? [y]es / [n]o / [a]ll from now on: ").strip().lower()
-        except EOFError:
-            return False
-        if answer.startswith("a"):
-            holder["agent"].mode = "auto"
-            return True
-        return answer.startswith("y")
-    return approve
+def ask_approval(backend, data: dict[str, Any]) -> None:
+    """Show the exact action the core asks about and send the answer back with the core's approval id."""
+    print("\n--- proposed action: " + str(data.get("tool", "")) + " ---")
+    print(data.get("preview") or json.dumps(data.get("args"), indent=2))
+    try:
+        answer = input("Apply this? [y]es / [n]o / [a]ll from now on: ").strip().lower()
+    except EOFError:
+        answer = "n"
+    backend.answer(str(data.get("approval_id", "")), {"a": "always", "y": "yes"}.get(answer[:1], "no"))
 
 
 def build_client(args: argparse.Namespace) -> OllamaClient:
@@ -61,20 +56,35 @@ def build_client(args: argparse.Namespace) -> OllamaClient:
 
 
 def run_task(args: argparse.Namespace, workspace: Path, task: str) -> int:
-    holder: dict[str, Any] = {}
+    """Runs through SessionManager (CoreBackend): same policy, approvals, audit log, history, model lock and write
+    lease as the desktop app. --yes is Auto mode inside the core, never a bypass."""
+    from agent.tui_app.events import to_event
+    from agent.tui_app.service import CoreBackend
     mode = "readonly" if args.readonly else ("auto" if args.yes else "ask")
-    agent = Agent(build_client(args), Toolbox(workspace), mode=mode, approver=make_approver(holder),
-                  sink=make_sink(args.log), max_steps=args.max_steps)
-    holder["agent"] = agent
-    say("INFO", f"workspace: {agent.toolbox.root}")
-    say("INFO", f"model: {resolve_model(args.model)}  mode: {mode}")
-    result = agent.run(task)
-    if result.changed_files:
-        say("INFO", "files changed: " + ", ".join(result.changed_files))
-        say("INFO", f"originals are saved under {agent.toolbox.root / '.omni' / 'backups'}")
-    say("OK" if result.status == "done" else "WARN", f"status: {result.status} "
-                                                    f"({result.steps} steps, {result.tool_calls} tool calls)")
-    return 0 if result.status == "done" else 1
+    backend = CoreBackend(resolve_model(args.model), str(workspace.resolve()), mode, num_ctx=args.num_ctx,
+                          max_steps=args.max_steps, tool_mode=args.tool_mode)
+    sink = make_sink(args.log)
+    say("INFO", f"workspace: {backend.workspace}")
+    say("INFO", f"model: {backend.model}  mode: {mode}")
+
+    def emit(env) -> None:
+        sink(to_event(env))
+        if env.type == "approval.requested":
+            ask_approval(backend, env.payload)
+    try:
+        backend.run(task, emit)
+    except KeyboardInterrupt:
+        backend.stop()   # the core stops the task and records it; nothing keeps running unattended
+        raise
+    result = backend.result or {}
+    changed = result.get("changed_files") or []
+    if changed:
+        say("INFO", "files changed: " + ", ".join(changed))
+        say("INFO", f"originals are saved under {Path(backend.workspace) / '.omni' / 'backups'}")
+    status = backend.last_status
+    say("OK" if status == "done" else "WARN", f"status: {status} "
+                                              f"({result.get('steps', 0)} steps, {result.get('tool_calls', 0)} tool calls)")
+    return 0 if status == "done" else 1
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -128,6 +138,14 @@ def build_parser() -> argparse.ArgumentParser:
     runopts(r)
     r.add_argument("task", help="what you want done")
     r.add_argument("-w", "--workspace", default=".", help="project folder (default: current folder)")
+    t = sub.add_parser("tui", help="interactive terminal app (the default with no command)")
+    runopts(t)
+    t.add_argument("-w", "--workspace", default=os.environ.get("OMNI_CWD", "."), help="project folder")
+    t.add_argument("--provider", default="ollama", help="provider preset: ollama, lmstudio, llamacpp, openai, ...")
+    t.add_argument("--base-url", help="override the provider's address")
+    t.add_argument("--textual", action="store_true",
+                   help="full-screen Textual app (preview; needs the 'tui' extra)")
+    t.add_argument("--fake", action="store_true", help="with --textual: fake backend, no model calls")
     return parser
 
 
@@ -135,8 +153,18 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        argv = ["tui", *argv]  # no command: open the interactive app
     args = build_parser().parse_args(argv)
-    handlers = {"check": cmd_check, "demo": cmd_demo, "run": cmd_run}
+    from agent import tui
+    handlers = {"check": cmd_check, "demo": cmd_demo, "run": cmd_run, "tui": tui.main}
+    if args.command == "tui" and args.textual:
+        try:
+            from agent.tui_app.app import main as textual_main
+            handlers["tui"] = textual_main
+        except ImportError:
+            say("WARN", "Textual is not installed (uv sync --extra tui); opening the classic terminal app")
     try:
         return handlers[args.command](args)
     except KeyboardInterrupt:

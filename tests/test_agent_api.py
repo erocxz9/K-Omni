@@ -42,7 +42,7 @@ def env(tmp_path, monkeypatch):
     (project / "app.py").write_text("x = 1\n", encoding="utf-8")
     manager = SessionManager(client_factory=ScriptedLLM)
     monkeypatch.setattr(api_mod, "manager", manager)
-    from dashboard.app import app
+    from agent.app import app   # the product backend (scripts/start.py, omni_desktop.py), not the legacy dashboard
     client = TestClient(app, base_url="http://127.0.0.1:8090", headers={**AUTH, "x-omni-token": TOKEN})  # + session (SEC-02)
     return client, project, manager
 
@@ -148,7 +148,8 @@ def test_declined_approval_leaves_file_untouched(env):
     sid = client.post("/api/agent/sessions", json={"task": "write"}).json()["id"]
     wait_status(manager, sid, {"waiting"})
     client.post(f"/api/agent/sessions/{sid}/approval", json={"answer": "no", "approval_id": pending_id(manager, sid)})
-    wait_status(manager, sid, {"done"})
+    s = wait_status(manager, sid, {"done", "needs_review"})
+    assert s.status == "needs_review"   # declined, nothing changed, nothing verified: never "done" (audit item 1)
     assert not (project / "new.txt").exists()
 
 

@@ -1,0 +1,231 @@
+"""Backends for the Textual app. The app only calls these methods, so policy and execution never live in widgets.
+
+- FakeBackend: deterministic, runs nothing (tests and the --fake preview).
+- CoreBackend: tasks go through SessionManager (policy, approvals, audit journal, history, one-model lock, stop);
+  chat goes through ChatService (no tools, ever).
+
+`run(text, emit)` blocks and is called from a worker thread; it calls `emit(Envelope)` for every event.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from . import fake
+from .events import TYPES, Adapter, Envelope  # noqa: F401
+
+MODES = ("ask", "auto", "readonly")  # same names as agent/tui.py
+FINISHED = ("done", "needs_review", "error", "max_steps", "stopped", "time_limit", "interrupted")
+Emit = Callable[[Envelope], None]
+
+
+def note(kind: str, message: str, **payload) -> Envelope:
+    return Envelope("local", "local", -1, kind, time.time(), message, payload)
+
+
+@dataclass
+class FakeBackend:
+    model: str = fake.MODELS[0]
+    mode: str = "ask"
+    chat: bool = False
+    workspace: str = "~/project"
+    last_status: str = "none yet"
+    models: list[str] = field(default_factory=lambda: list(fake.MODELS))
+    answers: list[tuple[str, str]] = field(default_factory=list)
+    stopped: bool = False
+
+    def run(self, text: str, emit: Emit) -> None:
+        kind = "chat" if self.chat else "task"
+        emit(note("assistant.final", f"(preview, fake {kind} backend: no model was called)"))
+        self.last_status = "done (fake)"
+        emit(note("task.state_changed", "done (fake)", status="done"))
+
+    def sessions(self) -> list[dict]:
+        return [{"kind": "task", "id": f"t{i}", "title": n, "status": st} for i, (_, n, st) in enumerate(fake.SESSIONS)]
+
+    def open(self, item: dict) -> list[Envelope]:
+        return [note("user.message", item["title"]), note("assistant.final", f"(fake history for {item['title']})")]
+
+    def new(self) -> None:
+        pass
+
+    def answer(self, approval_id: str, answer: str) -> None:
+        self.answers.append((approval_id, answer))
+
+    def access(self) -> dict:
+        from agent.access import rules
+        return {"mode": self.mode, "rules": rules(self.mode)}
+
+    def review(self) -> list[dict]:
+        return [{"path": "src/parser.py", "diff": "--- a/src/parser.py\n+++ b/src/parser.py\n@@ -1 +1 @@\n-    return None\n+    return default\n"}]
+
+    def undo(self) -> list[str]:
+        return ["src/parser.py"]
+
+    def rename(self, title: str) -> None:
+        self.renamed = title
+
+    isolated: bool = False
+    workflow: str = ""
+
+    def worktree(self, action: str = "status"):
+        self.worktree_calls = getattr(self, "worktree_calls", []) + [action]
+        return {"branch": "omni/fake", "files": ["src/parser.py"], "diff": "", "repo": "~/project"} \
+            if action == "status" else (["src/parser.py"] if action == "merge" else None)
+
+    def archive(self) -> None:
+        self.archived = True
+
+    def diagnostics(self) -> dict:
+        return {"checks": [{"name": "model", "status": "ok", "detail": self.model}], "system": {"os": "preview"}}
+
+    def registry(self) -> list[dict]:
+        return [{"name": "ollama", "kind": "local"}]
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def status_line(self) -> str:
+        return f"{self.model} · {self.mode.upper()} · {'chat' if self.chat else 'task'} · {self.workspace}"
+
+
+class CoreBackend:
+    def __init__(self, model: str, workspace: str, mode: str = "ask", provider: str = "ollama", base_url: str = "",
+                 num_ctx: int = 8192, max_steps: int = 25, manager=None, tool_mode: str = "auto") -> None:
+        from agent.service import SessionManager
+        from agent.store import Store
+        self.model, self.workspace, self.mode = model, workspace, mode
+        self.provider, self.base_url, self.num_ctx, self.max_steps = provider, base_url, num_ctx, max_steps
+        self.tool_mode, self.result = tool_mode, None
+        self.manager = manager or SessionManager(store=Store)   # same history/audit database as the GUI
+        self.chat, self.last_status, self.sid, self.conversation = False, "none yet", "", ""
+        self.isolated = False   # next task runs in its own git worktree (Phase 6a)
+        self.workflow = ""      # built-in workflow id for the next task (Phase 6b); "" = default flow
+        self._models: list[str] | None = None
+
+    @property
+    def models(self) -> list[str]:
+        if self._models is None:
+            from agent.providers import list_provider_models
+            try:
+                self._models = list_provider_models(self.provider, self.base_url)
+            except Exception:
+                self._models = []
+        return self._models or [self.model]
+
+    def settings(self):
+        from agent.settings import Settings
+        return Settings(model=self.model, workspace=self.workspace, mode=self.mode, num_ctx=self.num_ctx,
+                        max_steps=self.max_steps, provider=self.provider, base_url=self.base_url,
+                        tool_mode=self.tool_mode)
+
+    def run(self, text: str, emit: Emit) -> None:
+        if self.chat:
+            return self._chat(text, emit)
+        try:
+            s = self.manager.start(text, self.settings(), isolated=self.isolated, workflow=self.workflow)
+        except (ValueError, KeyError) as exc:
+            emit(note("error", str(exc)))
+            return
+        self.sid, adapter = s.id, Adapter(s.id)
+        while True:
+            for env in adapter.feed(s.wait_events(adapter.last + 1, 0.5)):
+                emit(env)
+                if env.type == "task.state_changed":
+                    self.last_status, self.result = s.status, s.result
+                    return
+            if s.status in FINISHED and len(s.events) <= adapter.last + 1:
+                self.last_status, self.result = s.status, s.result   # finished without an end event (should not happen)
+                return
+
+    def _chat(self, text: str, emit: Emit) -> None:
+        from agent.chat import ChatBusy, ChatService
+        svc = ChatService(self.manager)
+        try:
+            if not self.conversation:
+                self.conversation = svc.create("")["id"]
+            reply = svc.send(self.conversation, text, self.settings())["reply"]["content"]
+        except (ChatBusy, RuntimeError, ValueError) as exc:
+            emit(note("error", str(exc)))
+            return
+        except Exception as exc:  # provider down etc.
+            emit(note("error", f"{type(exc).__name__}: {exc}"))
+            return
+        emit(note("assistant.final", reply))
+
+    def sessions(self, limit: int = 50) -> list[dict]:
+        """Past and current tasks and saved chats, newest first (same history database as the GUI)."""
+        items = [{"kind": "task", "id": r["id"], "title": r["task"], "status": r["status"], "created": r["created"]}
+                 for r in self.manager.listing(limit)]
+        st = self.manager.store
+        if st is not None:
+            items += [{"kind": "chat", "id": c["id"], "title": c["title"] or "untitled chat", "status": "chat",
+                       "created": c["updated"] or c["created"] or 0} for c in st.conversations(limit=limit)]
+        return sorted(items, key=lambda x: x["created"] or 0, reverse=True)[:limit]
+
+    def open(self, item: dict) -> list[Envelope]:
+        """Switch to a past session and return its transcript. Chats continue; tasks are shown read-only."""
+        if item["kind"] == "chat":
+            self.chat, self.conversation = True, item["id"]
+            return [note("user.message" if m["role"] == "user" else "assistant.final", m["content"])
+                    for m in self.manager.store.messages(item["id"]) if m["role"] in ("user", "assistant")]
+        s = self.manager.get(item["id"])
+        self.chat, self.sid = False, item["id"]
+        return [note("user.message", s.task)] + Adapter(s.id).feed(s.events)
+
+    def new(self) -> None:
+        self.conversation, self.sid = "", ""
+
+    def answer(self, approval_id: str, answer: str) -> None:
+        self.manager.answer(self.sid, answer, approval_id)   # core validates id, single use, exact action
+
+    def access(self) -> dict:
+        """What a task can do: the running task's own access (updated by Always); otherwise the next task's."""
+        if self.sid and self.manager.get(self.sid).status in ("queued", "running", "waiting"):
+            a = self.manager.get(self.sid).access
+            if a:
+                return a
+        from agent.access import access_summary
+        return access_summary(self.settings(), self.workspace)
+
+    def review(self) -> list[dict]:
+        return self.manager.review(self.sid) if self.sid else []
+
+    def undo(self) -> list[str]:
+        return self.manager.undo(self.sid)
+
+    def worktree(self, action: str = "status"):
+        if not self.sid:
+            raise ValueError("no task yet")
+        return {"status": self.manager.worktree_status, "merge": self.manager.worktree_merge,
+                "discard": self.manager.worktree_discard}[action](self.sid)
+
+    def _chat_id(self) -> str:
+        if not (self.chat and self.conversation):   # only saved chats have a title and an archive flag in history
+            raise ValueError("only a saved chat can be renamed or archived; open one with Ctrl+S")
+        return self.conversation
+
+    def rename(self, title: str) -> None:
+        self.manager.store.rename_conversation(self._chat_id(), title[:200])
+
+    def archive(self) -> None:
+        self.manager.store.archive_conversation(self._chat_id())
+        self.conversation = ""
+
+    def diagnostics(self) -> dict:
+        from agent.diagnostics import report
+        return report(self.manager)
+
+    def registry(self) -> list[dict]:
+        from dataclasses import asdict
+        from agent import registry
+        return [asdict(e) for e in registry.load().values()]
+
+    def stop(self) -> None:
+        if self.sid:
+            self.manager.stop(self.sid)
+
+    def status_line(self) -> str:
+        return (f"{self.provider}/{self.model} · {self.mode.upper()} · {'chat' if self.chat else 'task'} · "
+                f"{self.workspace} · last: {self.last_status}")

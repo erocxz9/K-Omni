@@ -66,7 +66,7 @@ def test_verifier_sends_model_back_when_tests_fail(tmp_path: Path) -> None:
 def test_verifier_gives_up_after_retries(tmp_path: Path) -> None:
     llm = Script([ChatReply(content="done")] * 4)
     result = Agent(llm, Toolbox(tmp_path), mode="auto", verifier=lambda: (False, "FAIL")).run("t")
-    assert result.status == "done"  # reported as done by the model; the benchmark check still grades it a fail
+    assert result.status == "needs_review"  # the model said done but the tests still fail: never report done
 
 
 def test_benchmark_records_agent_summary() -> None:
@@ -82,3 +82,41 @@ def test_truncated_reply_is_not_final(tmp_path: Path) -> None:
     assert result.status == "done" and result.summary == "done" and result.steps == 2
     llm = Script([ChatReply(content="hmm", truncated=True)] * 5)
     assert Agent(llm, Toolbox(tmp_path), mode="auto").run("t").status == "error"
+
+
+def test_unparsable_tool_call_from_ollama_is_retried_not_fatal(tmp_path: Path) -> None:
+    # Kali live run, qwen3.5:4b: Ollama answered HTTP 500 for a malformed tool call and the task ended as "error"
+    import io
+    import urllib.error
+    from agent.llm import LLMBadOutput
+    body = b'{"error":"XML syntax error on line 5: element <function> closed by </parameter>"}'
+    err = urllib.error.HTTPError("http://x/api/chat", 500, "Internal Server Error", {}, io.BytesIO(body))
+    with patch("urllib.request.urlopen", side_effect=err):
+        try:
+            OllamaClient(model="m").chat([{"role": "user", "content": "x"}], [])
+            raise AssertionError("expected LLMBadOutput")
+        except LLMBadOutput:
+            pass
+    agent = Agent(Script([LLMBadOutput("bad call"), ChatReply(content="done")]), Toolbox(tmp_path), mode="auto")
+    assert agent.run("t").status == "done" and agent.invalid_calls == 1
+    llm = Script([LLMBadOutput("bad"), LLMBadOutput("bad"), LLMBadOutput("bad")])
+    assert Agent(llm, Toolbox(tmp_path), mode="auto").run("t").status == "error"
+    look = ChatReply(tool_calls=[ToolCall("list_files", {})])  # a good reply between bad ones resets the budget
+    llm = Script([LLMBadOutput("b"), LLMBadOutput("b"), look, LLMBadOutput("b"), LLMBadOutput("b"), ChatReply(content="done")])
+    assert Agent(llm, Toolbox(tmp_path), mode="auto").run("t").status == "done"
+
+
+def test_repeating_a_passing_test_run_is_told_to_finish(tmp_path: Path) -> None:
+    # Kali live run, qwen3.5:4b: the model re-ran passing tests 6 times before summarising (4 wasted CPU steps)
+    (tmp_path / "test_a.py").write_text("def test_a():\n    assert True\n", encoding="utf-8")
+    run = ChatReply(tool_calls=[ToolCall("run_command", {"command": "python -m pytest -q"})])
+    seen = []
+
+    class Watch(Script):
+        def chat(self, messages, tools):
+            seen.append(messages[-1]["content"] if messages[-1]["role"] == "tool" else "")
+            return super().chat(messages, tools)
+
+    assert Agent(Watch([run, run, ChatReply(content="done")]), Toolbox(tmp_path), mode="auto").run("t").status == "done"
+    assert "The tests pass" not in seen[1]
+    assert "The tests pass" in seen[2]

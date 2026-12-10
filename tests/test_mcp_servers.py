@@ -1,3 +1,6 @@
+import pytest
+
+pytest.importorskip("mcp", reason="legacy module: install the legacy extra")
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch

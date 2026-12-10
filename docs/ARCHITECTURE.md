@@ -2,7 +2,36 @@
 
 > Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
 
-## Current (v0.4.0)
+## Current (v0.6.x, branch `omni-tui`, verified 2026-12-10): three front ends, one core
+All three front ends use the same `agent/` core. None of them adds permissions of its own.
+```
+GUI   omni_desktop.py ── pywebview window ── Next.js UI ── FastAPI agent/api.py ── agent/service.py (sessions, store, approvals)
+CLI   python -m agent.cli check|run|demo ─────────────────────────────────────────┐
+TUI   python -m agent.cli  (no command; agent/tui.py Session) ───────────────────┤
+                                                                                  ▼
+        providers.make_client (Ollama, LM Studio, llama.cpp, OpenAI-compatible) ── Agent (agent/loop.py)
+            Agent ── Toolbox (agent/tools.py, workspace jail) ── policy.decide + commands.py (deny/ask/allow)
+            Agent ── project_verifier (agent/service.py): runs the project's tests before accepting "done"
+            result.status: done | needs_review | max_steps | error | time_limit
+```
+- **TUI.**
+  - `agent/tui.py` is a standard-library-only REPL:
+    - a welcome box, the `❯` prompt and a spinner
+    - one plain line per action, with inline approvals (y / n / always)
+    - slash commands (`/help` lists them); `/verbose` shows the internal steps
+  - Ctrl+C sets `client.cancel`, which closes the HTTP request so the model server stops generating (P-4).
+  - Scripts and the TUI's tests stand in for input and output through the `Session(read=, write=)` hooks.
+- **Chat versus task.**
+  - In the TUI, `/chat` calls the model with **no tools**: it cannot edit files or run commands (B.3).
+  - Task mode uses the session's approval mode: ask, auto or readonly.
+- **Honest status (D-041).** If the last test run failed, the result is `needs_review`, not `done`. That covers the model's own run and the verifier's. pytest exit 5 ("no tests collected") is not a failure (`loop.tests_ok`).
+- **Launchers.**
+  - `scripts/omni-agent.sh` / `.cmd` set `OMNI_CWD`, so the TUI works in the folder it was started from.
+  - The `.sh` scripts are executable in git.
+
+The section below is **historical** (v0.4.0) and kept for reference.
+
+## Historical (v0.4.0)
 ```
 omni.exe ── one Python process (omni_desktop.py)
   ├─ native window: pywebview (WebView2 on Windows, GTK WebKit on Linux); browser fallback

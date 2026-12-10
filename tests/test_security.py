@@ -1,3 +1,6 @@
+import pytest
+
+pytest.importorskip("mcp", reason="legacy module: install the legacy extra")
 import re
 import sys
 from pathlib import Path

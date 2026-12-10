@@ -11,7 +11,7 @@ from agent.access import access_summary, rules as access_rules
 from agent.events import Event
 from agent.languages import detect, output_language_guidance
 from agent.llm import LLMCancelled
-from agent.loop import Agent, AgentResult, ApprovalRequest
+from agent.loop import Agent, AgentResult, ApprovalRequest, tests_ok
 from agent.settings import Settings, validate_workspace
 from agent.tools import Toolbox
 
@@ -29,7 +29,7 @@ class Session:
     model: str
     workspace: str
     conversation_id: str = ""   # the chat this task was promoted from (OMNI-CHAT-004)
-    status: str = "running"  # running | waiting | done | error | max_steps | stopped
+    status: str = "running"  # running | waiting | done | needs_review | error | max_steps | stopped
     events: list[dict[str, Any]] = field(default_factory=list)
     result: dict[str, Any] | None = None
     created: float = field(default_factory=time.time)
@@ -45,6 +45,7 @@ class Session:
     used_approvals: set[str] = field(default_factory=set, repr=False)  # each approval id is answered once (D-038)
     holds_model: bool = field(default=False, repr=False)               # this task's thread holds the model lock
     access: dict[str, Any] | None = None   # what this task can access, from its own settings at start (CHAT-005)
+    workflow: str = ""                     # built-in workflow id (agent/workflows.py); "" = the single default flow
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -76,14 +77,17 @@ class SessionManager:
         self._store = store  # a Store, a zero-argument factory for one (opened on first use), or None (FR-11)
         self.sessions: dict[str, Session] = {}
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
-        self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
+        from agent.proclock import model_lock
+        self._lock = model_lock()  # one model run at a time across all OMNI processes: protects an 8 GB machine
         self._store_lock = threading.Lock()  # first use of history happens from several requests at once
         self._leases: dict[str, str] = {}    # project folder -> id of the task that may change files there (D-038)
+        self._folder_files: dict[str, Any] = {}   # session id -> cross-process lock on its folder
         self._lease_cond = threading.Condition()
         self.interrupted: list[str] = []
         self.store_error, self.store_backup, self._store_factory = "", "", None
 
-    def start(self, task: str, settings: Settings, conversation_id: str = "") -> Session:
+    def start(self, task: str, settings: Settings, conversation_id: str = "", isolated: bool = False,
+              workflow: str = "") -> Session:
         if not task.strip():
             raise ValueError("task is empty")
         if not settings.model and settings.provider != "anthropic":
@@ -91,9 +95,16 @@ class SessionManager:
         if not settings.workspace:
             raise ValueError("choose a project folder first")
         root = validate_workspace(settings.workspace)
+        if workflow:   # refuse a bad or too-powerful definition before anything starts (Phase 6b)
+            from agent import workflows
+            workflows.get(workflow, settings.mode)
         if conversation_id and (self.store is None or self.store.conversation(conversation_id) is None):
             raise KeyError(conversation_id)
-        s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root), conversation_id=conversation_id)
+        sid = uuid.uuid4().hex[:12]
+        if isolated:   # the task works in its own git checkout; the user's folder changes only on merge (Phase 6a)
+            from agent import worktrees
+            root = worktrees.create(root, sid)
+        s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id, workflow=workflow)
         s.access = access_summary(settings, str(root))   # the same settings object _run uses
         s.on_event = self._record
         self.sessions[s.id] = s
@@ -138,7 +149,9 @@ class SessionManager:
             if s._stop and event.kind == "info":
                 raise _Stopped()
             if event.kind == "approval":
-                s.status = "waiting"  # before the UI can see the event and answer it
+                # both before the UI can see the event: a fast answer must find the id it quotes (race fix)
+                s.pending_approval = str(event.data.get("approval_id", ""))
+                s.status = "waiting"
             s.push(event.kind, event.message, **event.data)
         return sink
 
@@ -164,9 +177,23 @@ class SessionManager:
                     return False
                 self._lease_cond.wait(0.2)
             self._leases[s.workspace] = s.id
-            return True
+        from agent.proclock import folder_lock
+        lock, told = folder_lock(s.workspace), False   # another OMNI process (GUI, CLI, TUI) may be writing here
+        while not lock.try_acquire():
+            if not told:
+                s.push("info", "waiting for another OMNI window or terminal that is changing files in this folder")
+                told = True
+            if s._stop:
+                self._free_folder(s)
+                return False
+            time.sleep(0.2)
+        self._folder_files[s.id] = lock
+        return True
 
     def _free_folder(self, s: Session) -> None:
+        lock = self._folder_files.pop(s.id, None)
+        if lock is not None:
+            lock.release()
         with self._lease_cond:
             if self._leases.get(s.workspace) == s.id:
                 del self._leases[s.workspace]
@@ -217,14 +244,41 @@ class SessionManager:
             s.toolbox = Toolbox(s.workspace, session_id=s.id)
             detected = detect(s.workspace)
             guidance = output_language_guidance(settings.output_language, detected)
-            s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
-                            sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
-                            verifier=project_verifier(s.toolbox, detected),
-                            max_seconds=settings.max_minutes * 60 if settings.max_minutes else None)
-            result: AgentResult = s.agent.run(s.task)
+            stages = [{"id": "", "tools": None, "verify": True}]
+            wf: dict[str, Any] = {}
+            if s.workflow:
+                from agent import workflows
+                wf = workflows.get(s.workflow, settings.mode)
+                stages = wf["stages"]
+            mode, notes, done, total = settings.mode, "", [], {"steps": 0, "tool_calls": 0, "changed_files": []}
+            ends = time.monotonic() + settings.max_minutes * 60 if settings.max_minutes else None   # whole task
+            for st in stages:
+                task = s.task
+                if st["id"]:
+                    s.push("info", f"stage {st['id']} ({st['role']})", workflow=wf["id"], stage=st["id"])
+                    task += f"\n\nWorkflow stage '{st['id']}': {st['instruction']}"
+                    task += f"\n\nWhat earlier stages found:\n{notes}" if notes else ""
+                s.agent = Agent(client, s.toolbox, mode=mode, approver=self._approver(s),
+                                sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
+                                verifier=project_verifier(s.toolbox, detected) if st.get("verify") else None,
+                                max_seconds=max(1.0, ends - time.monotonic()) if ends else None,
+                                allowed=set(st["tools"]) if st["tools"] else None)
+                result: AgentResult = s.agent.run(task)
+                mode = s.agent.mode   # "Always" in one stage carries over to the next
+                total["steps"] += result.steps
+                total["tool_calls"] += result.tool_calls
+                total["changed_files"] += [f for f in result.changed_files if f not in total["changed_files"]]
+                notes += f"[{st['id']}] {result.summary[:1500]}\n"
+                done.append({"id": st["id"], "status": result.status})
+                if st["id"]:
+                    s.push("info", f"stage {st['id']} ended: {result.status}", workflow=wf["id"], stage=st["id"],
+                           stage_status=result.status)
+                if result.status not in ("done", "needs_review"):
+                    break   # a failed, stopped or out-of-budget stage ends the workflow there
             s.status = result.status
-            s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
-                        "tool_calls": result.tool_calls, "changed_files": result.changed_files}
+            s.result = {"status": result.status, "summary": result.summary, **total}
+            if wf:
+                s.result["workflow"] = {"id": wf["id"], "version": wf["version"], "stages": done}
         except (_Stopped, LLMCancelled):
             s.status = "stopped"
             s.result = {"status": "stopped", "summary": "stopped by user",
@@ -388,6 +442,78 @@ class SessionManager:
         if s.status == "waiting":
             s._answers.put(("*", "no"))
 
+    def review(self, sid: str) -> list[dict[str, str]]:
+        """Read-only: each file the task changed, as a unified diff of its original (the task's backup) against the
+        file now. Works after a restart from history. Paths outside the project folder are never read."""
+        import difflib
+        s = self.get(sid)
+        root = Path(s.workspace).resolve()
+        backups = (root / ".omni" / "backups" / s.id).resolve()
+        changed = list((s.result or {}).get("changed_files") or (s.toolbox.changed if s.toolbox else []))
+        out = []
+        for rel in changed:
+            now, before = (root / rel).resolve(), (backups / rel).resolve()
+            if not (now.is_relative_to(root) and before.is_relative_to(backups)):
+                out.append({"path": rel, "diff": "(refused: outside the project folder)"})
+                continue
+            old = before.read_text(encoding="utf-8", errors="replace") if before.is_file() else ""
+            new = now.read_text(encoding="utf-8", errors="replace") if now.is_file() else ""
+            diff = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{rel}", f"b/{rel}"))
+            out.append({"path": rel, "diff": diff or "(same as before the task now)"})
+        return out
+
+    def _worktree(self, sid: str, change: bool = True) -> Session:
+        from agent import worktrees
+        if change and self.store is None:   # merge/discard are never done without an audit entry
+            raise ValueError("history (the audit log) is unavailable, so merge and discard are disabled")
+        s = self.get(sid)
+        if not worktrees.owns(s.workspace):
+            raise ValueError("this task did not run in its own worktree")
+        if s.status in ("queued", "running", "waiting"):
+            raise ValueError("stop the task first")
+        return s
+
+    def worktree_status(self, sid: str) -> dict[str, Any]:
+        from agent import worktrees
+        s = self._worktree(sid, change=False)
+        return worktrees.status(s.workspace, self._edited(s))
+
+    @staticmethod
+    def _edited(s: Session) -> list[str]:
+        return sorted(set((s.result or {}).get("changed_files") or []) | set(s.toolbox.changed if s.toolbox else []))
+
+    def worktree_merge(self, sid: str) -> list[str]:
+        """Merge an isolated task into the user's folder. Callers ask the user first; this writes the audit entry."""
+        from agent import worktrees
+        from agent.proclock import folder_lock
+        s = self._worktree(sid)
+        repo = worktrees.repo_of(s.workspace)
+        lock = folder_lock(str(repo))   # no other OMNI task may be writing in the user's folder meanwhile
+        if not lock.try_acquire():
+            raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
+        try:
+            files = worktrees.merge(s.workspace, f"OMNI task {sid}: {s.task[:60]}", self._edited(s))
+        except Exception as exc:
+            self._audit(sid, "worktree_merge", "error", {"error": str(exc)[:300]})
+            raise
+        finally:
+            lock.release()
+        self._audit(sid, "worktree_merge", "allow", {"repo": str(repo), "files": files})
+        s.push("info", f"merged {len(files)} file(s) into {repo}", merged=files)
+        return files
+
+    def worktree_discard(self, sid: str) -> None:
+        """Delete an isolated task's worktree and branch. Callers ask the user first; this writes the audit entry."""
+        from agent import worktrees
+        s = self._worktree(sid)
+        worktrees.discard(s.workspace)
+        self._audit(sid, "worktree_discard", "allow", {"path": s.workspace})
+        s.push("info", "discarded the task's worktree and branch")
+
+    def _audit(self, sid: str, kind: str, decision: str, detail: dict[str, Any]) -> None:
+        if self.store is not None:
+            self.store.audit(sid, kind, "git", decision, detail)
+
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)
         if s.status in ("queued", "running", "waiting"):
@@ -406,7 +532,7 @@ class SessionManager:
 
 def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
     """Run the project's network-free test command after the model says it is done, if the toolchain exists
-    and the project changed. Only commands the policy already allows without approval are used (SR-04)."""
+    (in Auto mode also when nothing was edited: a claimed fix with no edits must not pass on failing tests). Only commands the policy already allows without approval are used (SR-04)."""
     from agent.commands import is_safe_command, parse_command
     if not detected or not detected[0]["toolchain_available"]:
         return None
@@ -415,10 +541,8 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
         return None
 
     def verify() -> tuple[bool, str]:
-        if not toolbox.changed:
-            return True, ""  # nothing edited (e.g. a question): nothing to verify
         out = toolbox.run("run_command", {"command": detected[0]["test_command"], "timeout": 300}).output
-        return out.startswith("exit code 0"), out
+        return tests_ok(out, detected[0]["test_command"]), out
     verify.command = detected[0]["test_command"]  # type: ignore[attr-defined]  # shown when asking for approval
     verify.needs_run = lambda: bool(toolbox.changed)  # type: ignore[attr-defined]
     return verify
