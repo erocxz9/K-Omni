@@ -159,8 +159,8 @@ class CoreBackend:
         self.manager.answer(self.sid, answer, approval_id)   # core validates id, single use, exact action
 
     def access(self) -> dict:
-        """What a task can do: the running/last task's own access (updated by Always), else the next task's."""
-        if self.sid:
+        """What a task can do: the running task's own access (updated by Always); otherwise the next task's."""
+        if self.sid and self.manager.get(self.sid).status in ("queued", "running", "waiting"):
             a = self.manager.get(self.sid).access
             if a:
                 return a

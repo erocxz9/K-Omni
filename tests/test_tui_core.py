@@ -283,7 +283,9 @@ def test_always_switches_this_task_to_auto_and_access_line_follows(core):
         assert "Why:" in " ".join(str(w.render()) for w in app.screen.query("Static"))
         await pilot.press("a")
         await until(pilot, lambda: not app.busy)
-        assert "AUTO" in str(app.query_one("#access").render())
+        await pilot.pause(0.1)
+        text = str(app.query_one("#access").render())
+        assert "ASK" in text and "AUTO" not in text   # Always ended with the task; the next task is Ask again
     run_app(backend, steps)
     assert (proj / "app.py").read_text() == "x = 2\n" and (proj / "b.py").exists()   # second change not asked
     assert backend.mode == "ask"                                                       # only that task went Auto

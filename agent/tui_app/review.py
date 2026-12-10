@@ -20,7 +20,7 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Label(self.question, id="dialog-title", markup=False)
+            yield Static(self.question, id="dialog-title", markup=False)   # wraps; a Label would cut it off
             with Horizontal(id="buttons"):
                 yield Button("Yes, undo", id="yes", variant="error")
                 yield Button("Cancel", id="no")

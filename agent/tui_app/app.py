@@ -176,7 +176,8 @@ class OmniApp(App):
     .review { width: 100; max-height: 90%; }
     #reviewbox { height: auto; max-height: 30; }
     .diffview { margin-bottom: 1; }
-    #access { height: 3; padding: 0 0 0 1; }
+    #access { height: auto; padding: 0 0 0 1; }
+    #dialog-title { width: 100%; }
     .planned { color: $text-muted; text-style: italic; }
     """
     # Below 70 columns the sidebar hides by default; F2 still opens it.
@@ -386,6 +387,8 @@ class OmniApp(App):
         for label, key in (("read", "read_files"), ("edit", "change_files"), ("commit", "commit")):
             t.append(f" {label} {w.get(r.get(key, ''), '?')} ·", style="dim")
         t.append(" outside folder: no", style="dim")
+        if self.busy and a.get("mode") != self.backend.mode:
+            t.append("\n (this task only)", style="italic dim")
         return t
 
     @on(Composer.Submitted)
