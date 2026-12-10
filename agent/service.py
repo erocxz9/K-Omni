@@ -406,7 +406,7 @@ class SessionManager:
 
 def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
     """Run the project's network-free test command after the model says it is done, if the toolchain exists
-    and the project changed. Only commands the policy already allows without approval are used (SR-04)."""
+    (in Auto mode also when nothing was edited: a claimed fix with no edits must not pass on failing tests). Only commands the policy already allows without approval are used (SR-04)."""
     from agent.commands import is_safe_command, parse_command
     if not detected or not detected[0]["toolchain_available"]:
         return None
@@ -415,8 +415,6 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
         return None
 
     def verify() -> tuple[bool, str]:
-        if not toolbox.changed:
-            return True, ""  # nothing edited (e.g. a question): nothing to verify
         out = toolbox.run("run_command", {"command": detected[0]["test_command"], "timeout": 300}).output
         return tests_ok(out, detected[0]["test_command"]), out
     verify.command = detected[0]["test_command"]  # type: ignore[attr-defined]  # shown when asking for approval

@@ -146,7 +146,9 @@ class Agent:
         """In Ask mode the final test check also needs the once-per-task approval (D-029)."""
         command = getattr(self.verifier, "command", "")
         changed = getattr(self.verifier, "needs_run", lambda: True)()
-        if self.mode != "ask" or not command or command in self.tests_approved or not changed:
+        if not changed and self.mode != "auto":
+            return False  # nothing edited: Ask asks no extra test approval, Read-only never runs code
+        if self.mode != "ask" or not command or command in self.tests_approved:
             return True
         args = {"command": command}
         req = self._request("run_command", args, f"$ {command}", "runs the project's test code; approved once for this task")

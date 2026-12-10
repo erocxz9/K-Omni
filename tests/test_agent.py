@@ -504,3 +504,46 @@ def test_cli_run_task_wires_project_verifier(tmp_path, monkeypatch):
                               tool_mode="auto")
     cli.run_task(args, tmp_path, "x")
     assert seen["verifier"] is not None
+
+
+def test_verifier_runs_when_nothing_was_edited(tmp_path):
+    """A model that edits nothing and claims done must not pass while the project's tests fail."""
+    from agent.demo import create_demo_project
+    from agent.languages import detect
+    from agent.service import project_verifier
+    from agent.tools import Toolbox
+    create_demo_project(tmp_path)  # ships with failing tests
+    box = Toolbox(tmp_path)
+    verify = project_verifier(box, detect(tmp_path))
+    assert verify is not None
+    ok, out = verify()
+    assert not ok and out
+
+
+def test_auto_mode_unedited_done_with_failing_tests_is_needs_review(tmp_path):
+    """Kali repro: model edits nothing, says done; in Auto mode the test check runs and flags it."""
+    from agent.demo import create_demo_project
+    from agent.languages import detect
+    from agent.loop import Agent
+    from agent.service import project_verifier
+    from agent.tools import Toolbox
+    create_demo_project(tmp_path)
+    box = Toolbox(tmp_path)
+    agent = Agent(ScriptedLLM([ChatReply(content="All fixed.")] * 5), box, mode="auto",
+                  verifier=project_verifier(box, detect(tmp_path)))
+    assert agent.run("fix the tests").status == "needs_review"
+
+
+def test_readonly_unedited_never_runs_tests(tmp_path):
+    from agent.demo import create_demo_project
+    from agent.loop import Agent
+    from agent.tools import Toolbox
+    create_demo_project(tmp_path)
+    calls = []
+
+    def verify():
+        calls.append(1)
+        return False, "x"
+    verify.needs_run = lambda: False
+    agent = Agent(ScriptedLLM([ChatReply(content="Answer.")]), Toolbox(tmp_path), mode="readonly", verifier=verify)
+    assert agent.run("what does this do?").status == "done" and calls == []
