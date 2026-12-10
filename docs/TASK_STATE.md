@@ -1,5 +1,14 @@
 # Task state
 
+## R1 next (2026-12-11, `main` at the latest merge)
+- **Done and verified (Bible R0):**
+  - `omni-tui` merged (PR #1, `ccfa4e7`): Textual TUI phases 0–6b, worktree isolation, workflows, audit fixes 1–4, Kali fixes.
+  - Open-items cleanup merged (PR #2, `34ad1e3`): worktree removed after merge (audit finding 7), isolated approval wording, AVX2-aware model advice, Linux GTK build warning.
+  - Evidence: Windows 450 passed/2 skipped; Kali 451 passed/1 skipped; CI green on Ubuntu and Windows.
+  - Docs follow the owner's Project Bible ([OMNI_PROJECT_BIBLE.md](OMNI_PROJECT_BIBLE.md), D-046).
+- **Open:** real GTK window in the Linux bundle (system PyGObject, owner); SIGILL at exit on non-AVX CPUs (not reproducible); worktrees of stopped, never-merged tasks; audit findings 5, 6, 8–12.
+- **Next:** Bible R1, shared core/interface contracts. Plan first, for owner approval.
+
 ## v0.6.x TUI + Kali (2026-12-10, branch `omni-tui`, pushed, not merged)
 - **Done and verified:**
   - Terminal app (`agent/tui.py`).
