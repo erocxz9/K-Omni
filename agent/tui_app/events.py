@@ -52,3 +52,12 @@ class Adapter:
                                 float(e.get("time", 0.0)), sanitize(str(e.get("message", ""))),
                                 dict(e.get("data") or {})))
         return out
+
+
+KINDS = {v: k for k, v in TYPES.items()}
+
+
+def to_event(env: Envelope):
+    """Back to the core's Event shape, for front ends that already print core events (CLI, classic TUI)."""
+    from agent.events import Event
+    return Event(KINDS.get(env.type, env.type), env.message, dict(env.payload))

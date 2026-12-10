@@ -15,10 +15,9 @@ from typing import Any, Callable
 
 from agent.demo import DEMO_TASK, create_demo_project
 from agent.events import Event
-from agent.llm import LLMCancelled, LLMError, resolve_model
-from agent.loop import Agent, ApprovalRequest
+from agent.llm import LLMError, resolve_model
+from agent.loop import clean_answer  # noqa: F401  (also re-exported for older imports)
 from agent.providers import PRESETS, list_provider_models, make_client
-from agent.tools import Toolbox
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = ("ask", "auto", "readonly")
@@ -104,13 +103,6 @@ def describe(tool: str, args: dict[str, Any]) -> str:
             }.get(tool, tool.replace("_", " ").capitalize())
 
 
-TOOL_TEXT = re.compile(r'^\s*(</?tool_call>|\{\s*"(name|tool)"\s*:.*\}\s*(</tool_call>)?)\s*$')
-
-
-def clean_answer(text: str) -> str:
-    """The model's final answer without stray tool-call markup that small models sometimes leave in it."""
-    text = re.sub(r"<tool_response>.*?(</tool_response>|\Z)", "", text, flags=re.DOTALL)
-    return "\n".join(l for l in text.strip().splitlines() if not TOOL_TEXT.match(l)).strip()
 
 
 class Session:
@@ -208,69 +200,90 @@ class Session:
         elif event.kind in ("assistant", "warn", "error", "final"):
             self.say({"warn": s("33", "! "), "error": s("31", "✗ ")}.get(event.kind, "") + msg)
 
-    def approve(self, agent: Agent) -> Callable[[ApprovalRequest], bool]:
-        def ask(req: ApprovalRequest) -> bool:
-            s = self.s
-            self.say(s("1;33", "\n? ") + s("1", attempt(req.tool, req.args)) + s("2", f"  — {req.reason}" if req.reason else ""))
-            body = req.preview or json.dumps(req.args, indent=2)
-            for line in s.diff(body).splitlines()[:40]:
-                self.say(s("2", "  │ ") + line)
-            try:
-                answer = self.read(s("1", "  Allow? ") + s("2", "[y]es · [n]o · [a]lways ") + "› ").strip().lower()
-            except EOFError:
-                return False
-            if answer.startswith("a"):
-                agent.mode = self.mode = "auto"
-                return True
-            return answer.startswith("y")
-        return ask
-
     # --- prompts ------------------------------------------------------------------------------------------------
+    def backend(self):
+        """The protected path (SessionManager via CoreBackend): policy, approvals, audit, history, model lock and
+        folder lease are the core's, shared with the desktop app and the Textual app. Built once per session."""
+        if getattr(self, "_backend", None) is None:
+            from agent.service import SessionManager
+            from agent.store import Store
+            from agent.tui_app.service import CoreBackend
+            factory = lambda **kw: self.client_factory(self.provider, kw["model"], self.base_url,  # noqa: E731
+                                                       num_ctx=kw["num_ctx"])
+            self._backend = CoreBackend(self.model, str(self.workspace), self.mode, self.provider, self.base_url,
+                                        self.num_ctx, self.max_steps,
+                                        manager=SessionManager(client_factory=factory, store=Store))
+        b = self._backend
+        b.model, b.workspace, b.mode, b.provider, b.base_url = (self.model, str(self.workspace), self.mode,
+                                                                self.provider, self.base_url)
+        b.num_ctx, b.max_steps, b.chat = self.num_ctx, self.max_steps, False
+        return b
+
+    def ask_core(self, b, data: dict[str, Any]) -> None:
+        s = self.s
+        self.say(s("1;33", "\n? ") + s("1", attempt(str(data.get("tool", "")), data.get("args") or {})))
+        body = str(data.get("preview") or json.dumps(data.get("args"), indent=2))
+        for line in s.diff(body).splitlines()[:40]:
+            self.say(s("2", "  │ ") + line)
+        try:
+            answer = self.read(s("1", "  Allow? ") + s("2", "[y]es · [n]o · [a]lways ") + "› ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer.startswith("a"):
+            self.mode = "auto"
+        b.answer(str(data.get("approval_id", "")), {"a": "always", "y": "yes"}.get(answer[:1], "no"))
+
     def run_task(self, task: str) -> None:
-        try:
-            client = self.client()
-        except LLMError as exc:
-            self.say(self.s("31", f"✗ {exc}"))
-            return
-        from agent.languages import detect
-        from agent.service import project_verifier
-        box = Toolbox(self.workspace)
-        agent = Agent(client, box, mode=self.mode, sink=self.sink, max_steps=self.max_steps,
-                      verifier=project_verifier(box, detect(self.workspace)))  # same final test check as the GUI
-        agent.approver = self.approve(agent)
+        from agent.tui_app.events import to_event
+        b = self.backend()
         started = time.monotonic()
-        stop = client.cancel = threading.Event()  # Ctrl+C closes the request so the server stops generating (P-4)
-        previous = signal.signal(signal.SIGINT, lambda *_: stop.set())
+
+        def emit(env) -> None:
+            if env.type == "approval.requested":
+                self.ask_core(b, env.payload)
+            else:
+                self.sink(to_event(env))
+        previous = signal.signal(signal.SIGINT, lambda *_: b.stop())  # Ctrl+C: the core stops and records it
         try:
-            result = agent.run(task)
-        except (KeyboardInterrupt, LLMCancelled):
-            self.say(self.s("33", "\n! stopped"))
-            return
+            b.run(task, emit)
         finally:
             signal.signal(signal.SIGINT, previous)
-        self.last = result
-        ok = result.status == "done"
-        label = {"done": "done", "needs_review": "needs review — the tests do not pass"}.get(result.status, result.status)
-        files = f" · changed {', '.join(result.changed_files)}" if result.changed_files else " · no files were changed"
+        result = b.result or {"status": b.last_status, "changed_files": []}
+        from types import SimpleNamespace
+        self.last = SimpleNamespace(status=b.last_status, steps=result.get("steps", 0),
+                                    tool_calls=result.get("tool_calls", 0), changed_files=result.get("changed_files") or [])
+        status = b.last_status
+        if status == "stopped":
+            self.say(self.s("33", "\n! stopped"))
+            return
+        ok = status == "done"
+        label = {"done": "done", "needs_review": "needs review — not verified or the tests do not pass"}.get(status, status)
+        changed = result.get("changed_files") or []
+        files = f" · changed {', '.join(changed)}" if changed else " · no files were changed"
         self.say(self.s("32" if ok else "33", ("✓ " if ok else "⚠ ") + label)
                  + self.s("2", f" · {time.monotonic() - started:.0f}s{files}"))
 
     def run_chat(self, text: str) -> None:
+        """Chat through the core's ChatService: no tools ever, the shared model lock, and the chat is saved to history
+        like the desktop app's. `chat_history` mirrors what was said for /clear and tests."""
+        b = self.backend()
+        b.chat = True
+        out: list = []
+        self.spinner.start("Thinking")
         try:
-            client = self.client()
-            self.chat_history.append({"role": "user", "content": text})
-            self.spinner.start("Thinking")
-            reply = client.chat(self.chat_history, [])  # no tools: chat cannot edit files or run commands
-        except LLMError as exc:
-            self.chat_history.pop()
-            self.say(self.s("31", f"✗ {exc}"))
-            return
+            b.run(text, out.append)
         except KeyboardInterrupt:
-            self.chat_history.pop()
             self.say(self.s("33", "\n! stopped"))
             return
-        self.chat_history.append({"role": "assistant", "content": reply.content})
-        self.say(reply.content.strip())
+        finally:
+            self.spinner.stop()
+        answer = next((e.message for e in out if e.type == "assistant.final"), "")
+        if not answer:
+            err = next((e.message for e in out if e.type == "error"), "no answer")
+            self.say(self.s("31", f"✗ {err}"))
+            return
+        self.chat_history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
+        self.say(answer.strip())
 
     # --- slash commands -----------------------------------------------------------------------------------------
     def cmd_help(self, _: str) -> None:
@@ -350,6 +363,8 @@ class Session:
 
     def cmd_clear(self, _: str) -> None:
         self.chat_history.clear()
+        if getattr(self, "_backend", None) is not None:
+            self._backend.new()   # the next chat message starts a new saved conversation
         if self.s.enabled:
             self.write("\033[2J\033[H")
         self.banner()

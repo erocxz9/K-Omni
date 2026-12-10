@@ -111,9 +111,13 @@ class SessionTests(unittest.TestCase):
             cancel = None
 
             def chat(self, messages, tools):
+                import time
                 signal.raise_signal(signal.SIGINT)  # the user presses Ctrl+C while the model is working
-                if self.cancel is not None and self.cancel.is_set():
-                    raise LLMCancelled("stopped by the user")
+                end = time.monotonic() + 5          # the request runs on the core's worker thread; the handler runs
+                while time.monotonic() < end:       # on the main thread, so the cancel arrives a moment later
+                    if self.cancel is not None and self.cancel.is_set():
+                        raise LLMCancelled("stopped by the user")
+                    time.sleep(0.01)
                 raise AssertionError("Ctrl+C did not reach the request's cancel event")
 
         llm = Slow([])

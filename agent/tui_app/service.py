@@ -62,11 +62,12 @@ class FakeBackend:
 
 class CoreBackend:
     def __init__(self, model: str, workspace: str, mode: str = "ask", provider: str = "ollama", base_url: str = "",
-                 num_ctx: int = 8192, max_steps: int = 25, manager=None) -> None:
+                 num_ctx: int = 8192, max_steps: int = 25, manager=None, tool_mode: str = "auto") -> None:
         from agent.service import SessionManager
         from agent.store import Store
         self.model, self.workspace, self.mode = model, workspace, mode
         self.provider, self.base_url, self.num_ctx, self.max_steps = provider, base_url, num_ctx, max_steps
+        self.tool_mode, self.result = tool_mode, None
         self.manager = manager or SessionManager(store=Store)   # same history/audit database as the GUI
         self.chat, self.last_status, self.sid, self.conversation = False, "none yet", "", ""
         self._models: list[str] | None = None
@@ -84,7 +85,8 @@ class CoreBackend:
     def settings(self):
         from agent.settings import Settings
         return Settings(model=self.model, workspace=self.workspace, mode=self.mode, num_ctx=self.num_ctx,
-                        max_steps=self.max_steps, provider=self.provider, base_url=self.base_url)
+                        max_steps=self.max_steps, provider=self.provider, base_url=self.base_url,
+                        tool_mode=self.tool_mode)
 
     def run(self, text: str, emit: Emit) -> None:
         if self.chat:
@@ -99,10 +101,10 @@ class CoreBackend:
             for env in adapter.feed(s.wait_events(adapter.last + 1, 0.5)):
                 emit(env)
                 if env.type == "task.state_changed":
-                    self.last_status = s.status
+                    self.last_status, self.result = s.status, s.result
                     return
             if s.status in FINISHED and len(s.events) <= adapter.last + 1:
-                self.last_status = s.status   # finished without an end event (should not happen)
+                self.last_status, self.result = s.status, s.result   # finished without an end event (should not happen)
                 return
 
     def _chat(self, text: str, emit: Emit) -> None:

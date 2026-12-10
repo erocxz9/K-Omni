@@ -76,9 +76,11 @@ class SessionManager:
         self._store = store  # a Store, a zero-argument factory for one (opened on first use), or None (FR-11)
         self.sessions: dict[str, Session] = {}
         self.client_factory = client_factory  # None: build from the provider in settings (tests pass a fake)
-        self._lock = threading.Lock()  # one model run at a time: protects an 8 GB machine
+        from agent.proclock import model_lock
+        self._lock = model_lock()  # one model run at a time across all OMNI processes: protects an 8 GB machine
         self._store_lock = threading.Lock()  # first use of history happens from several requests at once
         self._leases: dict[str, str] = {}    # project folder -> id of the task that may change files there (D-038)
+        self._folder_files: dict[str, Any] = {}   # session id -> cross-process lock on its folder
         self._lease_cond = threading.Condition()
         self.interrupted: list[str] = []
         self.store_error, self.store_backup, self._store_factory = "", "", None
@@ -166,9 +168,23 @@ class SessionManager:
                     return False
                 self._lease_cond.wait(0.2)
             self._leases[s.workspace] = s.id
-            return True
+        from agent.proclock import folder_lock
+        lock, told = folder_lock(s.workspace), False   # another OMNI process (GUI, CLI, TUI) may be writing here
+        while not lock.try_acquire():
+            if not told:
+                s.push("info", "waiting for another OMNI window or terminal that is changing files in this folder")
+                told = True
+            if s._stop:
+                self._free_folder(s)
+                return False
+            time.sleep(0.2)
+        self._folder_files[s.id] = lock
+        return True
 
     def _free_folder(self, s: Session) -> None:
+        lock = self._folder_files.pop(s.id, None)
+        if lock is not None:
+            lock.release()
         with self._lease_cond:
             if self._leases.get(s.workspace) == s.id:
                 del self._leases[s.workspace]
