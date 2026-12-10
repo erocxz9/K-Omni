@@ -468,7 +468,7 @@ class SessionManager:
             raise ValueError("history (the audit log) is unavailable, so merge and discard are disabled")
         s = self.get(sid)
         if not worktrees.owns(s.workspace):
-            raise ValueError("this task did not run in its own worktree")
+            raise ValueError("this task has no worktree: it ran in your folder, or it was already merged or discarded")
         if s.status in ("queued", "running", "waiting"):
             raise ValueError("stop the task first")
         return s

@@ -138,3 +138,24 @@ def test_tui_worktree_merge_asks_first_and_cancel_does_nothing():
             await pilot.pause()
             assert app.backend.worktree_calls == ["status", "discard"]
     asyncio.run(go())
+
+
+def test_merge_removes_the_worktree_and_its_branch(tmp_path):
+    # audit finding 7 (seen live on Kali): merged tasks left their worktree behind in ~/.config/omni/worktrees
+    r, mgr, s = run(tmp_path)
+    wt = Path(s.workspace)
+    assert mgr.worktree_merge(s.id) == ["a.py"]
+    assert not wt.exists() and f"omni/{s.id}" not in git(r, "branch")
+    assert (r / "a.py").read_text(encoding="utf-8") == "x = 2\n"
+
+
+def test_approval_in_an_isolated_task_does_not_say_your_project_folder(tmp_path):
+    r = repo(tmp_path)
+    mgr = SessionManager(client_factory=Edit, store=Store(tmp_path / "h.db"))
+    s = mgr.start("change x", Settings(model="m", workspace=str(r), mode="ask"), isolated=True)
+    end = time.time() + 20
+    while not s.pending_approval and time.time() < end:
+        time.sleep(0.05)
+    reason = [e for e in s.events if e["kind"] == "approval"][-1]["data"]["reason"]
+    mgr.stop(s.id)
+    assert "your project folder" not in reason and "copy" in reason

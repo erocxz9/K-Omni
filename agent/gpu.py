@@ -85,6 +85,22 @@ def plan(weights: int, kv_per_token: int | None, vram_total: int | None, max_ctx
     return result
 
 
+def detect_avx2(cpuinfo: str = "/proc/cpuinfo") -> bool | None:
+    """True/False if the CPU has AVX2 (CPU inference is several times slower without it); None if unknown."""
+    import sys
+    if sys.platform == "win32":
+        import ctypes
+        return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))   # 40 = PF_AVX2_INSTRUCTIONS_AVAILABLE
+    try:
+        with open(cpuinfo, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("flags"):
+                    return "avx2" in line.split(":", 1)[1].split()
+    except OSError:
+        pass
+    return None   # macOS or no /proc: make no claim
+
+
 def detect_memory() -> dict[str, int] | None:
     """Total and available system RAM in bytes (Windows: GlobalMemoryStatusEx; Linux: /proc/meminfo)."""
     import sys
