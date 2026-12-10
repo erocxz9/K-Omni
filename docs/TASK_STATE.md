@@ -1,5 +1,25 @@
 # Task state
 
+## v0.6.x TUI + Kali (2026-12-10, branch `omni-tui`, pushed, not merged)
+- **Done and verified:**
+  - Terminal app (`agent/tui.py`).
+  - Honest `needs_review` status (D-041).
+  - Verifier in the TUI.
+  - Ctrl+C cancels the model request.
+  - Executable launchers.
+  - Evidence: 340 passed and 1 skipped on Windows at `d30a0de`; live Kali run passed (see [ACTIVITY_2026-12-10.md](ACTIVITY_2026-12-10.md)).
+- **Kali VM:**
+  - CPU=host with AVX2; Ollama has `bonsai4b`, `bonsai8b`, `qwen2.5-coder:1.5b` and `qwen3:1.7b`.
+  - herdr 0.9.5 and llama.cpp b13132 installed (D-042).
+- **Open:**
+  - `/gui` on Linux and the Kali suite at `d30a0de` (both not verified).
+  - The duplicate "blocked" line.
+  - Packaged Linux build issues (`gi` missing, SIGILL on CPUs without AVX).
+  - Merge `omni-tui` into `main` (owner).
+- **Next:** plan the Pi/Claude Code-style TUI redesign (library and scope choices pending), then the worktree service and the workflow engine (Proposed).
+
+Older entries follow.
+
 > Part of the OMNI documentation set. Updated 2026-12-06.
 >
 > **Now:** v0.6.0-beta release candidate being prepared on branch `d038-approval-safeguards` (base `4a938df`, 5 commits ahead of local `main` `b4fc786`, which is 1 ahead of `origin/main` `d843bc4`). Nothing pushed, merged or tagged. Latest published release: v0.5.1. Newest sections are at the end.

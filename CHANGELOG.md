@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (branch `omni-tui`)
+### Added
+- **Terminal app.** Run `omni-agent` (or `python -m agent.cli`) with no command:
+  - a welcome box, the `❯` prompt and a live spinner
+  - one plain line per action, with inline approvals and coloured diffs
+  - slash commands: `/help`, `/model`, `/models`, `/provider`, `/mode`, `/chat`, `/task`, `/workspace`, `/demo`, `/check`, `/log`, `/status`, `/clear`, `/gui`, `/verbose`, `/quit`
+  - chat mode never gets tools
+
+### Changed
+- **Honest result.** A task whose last test run failed ends as **needs review**, never "done". The terminal app now also runs the project's tests before accepting "done", like the desktop app. pytest finding no tests is not a failure.
+
+### Fixed
+- **Ctrl+C** in the terminal app now stops the model on the server too, so the next task no longer waits behind it.
+- **Linux launchers** (`scripts/*.sh`) are executable again.
+
 ## v0.6.0-beta — chat, first-run setup, security hardening (candidate, not yet released)
 ### Security
 - **Source run serves only the token-protected agent API** (SEC-01). The older `dashboard` routes are no longer reachable

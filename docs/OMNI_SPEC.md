@@ -480,6 +480,16 @@ once per task (Ask) and are denied (Read-only); append-only audit log; injection
 RAM/disk detection, context-meter fix, 15 tasks (12 development + 3 held-out). Real-model benchmark not run: 0.8 GB RAM
 free, Ollama returned "memory layout cannot be allocated". 155 passed, 1 skipped.
 
+**v0.6.x terminal app (2026-12-10, branch `omni-tui`).**
+- **Interactive TUI** (`agent/tui.py`, the default for `omni-agent` with no command): ✅ verified on Windows and on Kali with a real local model.
+- **Honest status:** a failed last test run ends as `needs_review`, not `done` (D-041). ✅
+- **Evidence:**
+  - 340 passed, 1 skipped (Windows, `d30a0de`).
+  - Kali: `qwen2.5-coder:1.5b` fixed `calc.py`, with tests checked: done in 228 s.
+  - Bonsai 1-bit benchmarks: 4B writes 6.1 tokens/s, 8B writes 4.1 tokens/s.
+  - Details in [ACTIVITY_2026-12-10.md](ACTIVITY_2026-12-10.md).
+- **Worktrees and the workflow engine:** ⬜ Proposed (`WORKFLOW_ENGINE.md`).
+
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
 A full agent task inside the packaged app with a real model (owner will test).
 

@@ -83,7 +83,18 @@ uv run --python 3.12 python -m benchmarks --model qwen3:4b --set quick
 uv run --python 3.12 python scripts/build_app.py    # build the desktop app into dist/
 ```
 
-Command-line agent, no UI:
+Terminal app: an interactive session like a chat. Start it in your project folder:
+```powershell
+scripts\omni-agent.cmd --model qwen2.5-coder:1.5b
+```
+On Linux: `~/K-Omni/scripts/omni-agent.sh --model qwen2.5-coder:1.5b`.
+- Type a task, and approve each change with `y`, `n` or `a` (always).
+- Ctrl+C stops a task, and Ctrl+D quits.
+- `/help` lists the commands.
+- `/chat` switches to answers only, with no file edits or commands.
+- `/verbose` shows every step.
+
+One-shot command, no session:
 ```powershell
 scripts\omni-agent.cmd run "add a test for parse()" -w C:\path\to\project
 ```
