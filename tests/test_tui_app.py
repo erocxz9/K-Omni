@@ -78,3 +78,23 @@ def test_small_and_large_sizes_render():
         assert app.query_one("#composer").region.area > 0
     for size in ((60, 20), (200, 60)):
         run(check, size)
+
+
+def test_narrow_terminal_hides_sidebar_and_f2_opens_it():
+    async def check(app, pilot):
+        side = app.query_one("#sidebar")
+        assert side.region.area == 0
+        assert app.query_one("#transcript").region.width >= 38
+        await pilot.press("f2")
+        await pilot.pause()
+        assert side.region.area > 0
+    run(check, (40, 12))
+
+
+def test_user_text_is_not_parsed_as_markup():
+    async def check(app, pilot):
+        await pilot.press(*"[bold]x[/", "enter")
+        await pilot.pause()
+        msgs = list(app.query(".msg.user"))
+        assert "[bold]x[/" in str(msgs[-1].render())
+    run(check)

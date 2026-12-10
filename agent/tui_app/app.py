@@ -94,6 +94,8 @@ class OmniApp(App):
     CSS = """
     #sidebar { width: 28; border-right: solid $primary-darken-2; padding: 0 1; }
     #sidebar.hidden { display: none; }
+    .-narrow #sidebar { display: none; }
+    .-narrow #sidebar.show { display: block; width: 100%; }
     .head { text-style: bold; color: $accent; margin-top: 1; }
     #transcript { padding: 0 1; }
     .msg { margin-bottom: 1; }
@@ -107,6 +109,8 @@ class OmniApp(App):
     #diff { background: $panel; padding: 0 1; margin-bottom: 1; }
     #buttons { height: auto; }
     """
+    # Below 70 columns the sidebar hides by default; F2 still opens it.
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (70, "-wide")]
     # Ctrl+M is Enter in most terminals, so the model picker uses F5 instead.
     BINDINGS = [
         Binding("f2", "toggle_sidebar", "Sidebar"),
@@ -151,7 +155,7 @@ class OmniApp(App):
         log.scroll_end(animate=False)
 
     def action_toggle_sidebar(self) -> None:
-        self.query_one("#sidebar").toggle_class("hidden")
+        self.query_one("#sidebar").toggle_class("show" if self.screen.has_class("-narrow") else "hidden")
 
     def action_models(self) -> None:
         self.push_screen(Picker("Model", fake.MODELS), lambda m: m and self.notify(f"Model: {m} (not applied)"))
