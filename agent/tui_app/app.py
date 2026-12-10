@@ -360,16 +360,24 @@ class OmniApp(App):
         bar.update(f"{SPIN[self.frame]} Working{step} · {self.doing or 'thinking'} · {secs // 60}:{secs % 60:02d}")
 
     def say(self, text: str, role: str = "assistant") -> None:
-        log = self.screen_stack[0].query_one("#transcript")
-        log.mount(self._msg(role, text))
+        self._post(self._msg(role, text))
+
+    def _post(self, msg: Msg) -> None:
+        from textual.css.query import NoMatches
+        try:   # a late event while the app is closing has nowhere to go; dropping it loses nothing (it is in history)
+            log = self.screen_stack[0].query_one("#transcript")
+        except (NoMatches, IndexError):
+            return
+        log.mount(msg)
         log.scroll_end(animate=False)
 
     def refresh_status(self) -> None:
-        main = self.screen_stack[0]
-        main.query_one("#status", Static).update(self._status())
-        try:
+        from textual.css.query import NoMatches
+        try:   # a late event can arrive while the app is starting or closing: then there is nothing to update
+            main = self.screen_stack[0]
+            main.query_one("#status", Static).update(self._status())
             main.query_one("#access", Static).update(self._access())
-        except Exception:  # before compose finishes
+        except (NoMatches, IndexError):
             pass
 
     WORD = {"allow": "yes", "ask": "ask", "deny": "no"}
@@ -435,11 +443,9 @@ class OmniApp(App):
             self.doing = present(describe(str(p.get("tool", "")), p.get("args") or {}))
             self.say(self.doing, "tool")
         elif t == "assistant.final":
-            log = self.screen_stack[0].query_one("#transcript")
             text = clean_answer(env.message) or ("(the model wrote a tool call as text instead of using it; "
                                                  "nothing was run — try rephrasing or another model)")
-            log.mount(self._msg("assistant", text, markdown=True))
-            log.scroll_end(animate=False)
+            self._post(self._msg("assistant", text, markdown=True))
         elif t == "approval.requested":
             title = sanitize(f"Approve: {env.message.removeprefix('approval needed: ')}?")
             detail = sanitize(str(p.get("preview") or p.get("args") or ""))
