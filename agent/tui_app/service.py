@@ -63,6 +63,18 @@ class FakeBackend:
     def undo(self) -> list[str]:
         return ["src/parser.py"]
 
+    def rename(self, title: str) -> None:
+        self.renamed = title
+
+    def archive(self) -> None:
+        self.archived = True
+
+    def diagnostics(self) -> dict:
+        return {"checks": [{"name": "model", "status": "ok", "detail": self.model}], "system": {"os": "preview"}}
+
+    def registry(self) -> list[dict]:
+        return [{"name": "ollama", "kind": "local"}]
+
     def stop(self) -> None:
         self.stopped = True
 
@@ -172,6 +184,27 @@ class CoreBackend:
 
     def undo(self) -> list[str]:
         return self.manager.undo(self.sid)
+
+    def _chat_id(self) -> str:
+        if not (self.chat and self.conversation):   # only saved chats have a title and an archive flag in history
+            raise ValueError("only a saved chat can be renamed or archived; open one with Ctrl+S")
+        return self.conversation
+
+    def rename(self, title: str) -> None:
+        self.manager.store.rename_conversation(self._chat_id(), title[:200])
+
+    def archive(self) -> None:
+        self.manager.store.archive_conversation(self._chat_id())
+        self.conversation = ""
+
+    def diagnostics(self) -> dict:
+        from agent.diagnostics import report
+        return report(self.manager)
+
+    def registry(self) -> list[dict]:
+        from dataclasses import asdict
+        from agent import registry
+        return [asdict(e) for e in registry.load().values()]
 
     def stop(self) -> None:
         if self.sid:

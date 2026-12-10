@@ -207,6 +207,8 @@ class OmniApp(App):
         "/review": "read-only diff of the last task's changes (Ctrl+D)", "/undo": "undo the last task's changes",
         "/pick": "pick a model for me: /pick fastest | best | balanced", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
         "/theme": "colour theme: /theme nord (F6 cycles)",
+        "/rename": "rename the open chat: /rename <title>", "/archive": "archive the open chat (hidden from the list)",
+        "/diag": "health checks (history, audit log, model source, folder)", "/registry": "providers and agents OMNI knows",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }
 
@@ -219,6 +221,7 @@ class OmniApp(App):
         self.demo = demo          # show the fake sample transcript and sidebar (preview only)
         self.busy = False
         self.started, self.step, self.doing, self.frame, self.tests = 0.0, 0, "", 0, ""
+        self.usage: dict = {}       # last metrics event; empty until a task has asked the model once
 
     def check_action(self, action: str, parameters) -> bool | None:
         return self.demo if action == "approval" else True   # the approval demo is preview-only
@@ -270,7 +273,21 @@ class OmniApp(App):
         last = str(b.last_status)
         t.append("· last: ", style="dim")
         t.append(last, style=RESULT_STYLE.get(last.split(" ")[0], "dim"))
+        t.append(self._context_line(), style="yellow" if self._ctx_share() >= 0.7 else "dim")
         return t
+
+    def _ctx_share(self) -> float:
+        c = self.usage
+        return c.get("context_tokens_est", 0) / c["num_ctx"] if c.get("num_ctx") else 0.0
+
+    def _context_line(self) -> str:
+        """Context use as the core reports it: an estimate (~3 chars/token), never shown as exact."""
+        c = self.usage
+        if not c.get("num_ctx"):
+            return " · context: n/a until the model runs"
+        s = f" · context ~{c.get('context_tokens_est', 0)}/{c['num_ctx']} tok (est.) · {c.get('tokens_per_s', 0)} tok/s"
+        # the loop trims older tool output above 70% (agent/loop.py compact_messages); say so before it happens
+        return s + (" · older tool output will be trimmed" if self._ctx_share() >= 0.7 else "")
 
     ICON = {"chat": "💬", "done": "✓", "needs_review": "!", "error": "✗", "stopped": "■", "running": "●",
             "waiting": "?", "max_steps": "…", "interrupted": "■"}
@@ -439,6 +456,10 @@ class OmniApp(App):
         elif t == "info" and env.message.startswith("step "):
             self.step = int(env.message.split()[1].rstrip(":") or 0) if env.message.split()[1].rstrip(":").isdigit() else self.step
             self.doing = "asking the model"
+        elif t == "metrics":
+            self.usage = p
+        elif t == "info" and env.message.startswith("trimmed"):
+            self.say(env.message, "tool")
         elif t == "tool.started":
             self.doing = present(describe(str(p.get("tool", "")), p.get("args") or {}))
             self.say(self.doing, "tool")
@@ -609,6 +630,29 @@ class OmniApp(App):
             elif arg:
                 self.theme = arg
             self.say(f"theme: {self.theme}")
+        elif name == "/rename" and not arg:
+            self.say("usage: /rename <title>")
+        elif name in ("/rename", "/archive"):
+            try:
+                b.rename(arg) if name == "/rename" else b.archive()
+                self.say(f"renamed to {arg}" if name == "/rename" else "chat archived", "tool")
+                self.load_sessions()
+            except Exception as exc:
+                self.say(f"{name[1:]} not done: {exc}", "warn")
+        elif name == "/diag":
+            try:
+                d = b.diagnostics()
+                mark = {"ok": "✓", "warn": "!", "error": "✗"}
+                self.say("\n".join(f"{mark.get(c['status'], '?')} {c['name']}: {c['detail']}" for c in d["checks"])
+                         + "\n" + " · ".join(f"{k} {v}" for k, v in d.get("system", {}).items()))
+            except Exception as exc:
+                self.say(f"diagnostics unavailable: {exc}", "warn")
+        elif name == "/registry":
+            try:
+                self.say("\n".join(" · ".join(f"{k}: {v}" for k, v in e.items() if v not in (None, "", [], {}))
+                                   for e in b.registry()) or "(empty registry)")
+            except Exception as exc:
+                self.say(f"registry unavailable: {exc}", "warn")
         elif name == "/quit":
             self.exit()
         else:
