@@ -154,6 +154,29 @@ JSON_MODE_PROMPT = (
 )
 
 
+def is_local(url: str) -> bool:
+    """True for loopback Ollama addresses: localhost, 127.x.x.x, ::1 (with or without port/brackets)."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    host = (urlsplit(url if "//" in url else f"//{url}").hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def num_threads(base_url: str) -> int:
+    """CPU threads for Ollama, 0 = let Ollama choose. OMNI_NUM_THREAD always wins (local or remote). Otherwise only a
+    local Ollama gets half this machine's CPUs: measured on Kali (6 vCPU VM, 1.5B model) Ollama's own default gave
+    3.3 tok/s, 3 threads 22.7, 2 threads 22.1, 4 threads 16.7. A remote server's CPUs are unknown here, so send none."""
+    raw = os.environ.get("OMNI_NUM_THREAD", "").strip()
+    if raw.isdigit():
+        return int(raw)
+    return max(1, (os.cpu_count() or 2) // 2) if is_local(base_url) else 0
+
+
 class OllamaClient:
     def __init__(self, model: str | None = None, base_url: str | None = None, temperature: float = 0.2,
                  num_ctx: int = 4096, timeout: int = 600, tool_mode: str = "auto", seed: int | None = None,
@@ -206,6 +229,9 @@ class OllamaClient:
             payload["options"]["num_predict"] = self.num_predict  # one step can never run away until the timeout
         if self.keep_alive:
             payload["keep_alive"] = self.keep_alive  # keep the model loaded between agent steps
+        threads = num_threads(self.base_url)
+        if threads:
+            payload["options"]["num_thread"] = threads
         if self.think in ("on", "low", "medium", "high"):
             payload["think"] = True if self.think == "on" else self.think
         elif self.think == "off":

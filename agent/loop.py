@@ -175,7 +175,8 @@ class Agent:
         """Per-step speed figures for the UI (E2): tokens, tokens/s, step time, context use."""
         u = getattr(reply, "usage", None) or {}
         gen, prompt, gen_ns = int(u.get("gen_tokens") or 0), int(u.get("prompt_tokens") or 0), int(u.get("gen_ns") or 0)
-        rate = gen / (gen_ns / 1e9) if gen and gen_ns else (gen / seconds if gen and seconds else 0.0)
+        # tiny eval durations (one token) give absurd rates; fall back to wall time then
+        rate = gen / (gen_ns / 1e9) if gen and gen_ns >= 10_000_000 else (gen / seconds if gen and seconds else 0.0)
         self._emit("metrics", "", step=step, seconds=round(seconds, 2), prompt_tokens=prompt, gen_tokens=gen,
                    tokens_per_s=round(rate, 1), num_ctx=int(getattr(self.llm, "num_ctx", 0) or 0),
                    context_tokens_est=context_est,  # whole conversation (~3 chars/token); prompt_tokens excludes cache
