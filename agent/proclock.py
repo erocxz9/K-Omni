@@ -83,6 +83,50 @@ def model_lock() -> ModelLock:
     return ModelLock(lambda: lock_dir() / "model.lock")
 
 
-def folder_lock(workspace: str) -> FileLock:
-    key = hashlib.sha256(str(Path(workspace).resolve()).lower().encode()).hexdigest()[:16]
-    return FileLock(lambda: lock_dir() / f"folder-{key}.lock")
+def _overlap(a: str, b: str) -> bool:
+    pa, pb = Path(a), Path(b)
+    return pa == pb or pa in pb.parents or pb in pa.parents
+
+
+class FolderLease:
+    """Write lease on a project folder across OMNI processes. Refused while another process holds the same folder, a
+    folder inside it, or a folder containing it; sibling and unrelated folders stay concurrent. Each held folder has its
+    own OS file lock (freed by the OS if the process dies) and a note naming the folder, so a new lease can find the
+    overlapping ones. A short-held registry lock makes "check for overlaps, then take mine" one step."""
+
+    def __init__(self, workspace: str) -> None:
+        self.path = os.path.normcase(str(Path(workspace).resolve()))
+        key = hashlib.sha256(self.path.encode()).hexdigest()[:16]
+        self._lock = FileLock(lambda: lock_dir() / f"folder-{key}.lock")
+        self._note = lambda: lock_dir() / f"folder-{key}.path"
+
+    def try_acquire(self) -> bool:
+        registry, end = FileLock(lambda: lock_dir() / "folders.lock"), time.monotonic() + 2.0
+        while not registry.try_acquire():   # held only for the check below; callers retry on False
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.01)
+        try:
+            for note in lock_dir().glob("folder-*.path"):
+                try:
+                    other = note.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                if other != self.path and _overlap(other, self.path):
+                    probe = FileLock(lambda n=note: n.with_suffix(".lock"))
+                    if not probe.try_acquire():   # still held: an overlapping folder is being written
+                        return False
+                    probe.release()               # a stale note from a finished or dead process
+            if not self._lock.try_acquire():
+                return False
+            self._note().write_text(self.path, encoding="utf-8")
+            return True
+        finally:
+            registry.release()
+
+    def release(self) -> None:
+        self._lock.release()
+
+
+def folder_lock(workspace: str) -> FolderLease:
+    return FolderLease(workspace)

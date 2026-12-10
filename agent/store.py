@@ -279,13 +279,21 @@ class Store:
     # ---- audit log (append-only; OMNI-SEC-010)
     def audit(self, session_id: str, kind: str, tool: str = "", decision: str = "", detail: dict | None = None) -> None:
         now, detail_json = time.time(), json.dumps(detail or {}, default=str)[:2000]
-        with self._lock:  # read the chain head and append in one locked step
-            row = self._db.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
-            prev = (row[0] if row and row[0] else GENESIS)
-            h = audit_hash(prev, now, session_id, kind, tool, decision, detail_json)
-            self._db.execute("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json, prev_hash, hash) "
-                             "VALUES (?,?,?,?,?,?,?,?)", (now, session_id, kind, tool, decision, detail_json, prev, h))
-            self._db.commit()
+        with self._lock:  # read the chain head and append in one step, also across processes sharing this file:
+            # BEGIN IMMEDIATE takes SQLite's write lock before the read (waits up to the connection's busy timeout)
+            self._db.commit()   # end any implicit transaction left open on this connection
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
+                prev = (row[0] if row and row[0] else GENESIS)
+                h = audit_hash(prev, now, session_id, kind, tool, decision, detail_json)
+                self._db.execute("INSERT INTO audit (time, session_id, kind, tool, decision, detail_json, prev_hash, "
+                                 "hash) VALUES (?,?,?,?,?,?,?,?)", (now, session_id, kind, tool, decision, detail_json,
+                                                                   prev, h))
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
 
     def verify_audit(self) -> dict[str, Any]:
         """Recompute the hash chain. Detects edited, deleted or reordered rows made outside OMNI. It cannot detect
