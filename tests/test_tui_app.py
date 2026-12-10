@@ -71,7 +71,7 @@ def test_approval_escape_never_approves():
             await pilot.press(key)
             await pilot.pause()
     run(check)
-    assert results == [False, True, False]
+    assert results == ["no", "yes", "no"]
 
 
 def test_small_and_large_sizes_render():
@@ -138,6 +138,13 @@ async def send(app, pilot, text):
 
 def last_text(app):
     return list(app.query(".msg"))[-1].plain
+
+
+def test_app_shortcuts_are_not_swallowed_by_the_input_box():
+    from textual.widgets import TextArea
+    taken = {k.strip() for b in TextArea.BINDINGS for k in b.key.split(",")}
+    for b in OmniApp.BINDINGS:
+        assert b.key not in taken or b.priority, f"{b.key} would be eaten while typing"
 
 
 def test_slash_names_match_classic_tui():

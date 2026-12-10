@@ -245,3 +245,114 @@ def test_answer_given_the_instant_the_approval_event_appears_is_accepted(core):
         __import__("time").sleep(0.02)
     assert errors == [] and s.status in ("done", "needs_review")
     assert (proj / "app.py").read_text() == "x = 2\n"
+
+
+# ---- Phase 4: approval and review in the Textual app, on the real core
+def run_app(backend, steps, size=(110, 34)):
+    import asyncio
+    from agent.tui_app.app import OmniApp
+
+    async def go():
+        app = OmniApp(backend, demo=False)
+        async with app.run_test(size=size) as pilot:
+            await steps(app, pilot)
+    asyncio.run(go())
+
+
+async def until(pilot, cond, secs=20):
+    import time as _t
+    end = _t.monotonic() + secs
+    while not cond() and _t.monotonic() < end:
+        await pilot.pause(0.05)
+    assert cond()
+
+
+def test_always_switches_this_task_to_auto_and_access_line_follows(core):
+    pytest.importorskip("textual")
+    from agent.tui_app.app import ApprovalModal
+    backend, proj, _ = core
+    Scripted.script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "app.py", "old_text": "x = 1", "new_text": "x = 2"})]),
+                       ChatReply(tool_calls=[ToolCall("write_file", {"path": "b.py", "content": "y = 1\n"})]),
+                       ChatReply(content="done both")]
+
+    async def steps(app, pilot):
+        from agent.tui_app.app import Composer
+        app.post_message(Composer.Submitted("two changes"))
+        await until(pilot, lambda: isinstance(app.screen, ApprovalModal))
+        await pilot.pause(0.1)
+        assert "Why:" in " ".join(str(w.render()) for w in app.screen.query("Static"))
+        await pilot.press("a")
+        await until(pilot, lambda: not app.busy)
+        assert "AUTO" in str(app.query_one("#access").render())
+    run_app(backend, steps)
+    assert (proj / "app.py").read_text() == "x = 2\n" and (proj / "b.py").exists()   # second change not asked
+    assert backend.mode == "ask"                                                       # only that task went Auto
+
+
+def test_replayed_and_forged_approval_ids_are_refused(core):
+    backend, proj, _ = core
+    Scripted.script = edit_script()
+    outcomes = []
+
+    def emit(env):
+        if env.type == "approval.requested":
+            aid = env.payload["approval_id"]
+
+            def act():
+                for answer_id in ("forged" + aid[6:], aid, aid):      # tampered, real, replayed
+                    try:
+                        backend.answer(answer_id, "no")
+                        outcomes.append("ok")
+                    except Exception as exc:
+                        outcomes.append(type(exc).__name__)
+            threading.Timer(0.05, act).start()
+    backend.run("make x 2", emit)
+    assert outcomes[0] == "ApprovalMismatch" and outcomes[1] == "ok" and outcomes[2] in ("ApprovalMismatch", "ValueError")
+    assert (proj / "app.py").read_text() == "x = 1\n"
+
+
+def test_review_shows_diff_then_confirmed_undo_restores(core):
+    pytest.importorskip("textual")
+    from agent.tui_app.app import ApprovalModal, Composer
+    from agent.tui_app.review import ConfirmScreen, ReviewScreen
+    backend, proj, _ = core
+    backend.mode = "auto"
+    Scripted.script = edit_script()
+
+    async def steps(app, pilot):
+        app.post_message(Composer.Submitted("make x 2"))
+        await until(pilot, lambda: not app.busy and backend.last_status != "none yet")
+        last = list(app.query(".msg"))[-1].plain
+        assert "changed app.py" in last and "Ctrl+D" in last
+        await pilot.press("ctrl+d")
+        await until(pilot, lambda: isinstance(app.screen, ReviewScreen))
+        await pilot.pause(0.1)
+        shown = " ".join(str(w.render()) for w in app.screen.query(".diffview"))
+        assert "x = 2" in shown or "app.py" in str(app.screen.files)
+        assert app.screen.files[0]["path"] == "app.py" and "+x = 2" in app.screen.files[0]["diff"]
+        await pilot.press("u")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("escape")                       # cancel: nothing undone
+        await pilot.pause(0.1)
+        assert (proj / "app.py").read_text() == "x = 2\n"
+        app.ask_undo()
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.pause(0.1)
+        app.screen.query_one("#yes").press()
+        await until(pilot, lambda: (proj / "app.py").read_text() == "x = 1\n")
+    run_app(backend, steps)
+
+
+def test_access_line_follows_mode_changes(core):
+    pytest.importorskip("textual")
+    backend, _, _ = core
+
+    async def steps(app, pilot):
+        from agent.tui_app.app import Composer
+        await pilot.pause()
+        assert "edit ask" in str(app.query_one("#access").render())
+        app.post_message(Composer.Submitted("/mode readonly"))
+        await pilot.pause(0.2)
+        text = str(app.query_one("#access").render())
+        assert "READONLY" in text and "edit no" in text
+    run_app(backend, steps)

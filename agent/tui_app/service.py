@@ -53,6 +53,16 @@ class FakeBackend:
     def answer(self, approval_id: str, answer: str) -> None:
         self.answers.append((approval_id, answer))
 
+    def access(self) -> dict:
+        from agent.access import rules
+        return {"mode": self.mode, "rules": rules(self.mode)}
+
+    def review(self) -> list[dict]:
+        return [{"path": "src/parser.py", "diff": "--- a/src/parser.py\n+++ b/src/parser.py\n@@ -1 +1 @@\n-    return None\n+    return default\n"}]
+
+    def undo(self) -> list[str]:
+        return ["src/parser.py"]
+
     def stop(self) -> None:
         self.stopped = True
 
@@ -147,6 +157,21 @@ class CoreBackend:
 
     def answer(self, approval_id: str, answer: str) -> None:
         self.manager.answer(self.sid, answer, approval_id)   # core validates id, single use, exact action
+
+    def access(self) -> dict:
+        """What a task can do: the running/last task's own access (updated by Always), else the next task's."""
+        if self.sid:
+            a = self.manager.get(self.sid).access
+            if a:
+                return a
+        from agent.access import access_summary
+        return access_summary(self.settings(), self.workspace)
+
+    def review(self) -> list[dict]:
+        return self.manager.review(self.sid) if self.sid else []
+
+    def undo(self) -> list[str]:
+        return self.manager.undo(self.sid)
 
     def stop(self) -> None:
         if self.sid:

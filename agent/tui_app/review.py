@@ -1,0 +1,61 @@
+"""Read-only review of what a task changed (Ctrl+D), with undo behind a confirmation. All data comes from the core
+(SessionManager.review / undo); this screen changes nothing by itself."""
+from __future__ import annotations
+
+from rich.syntax import Syntax
+from textual import on
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, Label, Static
+
+
+class ConfirmScreen(ModalScreen[bool]):
+    BINDINGS = [Binding("escape", "dismiss(False)", "Cancel")]
+
+    def __init__(self, question: str) -> None:
+        super().__init__()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Label(self.question, id="dialog-title", markup=False)
+            with Horizontal(id="buttons"):
+                yield Button("Yes, undo", id="yes", variant="error")
+                yield Button("Cancel", id="no")
+
+    @on(Button.Pressed)
+    def pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+
+class ReviewScreen(ModalScreen[str | None]):
+    """Returns "undo" when the user asks to undo (the caller still confirms), else None."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "Close"), Binding("u", "dismiss('undo')", "Undo all")]
+
+    def __init__(self, files: list[dict[str, str]], tests: str = "") -> None:
+        super().__init__()
+        self.files, self.tests = files, tests
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog", classes="review"):
+            n = len(self.files)
+            yield Label(f"Review: {n} file{'s' if n != 1 else ''} changed (read-only)", id="dialog-title")
+            if self.tests:
+                yield Static(self.tests, classes="planned")
+            with VerticalScroll(id="reviewbox"):
+                if not self.files:
+                    yield Static("This task changed no files.")
+                for f in self.files:
+                    yield Label(f["path"], classes="head", markup=False)
+                    yield Static(Syntax(f["diff"], "diff", word_wrap=True) if f["diff"].startswith("---")
+                                 else f["diff"], classes="diffview")
+            with Horizontal(id="buttons"):
+                yield Button("Close (Esc)", id="close")
+                if self.files:
+                    yield Button("Undo all (u)…", id="undo", variant="error")
+
+    @on(Button.Pressed)
+    def pressed(self, event: Button.Pressed) -> None:
+        self.dismiss("undo" if event.button.id == "undo" else None)

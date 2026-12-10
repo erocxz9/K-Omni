@@ -90,30 +90,37 @@ class Picker(ModalScreen[str | None]):
         self.dismiss(str(event.option.prompt))
 
 
-class ApprovalModal(ModalScreen[bool]):
-    """Shows the exact action before a decision. Esc closes without approving."""
+class ApprovalModal(ModalScreen[str]):
+    """Shows the exact action, why it is asked and what Always means. Returns "yes", "no" or "always";
+    Esc never approves."""
 
-    BINDINGS = [Binding("escape", "dismiss(False)", "Close"), Binding("y", "dismiss(True)", "Approve"),
-                Binding("n", "dismiss(False)", "Decline")]
+    BINDINGS = [Binding("escape", "dismiss('no')", "Close"), Binding("y", "dismiss('yes')", "Approve"),
+                Binding("n", "dismiss('no')", "Decline"), Binding("a", "dismiss('always')", "Always")]
 
-    def __init__(self, title: str = "", detail: str = "") -> None:
+    def __init__(self, title: str = "", detail: str = "", reason: str = "") -> None:
         super().__init__()
         a = fake.APPROVAL
         self.title_text = title or f"Approve: {a['action']} {a['path']}?"
         self.detail = detail if title else a["detail"]
+        self.reason = reason
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Label(self.title_text, id="dialog-title", markup=False)
+            if self.reason:
+                yield Static(f"Why: {self.reason}", classes="planned", markup=False)
             with VerticalScroll(id="diffbox"):
                 yield Static(self.detail, id="diff", markup=False)  # exact action text from the core
             with Horizontal(id="buttons"):
                 yield Button("Approve (y)", id="yes", variant="success")
                 yield Button("Decline (n)", id="no", variant="error")
+                yield Button("Always (a)", id="always")
+            yield Static("Always = Auto mode for the rest of this task only (the core still blocks denied actions).",
+                         classes="planned")
 
     @on(Button.Pressed)
     def pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "yes")
+        self.dismiss(event.button.id)
 
 
 class OmniCommands(Provider):
@@ -166,6 +173,10 @@ class OmniApp(App):
     .pet { width: 70; }
     #pet-face { text-align: center; color: $accent; text-style: bold; margin-bottom: 1; }
     #pet-checks { margin: 1 0; }
+    .review { width: 100; max-height: 90%; }
+    #reviewbox { height: auto; max-height: 30; }
+    .diffview { margin-bottom: 1; }
+    #access { height: 3; padding: 0 0 0 1; }
     .planned { color: $text-muted; text-style: italic; }
     """
     # Below 70 columns the sidebar hides by default; F2 still opens it.
@@ -175,10 +186,11 @@ class OmniApp(App):
         Binding("f2", "toggle_sidebar", "Sidebar"),
         Binding("f5", "models", "Model"),
         Binding("ctrl+s", "sessions", "Sessions"),
-        Binding("ctrl+a", "approval", "Approval demo"),
+        Binding("ctrl+a", "approval", "Approval demo", priority=True),
         Binding("f1", "pet", "Setup check"),
         Binding("f3", "settings", "Settings"),
-        Binding("f6", "next_theme", "Theme"),
+        Binding("f6", "next_theme", "Theme", priority=True),
+        Binding("ctrl+d", "review", "Review", priority=True),   # the input box would take it as delete
         Binding("ctrl+c", "interrupt", "Stop task", priority=True),
         Binding("ctrl+q", "quit", "Quit"),
     ]
@@ -191,6 +203,7 @@ class OmniApp(App):
         "/help": "list commands", "/model": "show or switch the model", "/models": "list models",
         "/mode": "approvals: ask | auto | readonly", "/chat": "chat mode (no tools)", "/task": "task mode",
         "/status": "last result", "/new": "start a new session",
+        "/review": "read-only diff of the last task's changes (Ctrl+D)", "/undo": "undo the last task's changes",
         "/pick": "pick a model for me: /pick fastest | best | balanced", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
         "/theme": "colour theme: /theme nord (F6 cycles)",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
@@ -204,7 +217,7 @@ class OmniApp(App):
         self.backend = backend or FakeBackend()
         self.demo = demo          # show the fake sample transcript and sidebar (preview only)
         self.busy = False
-        self.started, self.step, self.doing, self.frame = 0.0, 0, "", 0
+        self.started, self.step, self.doing, self.frame, self.tests = 0.0, 0, "", 0, ""
 
     def check_action(self, action: str, parameters) -> bool | None:
         return self.demo if action == "approval" else True   # the approval demo is preview-only
@@ -216,6 +229,7 @@ class OmniApp(App):
             with Vertical(id="sidebar"):
                 yield Label("Sessions  (Ctrl+S)", classes="head")
                 yield OptionList(id="sessions")
+                yield Static("", id="access")
                 yield Static("", id="pet")
             with Vertical():
                 with VerticalScroll(id="transcript"):
@@ -319,6 +333,7 @@ class OmniApp(App):
             self._save_prefs()
             self.action_pet()   # main screen's bar (modals may be on top)
         self.set_interval(0.1, self._tick)
+        self.refresh_status()   # status bar and access line are right from the first frame
 
     def action_pet(self) -> None:
         from .pet import PetWelcome
@@ -349,7 +364,29 @@ class OmniApp(App):
         log.scroll_end(animate=False)
 
     def refresh_status(self) -> None:
-        self.screen_stack[0].query_one("#status", Static).update(self._status())
+        main = self.screen_stack[0]
+        main.query_one("#status", Static).update(self._status())
+        try:
+            main.query_one("#access", Static).update(self._access())
+        except Exception:  # before compose finishes
+            pass
+
+    WORD = {"allow": "yes", "ask": "ask", "deny": "no"}
+
+    def _access(self) -> Text:
+        """Effective access, from the core's own policy summary (changes with mode and with Always)."""
+        try:
+            a = self.backend.access()
+        except Exception as exc:
+            return Text(f"access unknown: {exc}", style="red")
+        r, w = a.get("rules", {}), self.WORD
+        t = Text()
+        t.append("Access", style="bold")
+        t.append(f"  {a.get('mode', '?').upper()}\n", style=MODE_STYLE.get(a.get("mode", ""), ""))
+        for label, key in (("read", "read_files"), ("edit", "change_files"), ("commit", "commit")):
+            t.append(f" {label} {w.get(r.get(key, ''), '?')} ·", style="dim")
+        t.append(" outside folder: no", style="dim")
+        return t
 
     @on(Composer.Submitted)
     def submitted(self, event: Composer.Submitted) -> None:
@@ -361,7 +398,7 @@ class OmniApp(App):
             self.notify("a task is running — your text is kept; send it when it finishes (Ctrl+C stops it)")
             return
         self.say(event.text, "user")
-        self.busy, self.started, self.step, self.doing = True, time.time(), 0, ""
+        self.busy, self.started, self.step, self.doing, self.tests = True, time.time(), 0, "", ""
         self.run_backend(event.text)
 
     @work(thread=True, exclusive=True)
@@ -381,6 +418,11 @@ class OmniApp(App):
     def show_event(self, env: Envelope) -> None:
         from agent.tui import clean_answer, describe
         p, t = env.payload, env.type
+        if p.get("tests") == "passed":
+            self.tests = f"✓ project tests pass ({p.get('command', '')})"
+            self.say(self.tests, "tool")
+        elif p.get("tests") == "failed":
+            self.tests = f"✗ project tests fail ({p.get('command', '')})"
         if t == "user.message":
             self.say(env.message, "user")
         elif t == "info" and env.message.startswith("step "):
@@ -399,21 +441,28 @@ class OmniApp(App):
             title = sanitize(f"Approve: {env.message.removeprefix('approval needed: ')}?")
             detail = sanitize(str(p.get("preview") or p.get("args") or ""))
             aid = str(p.get("approval_id", ""))
-            self.push_screen(ApprovalModal(title, detail), lambda ok, a=aid: self._answer(a, ok))
+            self.push_screen(ApprovalModal(title, detail, sanitize(str(p.get("reason", "")))),
+                             lambda ans, a=aid: self._answer(a, ans))
         elif t == "approval.resolved":
             self.say("approved" if p.get("approved") else "declined", "tool")
         elif t in ("warn", "error"):
             self.say(f"{t}: {env.message}", "warn")
         elif t == "task.state_changed":
             steps = f" · {p['steps']} steps" if p.get("steps") else ""
-            self.say(f"result: {p.get('status', env.message)}{steps}", "tool")
+            tests = f" · {self.tests}" if self.tests else " · project tests not run"
+            changed = p.get("changed_files") or []
+            files = f" · changed {', '.join(changed)} (Ctrl+D to review)" if changed else ""
+            self.say(f"result: {p.get('status', env.message)}{steps}{tests}{files}", "tool")
         self.refresh_status()
 
-    def _answer(self, approval_id: str, ok: bool | None) -> None:
+    def _answer(self, approval_id: str, answer: str | bool | None) -> None:
+        if not isinstance(answer, str):
+            answer = "yes" if answer else "no"
         try:
-            self.backend.answer(approval_id, "yes" if ok else "no")
-        except Exception as exc:  # stale/mismatched id: the core refuses it
-            self.say(f"approval not accepted: {exc}")
+            self.backend.answer(approval_id, answer if answer in ("yes", "no", "always") else "no")
+        except Exception as exc:  # stale/mismatched/replayed id: the core refuses it
+            self.say(f"approval not accepted: {exc}", "warn")
+        self.refresh_status()
 
     def on_unmount(self) -> None:
         if self.busy:
@@ -440,6 +489,35 @@ class OmniApp(App):
         labels = [f"{n}  —  {why}" for n, why in ranked]
         self.call_from_thread(self.push_screen, Picker(f"Models for '{goal}' (best first)", labels),
                               lambda l: l and self._set_model(l.split("  —  ")[0]))
+
+    def action_review(self) -> None:
+        from .review import ReviewScreen
+        if self.busy:
+            self.notify("wait for the task to finish (or stop it) before reviewing")
+            return
+        try:
+            files = self.backend.review()
+        except Exception as exc:
+            self.say(f"review unavailable: {exc}", "warn")
+            return
+        self.push_screen(ReviewScreen(files, getattr(self, "tests", "")), lambda r: r == "undo" and self.ask_undo())
+
+    def ask_undo(self) -> None:
+        from .review import ConfirmScreen
+        if self.busy:
+            self.notify("stop the task before undoing (Ctrl+C)")
+            return
+        self.push_screen(ConfirmScreen("Undo every change the last task made? Files you edited since are kept."),
+                         lambda ok: ok and self._undo())
+
+    def _undo(self) -> None:
+        try:
+            restored = self.backend.undo()
+        except Exception as exc:   # e.g. still running, or only backups left after a restart
+            self.say(f"undo not done: {exc}", "warn")
+            return
+        self.say(f"undid changes to {len(restored)} file(s): {', '.join(restored) or 'none'}", "tool")
+        self.refresh_status()
 
     def action_settings(self) -> None:
         from .settings_screen import SettingsScreen
@@ -510,6 +588,10 @@ class OmniApp(App):
         elif name == "/verbose":
             self.screen.toggle_class("quiet")
             self.say("tool lines " + ("hidden" if self.screen.has_class("quiet") else "shown"))
+        elif name == "/review":
+            self.action_review()
+        elif name == "/undo":
+            self.ask_undo()
         elif name == "/pick":
             self.pick_model(arg or "balanced")
         elif name == "/theme":
