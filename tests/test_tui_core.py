@@ -212,3 +212,11 @@ def test_session_memory_lists_and_reopens_tasks_and_chats(core):
     replay = backend.open(next(i for i in items if i["id"] == task_id))
     assert not backend.chat and replay[0].message == "make x 2"
     assert any(e.type == "tool.started" for e in replay)
+
+
+def test_new_chat_is_titled_from_first_message(core):
+    backend, _, store = core
+    backend.chat = True
+    Scripted.script = [ChatReply(content="ok")]
+    backend.run("How do fixtures work?", lambda e: None)
+    assert store.conversation(backend.conversation)["title"] == "How do fixtures work?"

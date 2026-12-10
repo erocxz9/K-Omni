@@ -110,7 +110,7 @@ class CoreBackend:
         svc = ChatService(self.manager)
         try:
             if not self.conversation:
-                self.conversation = svc.create("terminal chat")["id"]
+                self.conversation = svc.create("")["id"]
             reply = svc.send(self.conversation, text, self.settings())["reply"]["content"]
         except (ChatBusy, RuntimeError, ValueError) as exc:
             emit(note("error", str(exc)))

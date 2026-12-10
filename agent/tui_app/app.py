@@ -24,6 +24,15 @@ RESULT_STYLE = {"done": "green", "needs_review": "yellow", "error": "red", "stop
 THEMES = ("textual-dark", "nord", "tokyo-night", "gruvbox", "dracula", "catppuccin-mocha", "textual-light")
 
 
+PRESENT = {"Edited": "Edit", "Wrote": "Write", "Ran": "Run", "Searched": "Search", "Listed": "List"}
+
+
+def present(action: str) -> str:
+    """A tool line is shown when the action starts (maybe still awaiting approval), so never in past tense."""
+    first, _, rest = action.partition(" ")
+    return f"{PRESENT.get(first, first)} {rest}".strip()
+
+
 class Msg(Static):
     """One transcript entry. `plain` keeps the exact text (tests, copy); the screen shows a styled version."""
 
@@ -348,7 +357,8 @@ class OmniApp(App):
             self.slash(event.text)
             return
         if self.busy:
-            self.say("a task is running; wait for it or press Ctrl+C to stop it")
+            self.query_one(Composer).text = event.text   # keep what was typed; nothing is lost
+            self.notify("a task is running — your text is kept; send it when it finishes (Ctrl+C stops it)")
             return
         self.say(event.text, "user")
         self.busy, self.started, self.step, self.doing = True, time.time(), 0, ""
@@ -377,11 +387,13 @@ class OmniApp(App):
             self.step = int(env.message.split()[1].rstrip(":") or 0) if env.message.split()[1].rstrip(":").isdigit() else self.step
             self.doing = "asking the model"
         elif t == "tool.started":
-            self.doing = describe(str(p.get("tool", "")), p.get("args") or {})
+            self.doing = present(describe(str(p.get("tool", "")), p.get("args") or {}))
             self.say(self.doing, "tool")
         elif t == "assistant.final":
             log = self.screen_stack[0].query_one("#transcript")
-            log.mount(self._msg("assistant", clean_answer(env.message) or env.message, markdown=True))
+            text = clean_answer(env.message) or ("(the model wrote a tool call as text instead of using it; "
+                                                 "nothing was run — try rephrasing or another model)")
+            log.mount(self._msg("assistant", text, markdown=True))
             log.scroll_end(animate=False)
         elif t == "approval.requested":
             title = sanitize(f"Approve: {env.message.removeprefix('approval needed: ')}?")

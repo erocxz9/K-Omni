@@ -344,3 +344,31 @@ def test_rank_models_by_need_uses_only_known_facts():
     assert names("fastest")[1] == "small"
     reasons = dict(rank(infos, "balanced", ram))
     assert reasons["small"].endswith("not measured") and "pass 80%" in reasons["mid"]
+
+
+def test_text_sent_while_busy_is_kept_in_composer():
+    async def check(app, pilot):
+        app.busy = True
+        await send(app, pilot, "do the next thing")
+        assert app.query_one(Composer).text == "do the next thing"
+    run_with(FakeBackend(), check)
+
+
+def test_tool_call_text_answer_is_not_shown_raw():
+    class B(FakeBackend):
+        def run(self, text, emit):
+            from agent.tui_app.service import note
+            emit(note("assistant.final", '{"name": "read_file", "arguments": {"path":"a.py"}} {"name": "x", "arguments": {}}'))
+
+    async def check(app, pilot):
+        await send(app, pilot, "v")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "nothing was run" in last_text(app) and "read_file" not in last_text(app)
+    run_with(B(), check)
+
+
+def test_tool_lines_are_not_past_tense_before_approval():
+    from agent.tui_app.app import present
+    assert present("Edited calc.py") == "Edit calc.py" and present("Read a.py") == "Read a.py"
+    assert present("Ran python -m pytest") == "Run python -m pytest"
