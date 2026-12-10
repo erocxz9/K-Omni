@@ -67,6 +67,7 @@ class FakeBackend:
         self.renamed = title
 
     isolated: bool = False
+    workflow: str = ""
 
     def worktree(self, action: str = "status"):
         self.worktree_calls = getattr(self, "worktree_calls", []) + [action]
@@ -100,6 +101,7 @@ class CoreBackend:
         self.manager = manager or SessionManager(store=Store)   # same history/audit database as the GUI
         self.chat, self.last_status, self.sid, self.conversation = False, "none yet", "", ""
         self.isolated = False   # next task runs in its own git worktree (Phase 6a)
+        self.workflow = ""      # built-in workflow id for the next task (Phase 6b); "" = default flow
         self._models: list[str] | None = None
 
     @property
@@ -122,7 +124,7 @@ class CoreBackend:
         if self.chat:
             return self._chat(text, emit)
         try:
-            s = self.manager.start(text, self.settings(), isolated=self.isolated)
+            s = self.manager.start(text, self.settings(), isolated=self.isolated, workflow=self.workflow)
         except (ValueError, KeyError) as exc:
             emit(note("error", str(exc)))
             return

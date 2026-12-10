@@ -209,6 +209,7 @@ class OmniApp(App):
         "/theme": "colour theme: /theme nord (F6 cycles)",
         "/rename": "rename the open chat: /rename <title>", "/archive": "archive the open chat (hidden from the list)",
         "/isolate": "next tasks run in their own git worktree: /isolate on | off",
+        "/workflow": "how the next task runs: /workflow <id> | off (no id lists them)",
         "/worktree": "the last isolated task: /worktree [status | merge | discard]",
         "/diag": "health checks (history, audit log, model source, folder)", "/registry": "providers and agents OMNI knows",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
@@ -273,6 +274,8 @@ class OmniApp(App):
         t.append("· chat " if b.chat else "· task ", style="magenta" if b.chat else "blue")
         if getattr(b, "isolated", False) and not b.chat:
             t.append("· isolated ", style="green")
+        if getattr(b, "workflow", "") and not b.chat:
+            t.append(f"· {b.workflow} ", style="cyan")
         t.append(f"· {b.workspace} ", style="dim")
         last = str(b.last_status)
         t.append("· last: ", style="dim")
@@ -463,7 +466,7 @@ class OmniApp(App):
             self.doing = "asking the model"
         elif t == "metrics":
             self.usage = p
-        elif t == "info" and env.message.startswith("trimmed"):
+        elif t == "info" and (p.get("stage") or env.message.startswith("trimmed")):
             self.say(env.message, "tool")
         elif t == "tool.started":
             self.doing = present(describe(str(p.get("tool", "")), p.get("args") or {}))
@@ -675,6 +678,22 @@ class OmniApp(App):
             if arg in ("on", "off"):
                 b.isolated = arg == "on"
             self.say("isolated tasks: " + ("on (your folder changes only when you merge)" if b.isolated else "off"))
+        elif name == "/workflow":
+            from agent import workflows
+            if arg == "off":
+                b.workflow = ""
+            elif arg:
+                try:
+                    workflows.get(arg, b.mode)
+                    b.workflow = arg
+                except ValueError as exc:
+                    self.say(str(exc), "warn")
+            if not arg:
+                self.say("\n".join(f"{'* ' if w == b.workflow else '  '}{w}: {d['name']} (methodology "
+                                   f"{d['methodology']}) · stages: {' → '.join(s['id'] for s in d['stages'])} · "
+                                   f"use for {d['use_when']}" for w, d in workflows.BUILTIN.items())
+                         + "\n/workflow <id> to choose · /workflow off for the default flow")
+            self.say(f"workflow: {b.workflow or 'default (one agent loop with a test check)'}")
         elif name == "/worktree":
             self.worktree(arg or "status")
         elif name == "/diag":

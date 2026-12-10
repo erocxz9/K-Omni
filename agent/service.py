@@ -45,6 +45,7 @@ class Session:
     used_approvals: set[str] = field(default_factory=set, repr=False)  # each approval id is answered once (D-038)
     holds_model: bool = field(default=False, repr=False)               # this task's thread holds the model lock
     access: dict[str, Any] | None = None   # what this task can access, from its own settings at start (CHAT-005)
+    workflow: str = ""                     # built-in workflow id (agent/workflows.py); "" = the single default flow
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -85,7 +86,8 @@ class SessionManager:
         self.interrupted: list[str] = []
         self.store_error, self.store_backup, self._store_factory = "", "", None
 
-    def start(self, task: str, settings: Settings, conversation_id: str = "", isolated: bool = False) -> Session:
+    def start(self, task: str, settings: Settings, conversation_id: str = "", isolated: bool = False,
+              workflow: str = "") -> Session:
         if not task.strip():
             raise ValueError("task is empty")
         if not settings.model and settings.provider != "anthropic":
@@ -93,13 +95,16 @@ class SessionManager:
         if not settings.workspace:
             raise ValueError("choose a project folder first")
         root = validate_workspace(settings.workspace)
+        if workflow:   # refuse a bad or too-powerful definition before anything starts (Phase 6b)
+            from agent import workflows
+            workflows.get(workflow, settings.mode)
         if conversation_id and (self.store is None or self.store.conversation(conversation_id) is None):
             raise KeyError(conversation_id)
         sid = uuid.uuid4().hex[:12]
         if isolated:   # the task works in its own git checkout; the user's folder changes only on merge (Phase 6a)
             from agent import worktrees
             root = worktrees.create(root, sid)
-        s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id)
+        s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id, workflow=workflow)
         s.access = access_summary(settings, str(root))   # the same settings object _run uses
         s.on_event = self._record
         self.sessions[s.id] = s
@@ -239,14 +244,41 @@ class SessionManager:
             s.toolbox = Toolbox(s.workspace, session_id=s.id)
             detected = detect(s.workspace)
             guidance = output_language_guidance(settings.output_language, detected)
-            s.agent = Agent(client, s.toolbox, mode=settings.mode, approver=self._approver(s),
-                            sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
-                            verifier=project_verifier(s.toolbox, detected),
-                            max_seconds=settings.max_minutes * 60 if settings.max_minutes else None)
-            result: AgentResult = s.agent.run(s.task)
+            stages = [{"id": "", "tools": None, "verify": True}]
+            wf: dict[str, Any] = {}
+            if s.workflow:
+                from agent import workflows
+                wf = workflows.get(s.workflow, settings.mode)
+                stages = wf["stages"]
+            mode, notes, done, total = settings.mode, "", [], {"steps": 0, "tool_calls": 0, "changed_files": []}
+            ends = time.monotonic() + settings.max_minutes * 60 if settings.max_minutes else None   # whole task
+            for st in stages:
+                task = s.task
+                if st["id"]:
+                    s.push("info", f"stage {st['id']} ({st['role']})", workflow=wf["id"], stage=st["id"])
+                    task += f"\n\nWorkflow stage '{st['id']}': {st['instruction']}"
+                    task += f"\n\nWhat earlier stages found:\n{notes}" if notes else ""
+                s.agent = Agent(client, s.toolbox, mode=mode, approver=self._approver(s),
+                                sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
+                                verifier=project_verifier(s.toolbox, detected) if st.get("verify") else None,
+                                max_seconds=max(1.0, ends - time.monotonic()) if ends else None,
+                                allowed=set(st["tools"]) if st["tools"] else None)
+                result: AgentResult = s.agent.run(task)
+                mode = s.agent.mode   # "Always" in one stage carries over to the next
+                total["steps"] += result.steps
+                total["tool_calls"] += result.tool_calls
+                total["changed_files"] += [f for f in result.changed_files if f not in total["changed_files"]]
+                notes += f"[{st['id']}] {result.summary[:1500]}\n"
+                done.append({"id": st["id"], "status": result.status})
+                if st["id"]:
+                    s.push("info", f"stage {st['id']} ended: {result.status}", workflow=wf["id"], stage=st["id"],
+                           stage_status=result.status)
+                if result.status not in ("done", "needs_review"):
+                    break   # a failed, stopped or out-of-budget stage ends the workflow there
             s.status = result.status
-            s.result = {"status": result.status, "summary": result.summary, "steps": result.steps,
-                        "tool_calls": result.tool_calls, "changed_files": result.changed_files}
+            s.result = {"status": result.status, "summary": result.summary, **total}
+            if wf:
+                s.result["workflow"] = {"id": wf["id"], "version": wf["version"], "stages": done}
         except (_Stopped, LLMCancelled):
             s.status = "stopped"
             s.result = {"status": "stopped", "summary": "stopped by user",

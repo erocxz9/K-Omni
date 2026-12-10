@@ -124,7 +124,8 @@ class Agent:
     def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
                  sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "",
                  verifier: Callable[[], tuple[bool, str]] | None = None, max_seconds: float | None = None,
-                 overview: bool = True) -> None:
+                 overview: bool = True, allowed: set[str] | None = None) -> None:
+        self.allowed = allowed    # a workflow stage's tools; None = all. Enforced in _execute, not only offered
         self.verifier = verifier  # runs the project's tests when the model says it is done (LM-03, PF-06)
         self.tests_approved: set[str] = set()  # Ask mode: each exact test command is approved once per task (P-1)
         self.max_seconds = max_seconds  # wall-clock budget for the whole task (PF-08); None = no limit
@@ -188,7 +189,10 @@ class Agent:
     def _execute(self, name: str, raw_args: Any) -> str:
         spec = SPECS_BY_NAME.get(name)
         if spec is None:
-            return f"error: unknown tool '{name}'. Available: {', '.join(SPECS_BY_NAME)}"
+            return f"error: unknown tool '{name}'. Available: {', '.join(self.allowed or SPECS_BY_NAME)}"
+        if self.allowed is not None and name not in self.allowed:
+            self._emit("warn", f"blocked {name}: not part of this workflow stage", tool=name)
+            return f"DENIED: {name} is not available in this stage. Available: {', '.join(sorted(self.allowed))}"
         args, errors = validate_args(spec["parameters"], raw_args)
         if errors:
             return "error: invalid arguments: " + "; ".join(errors)
@@ -243,7 +247,7 @@ class Agent:
         messages: list[dict[str, Any]] = [{"role": "system", "content": system},
                                           {"role": "user", "content": first}]
         deadline = time.monotonic() + self.max_seconds if self.max_seconds else None
-        tools = native_tool_schemas()
+        tools = [t for t in native_tool_schemas() if self.allowed is None or t["function"]["name"] in self.allowed]
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
         verify_retries, timeout_retries, truncated_streak = 0, 0, 0
         tests_failing = False  # the model's own last test run failed: never report that as done
