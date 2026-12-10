@@ -2,16 +2,18 @@
 slash commands. Standard library only; chat mode sends no tools, so chat never gets task permissions (B.3)."""
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 from agent.demo import DEMO_TASK, create_demo_project
 from agent.events import Event
-from agent.llm import LLMError, resolve_model
+from agent.llm import LLMCancelled, LLMError, resolve_model
 from agent.loop import Agent, ApprovalRequest
 from agent.providers import PRESETS, list_provider_models, make_client
 from agent.tools import Toolbox
@@ -127,11 +129,15 @@ class Session:
         agent = Agent(client, Toolbox(self.workspace), mode=self.mode, sink=self.sink, max_steps=self.max_steps)
         agent.approver = self.approve(agent)
         started = time.monotonic()
+        stop = client.cancel = threading.Event()  # Ctrl+C closes the request so the server stops generating (P-4)
+        previous = signal.signal(signal.SIGINT, lambda *_: stop.set())
         try:
             result = agent.run(task)
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, LLMCancelled):
             self.say(self.s("33", "\n! stopped"))
             return
+        finally:
+            signal.signal(signal.SIGINT, previous)
         self.last = result
         colour = "32" if result.status == "done" else "33"
         files = f"  changed: {', '.join(result.changed_files)}" if result.changed_files else ""

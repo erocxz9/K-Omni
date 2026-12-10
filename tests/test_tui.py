@@ -103,6 +103,24 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(s.mode, "ask")
         self.assertIn("not a folder", out)
 
+    def test_ctrl_c_cancels_the_model_request(self) -> None:
+        import signal
+        from agent.llm import LLMCancelled
+
+        class Slow(Scripted):
+            cancel = None
+
+            def chat(self, messages, tools):
+                signal.raise_signal(signal.SIGINT)  # the user presses Ctrl+C while the model is working
+                if self.cancel is not None and self.cancel.is_set():
+                    raise LLMCancelled("stopped by the user")
+                raise AssertionError("Ctrl+C did not reach the request's cancel event")
+
+        llm = Slow([])
+        _, out = session(["fix it"], llm)
+        self.assertTrue(llm.cancel.is_set())
+        self.assertIn("stopped", out)
+
     def test_no_colour_codes_when_disabled(self) -> None:
         _, out = session(["/help"])
         self.assertNotIn("\033[", out)
