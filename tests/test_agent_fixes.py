@@ -101,6 +101,9 @@ def test_unparsable_tool_call_from_ollama_is_retried_not_fatal(tmp_path: Path) -
     assert agent.run("t").status == "done" and agent.invalid_calls == 1
     llm = Script([LLMBadOutput("bad"), LLMBadOutput("bad"), LLMBadOutput("bad")])
     assert Agent(llm, Toolbox(tmp_path), mode="auto").run("t").status == "error"
+    look = ChatReply(tool_calls=[ToolCall("list_files", {})])  # a good reply between bad ones resets the budget
+    llm = Script([LLMBadOutput("b"), LLMBadOutput("b"), look, LLMBadOutput("b"), LLMBadOutput("b"), ChatReply(content="done")])
+    assert Agent(llm, Toolbox(tmp_path), mode="auto").run("t").status == "done"
 
 
 def test_repeating_a_passing_test_run_is_told_to_finish(tmp_path: Path) -> None:

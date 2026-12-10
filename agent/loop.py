@@ -265,6 +265,7 @@ class Agent:
             started = time.perf_counter()
             try:
                 reply = self.llm.chat(messages, tools)
+                bad_output_retries = 0  # the budget is per bad streak, not per task
                 self._metrics(step, reply, time.perf_counter() - started,
                               sum(len(str(m.get("content", ""))) for m in messages) // 3)
             except LLMCancelled:
