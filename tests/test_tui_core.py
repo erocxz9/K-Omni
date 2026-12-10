@@ -149,18 +149,18 @@ def test_app_approval_modal_drives_core(core):
         app = OmniApp(backend, demo=False)
         async with app.run_test(size=(100, 30)) as pilot:
             app.post_message(Composer.Submitted("make x 2"))
-            for _ in range(100):
+            import time as _t
+            deadline = _t.monotonic() + 30
+            while not isinstance(app.screen, ApprovalModal) and _t.monotonic() < deadline:
                 await pilot.pause(0.05)
-                if isinstance(app.screen, ApprovalModal):
-                    break
             assert isinstance(app.screen, ApprovalModal)
             await pilot.pause(0.1)
             assert "x = 2" in str(app.screen.query_one("#diff").render())  # exact change shown
-            for _ in range(600):           # approve every request (the edit, then the final test run)
+            import time as _t
+            deadline = _t.monotonic() + 30   # approve every request (the edit, then the final test run)
+            while app.busy and _t.monotonic() < deadline:
                 if isinstance(app.screen, ApprovalModal):
                     await pilot.press("y")
-                if not app.busy:
-                    break
                 await pilot.pause(0.05)
             assert not app.busy
     asyncio.run(go())
@@ -220,3 +220,28 @@ def test_new_chat_is_titled_from_first_message(core):
     Scripted.script = [ChatReply(content="ok")]
     backend.run("How do fixtures work?", lambda e: None)
     assert store.conversation(backend.conversation)["title"] == "How do fixtures work?"
+
+
+def test_answer_given_the_instant_the_approval_event_appears_is_accepted(core):
+    """Race found by the flaky modal test: the event was published before the core recorded which approval id it
+    would accept, so a fast answer was refused and the task waited forever."""
+    backend, proj, _ = core
+    mgr = backend.manager
+    Scripted.script = edit_script()
+    errors = []
+    original = mgr._record
+
+    def record_and_answer(s, event):
+        original(s, event)
+        if event["kind"] == "approval":
+            try:
+                mgr.answer(s.id, "yes", event["data"]["approval_id"])  # answer inside publication: fastest possible
+            except Exception as exc:
+                errors.append(exc)
+    mgr._record = record_and_answer
+    s = mgr.start("make x 2", backend.settings())
+    end = __import__("time").time() + 10
+    while s.status not in ("done", "needs_review", "error", "stopped") and __import__("time").time() < end:
+        __import__("time").sleep(0.02)
+    assert errors == [] and s.status in ("done", "needs_review")
+    assert (proj / "app.py").read_text() == "x = 2\n"

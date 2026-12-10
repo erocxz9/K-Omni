@@ -138,7 +138,9 @@ class SessionManager:
             if s._stop and event.kind == "info":
                 raise _Stopped()
             if event.kind == "approval":
-                s.status = "waiting"  # before the UI can see the event and answer it
+                # both before the UI can see the event: a fast answer must find the id it quotes (race fix)
+                s.pending_approval = str(event.data.get("approval_id", ""))
+                s.status = "waiting"
             s.push(event.kind, event.message, **event.data)
         return sink
 
