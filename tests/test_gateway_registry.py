@@ -1,3 +1,6 @@
+import pytest
+
+pytest.importorskip("litellm", reason="legacy module: install the legacy extra")
 import json
 from types import SimpleNamespace
 from unittest.mock import patch

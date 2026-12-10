@@ -1,3 +1,6 @@
+import pytest
+
+pytest.importorskip("langgraph", reason="legacy module: install the legacy extra")
 import json
 from types import SimpleNamespace
 from unittest.mock import patch

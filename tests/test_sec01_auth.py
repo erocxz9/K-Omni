@@ -98,6 +98,7 @@ def test_every_agent_route_refuses_foreign_hosts_even_with_the_token(monkeypatch
 def test_legacy_dashboard_also_fails_closed_if_started_by_hand(monkeypatch) -> None:
     """dashboard.app is no longer launched, but if someone runs it, no route may answer without the token."""
     monkeypatch.setenv("OMNI_API_TOKEN", TOKEN)
+    pytest.importorskip("mcp", reason="legacy dashboard needs the legacy extra")
     from dashboard.app import app
     c = TestClient(app, base_url="http://127.0.0.1:8090")
     for method, path in _calls(app):
@@ -112,6 +113,7 @@ def test_legacy_dashboard_also_fails_closed_if_started_by_hand(monkeypatch) -> N
 def test_legacy_skill_write_to_a_chosen_folder_is_refused_without_token(monkeypatch, tmp_path) -> None:
     """The exploit verified in the assessment: POST /api/skills?skills_dir=<any folder> without a token."""
     monkeypatch.setenv("OMNI_API_TOKEN", TOKEN)
+    pytest.importorskip("mcp", reason="legacy dashboard needs the legacy extra")
     from dashboard.app import app
     target = tmp_path / "chosen"
     c = TestClient(app, base_url="http://127.0.0.1:8090")
