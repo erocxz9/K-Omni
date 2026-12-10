@@ -313,6 +313,7 @@ class OmniApp(App):
             return
         log = self.screen_stack[0].query_one("#transcript")
         log.remove_children()
+        self.usage = {}   # a replayed task sets its own figures again; a chat has none
         for env in self.backend.open(item):
             self.show_event(env)
         self._sync_tabs()
@@ -609,6 +610,7 @@ class OmniApp(App):
             self.say("chat mode: answers only, no file edits or commands" if b.chat else "task mode")
         elif name == "/new":
             b.new()
+            self.usage = {}
             self.screen_stack[0].query_one("#transcript").remove_children()
             self.say("new session", "tool")
         elif name == "/status":
@@ -649,8 +651,9 @@ class OmniApp(App):
                 self.say(f"diagnostics unavailable: {exc}", "warn")
         elif name == "/registry":
             try:
-                self.say("\n".join(" · ".join(f"{k}: {v}" for k, v in e.items() if v not in (None, "", [], {}))
-                                   for e in b.registry()) or "(empty registry)")
+                self.say("\n".join(f"{e['name']} ({e['kind']}): "
+                                   + (", ".join(f"{r['access']}/{r['verification']}" for r in e.get("routes", ())) or "no route")
+                                   + (f" · {e['notes']}" if e.get("notes") else "") for e in b.registry()) or "(empty registry)")
             except Exception as exc:
                 self.say(f"registry unavailable: {exc}", "warn")
         elif name == "/quit":

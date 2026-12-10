@@ -56,7 +56,8 @@ def test_context_readout_is_an_estimate_and_warns_before_trimming():
             app.slash("/rename")
             app.slash("/rename Plan")
             app.slash("/diag")
+            app.slash("/registry")
             assert app.backend.renamed == "Plan"
             texts = [m.plain for m in app.query(".msg")]
-            assert any("usage: /rename" in t for t in texts) and any("✓ model" in t for t in texts)
+            assert any("usage: /rename" in t for t in texts) and any("✓ model" in t for t in texts) and any("ollama (local): no route" in t for t in texts)
     asyncio.run(go())
