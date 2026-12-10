@@ -3,7 +3,7 @@
 A task can run in its own checkout on branch `omni/<task id>`, kept under the config folder, so the user's folder is
 untouched until they merge. Merge and discard are only called by SessionManager after the user confirmed, and are
 written to the audit log there. Git runs with argument lists (no shell). OMNI's own `.omni/` folder (undo backups)
-is never committed.
+is never committed, and nor is anything else the task did not edit itself (test caches, build output).
 """
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ import subprocess
 from pathlib import Path
 
 from agent.settings import config_dir
-
-SKIP = ":(exclude).omni"
 
 
 def _git(cwd: Path | str, *args: str, check: bool = True) -> str:
@@ -54,22 +52,25 @@ def _base(wt: str | Path) -> str:
     return _git(wt, "merge-base", "HEAD", _git(repo_of(wt), "rev-parse", "HEAD").strip()).strip()
 
 
-def status(wt: str | Path) -> dict:
-    """Read-only: branch, the user's folder, changed files and the diff against where the task started."""
+def status(wt: str | Path, edited: list[str]) -> dict:
+    """Branch, the user's folder, changed files and the diff against where the task started. Only `edited` (the
+    files the task's tools changed) are staged, in the task's own checkout; the user's folder is not touched."""
     base = _base(wt)
-    _git(wt, "add", "-A", "--", ".", SKIP)    # stage in the task's own checkout only, so new files show in the diff
+    _git(wt, "reset", "-q")
+    if edited:
+        _git(wt, "add", "-A", "--", *edited)
     files = [f for f in _git(wt, "diff", "--cached", "--name-only", base).splitlines() if f]
     return {"branch": _branch(wt), "path": str(wt), "repo": str(repo_of(wt)), "files": files,
             "diff": _git(wt, "diff", "--cached", base)}
 
 
-def merge(wt: str | Path, message: str) -> list[str]:
+def merge(wt: str | Path, message: str, edited: list[str]) -> list[str]:
     """Commit the task's changes on its branch and merge it into the user's current branch. Refuses when the
     user's folder has uncommitted changes; a conflict is aborted, leaving the user's folder as it was."""
     repo = repo_of(wt)
     if _git(repo, "status", "--porcelain", "--untracked-files=no").strip():
         raise ValueError("your folder has uncommitted changes; commit or stash them first")
-    files = status(wt)["files"]
+    files = status(wt, edited)["files"]
     if not files:
         raise ValueError("the task changed nothing, so there is nothing to merge")
     ident = [] if _git(wt, "config", "user.email", check=False).strip() else \

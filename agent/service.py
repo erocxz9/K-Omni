@@ -443,7 +443,12 @@ class SessionManager:
 
     def worktree_status(self, sid: str) -> dict[str, Any]:
         from agent import worktrees
-        return worktrees.status(self._worktree(sid, change=False).workspace)
+        s = self._worktree(sid, change=False)
+        return worktrees.status(s.workspace, self._edited(s))
+
+    @staticmethod
+    def _edited(s: Session) -> list[str]:
+        return sorted(set((s.result or {}).get("changed_files") or []) | set(s.toolbox.changed if s.toolbox else []))
 
     def worktree_merge(self, sid: str) -> list[str]:
         """Merge an isolated task into the user's folder. Callers ask the user first; this writes the audit entry."""
@@ -455,7 +460,7 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
-            files = worktrees.merge(s.workspace, f"OMNI task {sid}: {s.task[:60]}")
+            files = worktrees.merge(s.workspace, f"OMNI task {sid}: {s.task[:60]}", self._edited(s))
         except Exception as exc:
             self._audit(sid, "worktree_merge", "error", {"error": str(exc)[:300]})
             raise

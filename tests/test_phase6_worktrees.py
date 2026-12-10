@@ -1,5 +1,6 @@
 """Phase 6a: a task can run in its own git worktree; merge and discard are audited and leave the user's folder safe."""
 import subprocess
+from pathlib import Path
 import time
 from typing import Any
 
@@ -56,6 +57,8 @@ def run(tmp_path, store=True):
 def test_isolated_task_leaves_user_folder_alone_until_merge(tmp_path):
     r, mgr, s = run(tmp_path)
     assert (r / "a.py").read_text(encoding="utf-8") == "x = 1\n"
+    (Path(s.workspace) / "__pycache__").mkdir()
+    (Path(s.workspace) / "__pycache__" / "a.pyc").write_bytes(b"junk")   # e.g. left by a test run
     st = mgr.worktree_status(s.id)
     assert st["files"] == ["a.py"] and "+x = 2" in st["diff"] and st["branch"] == f"omni/{s.id}"
     assert ".omni" not in st["diff"]                       # undo backups are never part of the change
