@@ -97,7 +97,7 @@ def test_user_text_is_not_parsed_as_markup():
         await pilot.press(*"[bold]x[/", "enter")
         await pilot.pause()
         msgs = list(app.query(".msg.user"))
-        assert "[bold]x[/" in str(msgs[-1].render())
+        assert "[bold]x[/" in msgs[-1].plain
     run(check)
 
 
@@ -112,7 +112,7 @@ def test_unicode_input_round_trips():
     async def check(app, pilot):
         app.post_message(Composer.Submitted("héllo ✓ 日本 🚀"))
         await pilot.pause()
-        assert "héllo ✓ 日本 🚀" in str(list(app.query(".msg.user"))[-1].render())
+        assert "héllo ✓ 日本 🚀" in list(app.query(".msg.user"))[-1].plain
     run(check)
 
 
@@ -134,12 +134,12 @@ async def send(app, pilot, text):
 
 
 def last_text(app):
-    return str(list(app.query(".msg"))[-1].render())
+    return list(app.query(".msg"))[-1].plain
 
 
 def test_slash_names_match_classic_tui():
     from agent.tui import COMMANDS
-    assert set(OmniApp.SLASH) == set(COMMANDS)
+    assert set(COMMANDS) <= set(OmniApp.SLASH)  # every classic command still works (plus new ones)
 
 
 def test_mode_model_chat_commands_change_backend_and_status():

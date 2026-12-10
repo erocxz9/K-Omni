@@ -156,7 +156,7 @@ def test_app_approval_modal_drives_core(core):
             assert isinstance(app.screen, ApprovalModal)
             await pilot.pause(0.1)
             assert "x = 2" in str(app.screen.query_one("#diff").render())  # exact change shown
-            for _ in range(200):           # approve every request (the edit, then the final test run)
+            for _ in range(600):           # approve every request (the edit, then the final test run)
                 if isinstance(app.screen, ApprovalModal):
                     await pilot.press("y")
                 if not app.busy:

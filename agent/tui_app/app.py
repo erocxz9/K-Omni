@@ -6,13 +6,33 @@ from textual.command import Hit, Provider
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
+from rich.markdown import Markdown
+from rich.text import Text
 from textual.widgets import Button, Footer, Header, Label, OptionList, Static, TextArea
 
 from . import fake
 from .events import Envelope, sanitize
 from .service import MODES, FakeBackend
 
-LABEL = {"user": "You", "assistant": "OMNI", "tool": "Tool"}
+LABEL = {"user": "You", "assistant": "OMNI", "tool": "Tool", "warn": "!"}
+SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+MODE_STYLE = {"ask": "bold black on yellow", "auto": "bold white on red", "readonly": "bold black on green"}
+RESULT_STYLE = {"done": "green", "needs_review": "yellow", "error": "red", "stopped": "red", "max_steps": "yellow"}
+THEMES = ("textual-dark", "nord", "tokyo-night", "gruvbox", "dracula", "catppuccin-mocha", "textual-light")
+
+
+class Msg(Static):
+    """One transcript entry. `plain` keeps the exact text (tests, copy); the screen shows a styled version."""
+
+    def __init__(self, role: str, text: str, markdown: bool = False) -> None:
+        self.plain = f"{LABEL.get(role, role)} · {text}"
+        if markdown:
+            body = Markdown(text)
+        elif role == "tool":
+            body = Text("  ▸ " + text, style="dim")
+        else:
+            body = Text(text)
+        super().__init__(body, classes=f"msg {role}")
 
 
 class Composer(TextArea):
@@ -98,6 +118,7 @@ class OmniCommands(Provider):
 class OmniApp(App):
     TITLE = "OMNI"
     SUB_TITLE = "preview · fake backend"
+    ENABLE_COMMAND_PALETTE = True
     COMMANDS = App.COMMANDS | {OmniCommands}
     CSS = """
     #sidebar { width: 28; border-right: solid $primary-darken-2; padding: 0 1; }
@@ -107,8 +128,13 @@ class OmniApp(App):
     .head { text-style: bold; color: $accent; margin-top: 1; }
     #transcript { padding: 0 1; }
     .msg { margin-bottom: 1; }
-    .user { color: $text; text-style: bold; }
-    .tool { color: $text-muted; }
+    .user { border-left: thick $accent; background: $boost; padding: 0 1; text-style: bold; }
+    .assistant { border-left: thick $success; padding: 0 1; }
+    .tool { margin-bottom: 0; color: $text-muted; }
+    .warn { border-left: thick $error; padding: 0 1; color: $error; }
+    .welcome { border: round $primary; padding: 1 2; margin: 1 0; }
+    #activity { height: 1; padding: 0 1; color: $warning; display: none; }
+    #activity.on { display: block; }
     Screen.quiet .tool { display: none; }
     #composer { height: 4; border: round $primary; }
     #status { height: 1; background: $panel; padding: 0 1; }
@@ -127,10 +153,11 @@ class OmniApp(App):
         Binding("f5", "models", "Model"),
         Binding("ctrl+s", "sessions", "Sessions"),
         Binding("ctrl+a", "approval", "Approval demo"),
+        Binding("f6", "next_theme", "Theme"),
         Binding("ctrl+c", "interrupt", "Stop task", priority=True),
         Binding("ctrl+q", "quit", "Quit"),
     ]
-    PALETTE = [("Toggle sidebar", "toggle_sidebar"), ("Pick model", "models"),
+    PALETTE = [("Toggle sidebar", "toggle_sidebar"), ("Pick model", "models"), ("Next theme", "next_theme"),
                ("Pick session", "sessions"), ("Show approval demo", "approval"), ("Quit", "quit")]
 
     # Same command names as the classic TUI (agent/tui.py). Ones that need the live core say so (Phase 3).
@@ -138,6 +165,7 @@ class OmniApp(App):
         "/help": "list commands", "/model": "show or switch the model", "/models": "list models",
         "/mode": "approvals: ask | auto | readonly", "/chat": "chat mode (no tools)", "/task": "task mode",
         "/status": "last result", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
+        "/theme": "colour theme: /theme nord (F6 cycles)",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }
 
@@ -146,6 +174,10 @@ class OmniApp(App):
         self.backend = backend or FakeBackend()
         self.demo = demo          # show the fake sample transcript and sidebar (preview only)
         self.busy = False
+        self.started, self.step, self.doing, self.frame = 0.0, 0, "", 0
+
+    def check_action(self, action: str, parameters) -> bool | None:
+        return self.demo if action == "approval" else True   # the approval demo is preview-only
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -161,24 +193,67 @@ class OmniApp(App):
                 with VerticalScroll(id="transcript"):
                     for role, text in (fake.TRANSCRIPT if self.demo else []):
                         yield self._msg(role, text)
+                    if not self.demo:
+                        yield Static(self._welcome(), classes="welcome")
+                yield Static("", id="activity")
                 yield Composer(id="composer")
-        yield Static(self.backend.status_line(), id="status", markup=False)
+        yield Static(self._status(), id="status")
         yield Footer()
 
     @staticmethod
-    def _msg(role: str, text: str) -> Static:
-        return Static(f"{LABEL[role]} · {text}", classes=f"msg {role}", markup=False)
+    def _msg(role: str, text: str, markdown: bool = False) -> Msg:
+        return Msg(role, text, markdown)
+
+    def _welcome(self) -> Text:
+        b = self.backend
+        t = Text()
+        t.append("OMNI", style="bold magenta")
+        t.append("  local coding agent\n\n", style="dim")
+        for k, v in (("model", f"{getattr(b, 'provider', 'ollama')}/{b.model}"), ("folder", b.workspace),
+                     ("mode", b.mode)):
+            t.append(f"{k:>7}  ", style="dim")
+            t.append(f"{v}\n", style="bold")
+        t.append("\nType a task and press Enter.  /help commands · Ctrl+P palette · F6 theme · Ctrl+C stop",
+                 style="dim italic")
+        return t
+
+    def _status(self) -> Text:
+        b = self.backend
+        t = Text(no_wrap=True, overflow="ellipsis")
+        t.append(f" {b.mode.upper()} ", style=MODE_STYLE.get(b.mode, "reverse"))
+        t.append(f" {getattr(b, 'provider', 'ollama')}/{b.model} ", style="bold cyan")
+        t.append("· chat " if b.chat else "· task ", style="magenta" if b.chat else "blue")
+        t.append(f"· {b.workspace} ", style="dim")
+        last = str(b.last_status)
+        t.append("· last: ", style="dim")
+        t.append(last, style=RESULT_STYLE.get(last.split(" ")[0], "dim"))
+        return t
 
     def on_mount(self) -> None:
         self.query_one(Composer).focus()
+        if not self.demo:
+            self.sub_title = f"{self.backend.workspace}"
+        self._bar = self.query_one("#activity", Static)   # main screen's bar (modals may be on top)
+        self.set_interval(0.1, self._tick)
+
+    def _tick(self) -> None:
+        bar = self._bar
+        bar.set_class(self.busy, "on")
+        if not self.busy:
+            return
+        import time
+        self.frame = (self.frame + 1) % len(SPIN)
+        secs = int(time.time() - self.started)
+        step = f" · step {self.step}" if self.step else ""
+        bar.update(f"{SPIN[self.frame]} Working{step} · {self.doing or 'thinking'} · {secs // 60}:{secs % 60:02d}")
 
     def say(self, text: str, role: str = "assistant") -> None:
-        log = self.query_one("#transcript")
+        log = self.screen_stack[0].query_one("#transcript")
         log.mount(self._msg(role, text))
         log.scroll_end(animate=False)
 
     def refresh_status(self) -> None:
-        self.query_one("#status", Static).update(self.backend.status_line())
+        self.screen_stack[0].query_one("#status", Static).update(self._status())
 
     @on(Composer.Submitted)
     def submitted(self, event: Composer.Submitted) -> None:
@@ -188,8 +263,9 @@ class OmniApp(App):
         if self.busy:
             self.say("a task is running; wait for it or press Ctrl+C to stop it")
             return
+        import time
         self.say(event.text, "user")
-        self.busy = True
+        self.busy, self.started, self.step, self.doing = True, time.time(), 0, ""
         self.run_backend(event.text)
 
     @work(thread=True, exclusive=True)
@@ -208,10 +284,16 @@ class OmniApp(App):
     def show_event(self, env: Envelope) -> None:
         from agent.tui import clean_answer, describe
         p, t = env.payload, env.type
-        if t == "tool.started":
-            self.say(describe(str(p.get("tool", "")), p.get("args") or {}), "tool")
+        if t == "info" and env.message.startswith("step "):
+            self.step = int(env.message.split()[1].rstrip(":") or 0) if env.message.split()[1].rstrip(":").isdigit() else self.step
+            self.doing = "asking the model"
+        elif t == "tool.started":
+            self.doing = describe(str(p.get("tool", "")), p.get("args") or {})
+            self.say(self.doing, "tool")
         elif t == "assistant.final":
-            self.say(clean_answer(env.message) or env.message)
+            log = self.screen_stack[0].query_one("#transcript")
+            log.mount(self._msg("assistant", clean_answer(env.message) or env.message, markdown=True))
+            log.scroll_end(animate=False)
         elif t == "approval.requested":
             title = sanitize(f"Approve: {env.message.removeprefix('approval needed: ')}?")
             detail = sanitize(str(p.get("preview") or p.get("args") or ""))
@@ -220,7 +302,7 @@ class OmniApp(App):
         elif t == "approval.resolved":
             self.say("approved" if p.get("approved") else "declined", "tool")
         elif t in ("warn", "error"):
-            self.say(f"{t}: {env.message}")
+            self.say(f"{t}: {env.message}", "warn")
         elif t == "task.state_changed":
             steps = f" · {p['steps']} steps" if p.get("steps") else ""
             self.say(f"result: {p.get('status', env.message)}{steps}", "tool")
@@ -235,6 +317,11 @@ class OmniApp(App):
     def on_unmount(self) -> None:
         if self.busy:
             self.backend.stop()  # never leave a task (or this process) waiting on an approval nobody can answer
+
+    def action_next_theme(self) -> None:
+        names = [n for n in THEMES if n in self.available_themes]
+        self.theme = names[(names.index(self.theme) + 1) % len(names)] if self.theme in names else names[0]
+        self.notify(f"theme: {self.theme}")
 
     def action_interrupt(self) -> None:
         if self.busy:
@@ -272,6 +359,12 @@ class OmniApp(App):
         elif name == "/verbose":
             self.screen.toggle_class("quiet")
             self.say("tool lines " + ("hidden" if self.screen.has_class("quiet") else "shown"))
+        elif name == "/theme":
+            if arg and arg not in self.available_themes:
+                self.say("themes: " + ", ".join(sorted(self.available_themes)))
+            elif arg:
+                self.theme = arg
+            self.say(f"theme: {self.theme}")
         elif name == "/quit":
             self.exit()
         else:
