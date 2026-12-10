@@ -55,6 +55,8 @@ Desktop/TUI/CLI -> shared client contract -> core supervisor/IPC -> Python OMNI 
 Core rules (Bible §6.1): the desktop shell supervises the core rather than re-implementing task state; local IPC (named pipes on Windows, Unix sockets on Linux) is preferred over a user-visible localhost server; if HTTP stays, it is loopback-only and authenticated per launch; IPC/event contracts are typed, versioned and explicit about ordering, replay, reconnect, errors and cancellation; one model lock prevents unsafe concurrent model loading; every action from UI, voice, MCP, external agents and workers passes through OMNI policy and audit.
 
 ## Core contracts (Bible §7, conceptual)
+What is implemented and tested so far is in [CONTRACTS.md](CONTRACTS.md) (R1).
+
 These are target semantics, not claims that the names exist today. Inspect the existing classes first and evolve them with versioned changes rather than creating parallel abstractions.
 
 | Contract | Minimum semantics |

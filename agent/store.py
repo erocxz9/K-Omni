@@ -102,6 +102,7 @@ LIFECYCLE = {"queued": "queued", "running": "running", "waiting": "awaiting_appr
              "error": "blocked", "max_steps": "blocked", "interrupted": "blocked", "time_limit": "blocked",
              "needs_review": "blocked"}
 UNFINISHED = ("queued", "running", "waiting")
+TERMINAL = tuple(s for s in LIFECYCLE if s not in UNFINISHED)   # the one state list (R1): a terminal status never changes
 
 
 class MigrationError(RuntimeError):

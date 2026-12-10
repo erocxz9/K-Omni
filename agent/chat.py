@@ -19,7 +19,7 @@ NO_TOOLS_NOTE = ("Chat cannot read files, run commands or change anything. To le
 DRAFT_NOTES_CHARS = 1500
 TASK_CONTEXT_ROLE = "task_context"   # stored first message of an "ask about this task" chat (OMNI-CHAT-006)
 TASK_CONTEXT_CHARS = 3000
-FINISHED = ("done", "error", "max_steps", "stopped", "interrupted", "time_limit")
+from agent.store import TERMINAL as FINISHED   # the core's one state list (R1); the old copy lacked needs_review
 
 
 class ChatBusy(RuntimeError):

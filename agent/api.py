@@ -19,7 +19,7 @@ from agent import companion, ollama_admin, registry, session_auth, settings as s
 from agent.service import ApprovalMismatch, SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
-from agent.store import Store
+from agent.store import UNFINISHED, Store
 
 manager = SessionManager(store=Store)
 
@@ -465,19 +465,26 @@ def get_session(sid: str) -> dict[str, Any]:
 
 
 @router.get("/sessions/{sid}/events")
-async def session_events(sid: str, after: int = 0) -> StreamingResponse:
+async def session_events(sid: str, after: int = 0, format: str = "raw") -> StreamingResponse:
+    """Server-sent events. `format=envelope` sends the versioned client contract (agent.events.Envelope, R1);
+    the default stays the raw core event that the web UI reads."""
+    from agent.events import Adapter
+    if format not in ("raw", "envelope"):
+        raise HTTPException(400, "format must be raw or envelope")
     s = _session(sid)
+    adapter = Adapter(sid, last=max(after, 0) - 1)
 
     async def stream():
         seq = max(after, 0)
         while True:
             batch = await asyncio.to_thread(s.wait_events, seq, 15.0)
-            for ev in batch:
+            out = [e.to_dict() for e in adapter.feed(batch)] if format == "envelope" else batch
+            for ev in out:
                 yield f"data: {json.dumps(ev, default=str)}\n\n"
             seq += len(batch)
             if not batch:
                 yield ": keep-alive\n\n"
-            if s.status not in ("queued", "running", "waiting") and seq >= len(s.events):
+            if s.status not in UNFINISHED and seq >= len(s.events):
                 return
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

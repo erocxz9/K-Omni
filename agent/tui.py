@@ -234,7 +234,7 @@ class Session:
         b.answer(str(data.get("approval_id", "")), {"a": "always", "y": "yes"}.get(answer[:1], "no"))
 
     def run_task(self, task: str) -> None:
-        from agent.tui_app.events import to_event
+        from agent.events import to_event
         b = self.backend()
         started = time.monotonic()
 
