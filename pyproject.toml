@@ -18,6 +18,11 @@ dependencies = [
     "uvicorn>=0.55.0",
 ]
 
+[project.optional-dependencies]
+tui = [
+    "textual>=8.2,<9",
+]
+
 [tool.pytest.ini_options]
 norecursedirs = ["benchmarks/tasks", "node_modules", ".venv", "ui", ".git"]
 filterwarnings = [
