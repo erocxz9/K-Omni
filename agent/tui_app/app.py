@@ -128,10 +128,10 @@ class OmniApp(App):
             with Vertical(id="sidebar"):
                 yield Label("Sessions", classes="head")
                 for mark, name, state in fake.SESSIONS:
-                    yield Label(f"{mark} {name} [{state}]")
+                    yield Label(f"{mark} {name} [{state}]", markup=False)
                 yield Label("Changed files", classes="head")
                 for f in fake.CHANGED:
-                    yield Label(f)
+                    yield Label(f, markup=False)
             with Vertical():
                 with VerticalScroll(id="transcript"):
                     for role, text in fake.TRANSCRIPT:

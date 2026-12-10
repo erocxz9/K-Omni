@@ -480,3 +480,27 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_cli_run_task_wires_project_verifier(tmp_path, monkeypatch):
+    """The one-shot CLI must run the same final test check as the TUI and GUI."""
+    import argparse
+    import agent.cli as cli
+    from agent.demo import create_demo_project
+    create_demo_project(tmp_path)
+    seen = {}
+
+    class FakeAgent:
+        def __init__(self, *a, **kw):
+            seen["verifier"] = kw.get("verifier")
+            self.toolbox = a[1]
+
+        def run(self, task):
+            from types import SimpleNamespace
+            return SimpleNamespace(changed_files=[], status="done", steps=1, tool_calls=0)
+
+    monkeypatch.setattr(cli, "Agent", FakeAgent)
+    args = argparse.Namespace(readonly=False, yes=True, log=None, max_steps=3, model="m", num_ctx=2048,
+                              tool_mode="auto")
+    cli.run_task(args, tmp_path, "x")
+    assert seen["verifier"] is not None

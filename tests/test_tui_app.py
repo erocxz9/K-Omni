@@ -98,3 +98,18 @@ def test_user_text_is_not_parsed_as_markup():
         msgs = list(app.query(".msg.user"))
         assert "[bold]x[/" in str(msgs[-1].render())
     run(check)
+
+
+def test_sidebar_shows_session_state_text():
+    async def check(app, pilot):
+        texts = [str(w.render()) for w in app.query("#sidebar Label")]
+        assert any("[running]" in t for t in texts), texts
+    run(check)
+
+
+def test_unicode_input_round_trips():
+    async def check(app, pilot):
+        app.post_message(Composer.Submitted("héllo ✓ 日本 🚀"))
+        await pilot.pause()
+        assert "héllo ✓ 日本 🚀" in str(list(app.query(".msg.user"))[-1].render())
+    run(check)

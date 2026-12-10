@@ -64,8 +64,12 @@ def build_client(args: argparse.Namespace) -> OllamaClient:
 def run_task(args: argparse.Namespace, workspace: Path, task: str) -> int:
     holder: dict[str, Any] = {}
     mode = "readonly" if args.readonly else ("auto" if args.yes else "ask")
-    agent = Agent(build_client(args), Toolbox(workspace), mode=mode, approver=make_approver(holder),
-                  sink=make_sink(args.log), max_steps=args.max_steps)
+    from agent.languages import detect
+    from agent.service import project_verifier
+    box = Toolbox(workspace)
+    agent = Agent(build_client(args), box, mode=mode, approver=make_approver(holder),
+                  sink=make_sink(args.log), max_steps=args.max_steps,
+                  verifier=project_verifier(box, detect(workspace)))  # same final test check as the TUI and GUI
     holder["agent"] = agent
     say("INFO", f"workspace: {agent.toolbox.root}")
     say("INFO", f"model: {resolve_model(args.model)}  mode: {mode}")
