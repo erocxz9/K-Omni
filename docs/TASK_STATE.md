@@ -16,7 +16,7 @@
   - The duplicate "blocked" line.
   - Packaged Linux build issues (`gi` missing, SIGILL on CPUs without AVX).
   - Merge `omni-tui` into `main` (owner).
-- **Next:** plan the Pi/Claude Code-style TUI redesign (library and scope choices pending), then the worktree service and the workflow engine (Proposed).
+- **Next:** plan the full-screen Textual TUI (owner choice 2026-12-10), then the worktree service and the workflow engine (Proposed).
 
 Older entries follow.
 
