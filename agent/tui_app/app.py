@@ -208,6 +208,8 @@ class OmniApp(App):
         "/pick": "pick a model for me: /pick fastest | best | balanced", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
         "/theme": "colour theme: /theme nord (F6 cycles)",
         "/rename": "rename the open chat: /rename <title>", "/archive": "archive the open chat (hidden from the list)",
+        "/isolate": "next tasks run in their own git worktree: /isolate on | off",
+        "/worktree": "the last isolated task: /worktree [status | merge | discard]",
         "/diag": "health checks (history, audit log, model source, folder)", "/registry": "providers and agents OMNI knows",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }
@@ -269,6 +271,8 @@ class OmniApp(App):
         t.append(f" {b.mode.upper()} ", style=MODE_STYLE.get(b.mode, "reverse"))
         t.append(f" {getattr(b, 'provider', 'ollama')}/{b.model} ", style="bold cyan")
         t.append("· chat " if b.chat else "· task ", style="magenta" if b.chat else "blue")
+        if getattr(b, "isolated", False) and not b.chat:
+            t.append("· isolated ", style="green")
         t.append(f"· {b.workspace} ", style="dim")
         last = str(b.last_status)
         t.append("· last: ", style="dim")
@@ -533,6 +537,32 @@ class OmniApp(App):
             return
         self.push_screen(ReviewScreen(files, getattr(self, "tests", "")), lambda r: r == "undo" and self.ask_undo())
 
+    ASK = {"merge": "Merge this task's changes into your folder's current branch?",
+           "discard": "Delete this task's worktree and branch? Its changes are lost."}
+
+    def worktree(self, action: str) -> None:
+        if action not in ("status", "merge", "discard"):
+            self.say("usage: /worktree [status | merge | discard]")
+        elif self.busy:
+            self.notify("a task is running; stop it first (Ctrl+C)")
+        elif action == "status":
+            self._worktree("status")
+        else:   # merge and discard always ask; the core writes the audit entry
+            from .review import ConfirmScreen
+            self.push_screen(ConfirmScreen(self.ASK[action], f"Yes, {action}"), lambda ok, a=action: ok and self._worktree(a))
+
+    def _worktree(self, action: str) -> None:
+        try:
+            r = self.backend.worktree(action)
+        except Exception as exc:
+            self.say(f"worktree {action} not done: {exc}", "warn")
+            return
+        if action == "status":
+            self.say(f"{r['branch']} · {len(r['files'])} changed: {', '.join(r['files']) or 'nothing'}"
+                     + "\n/worktree merge to bring it into your folder · /worktree discard to delete it", "tool")
+        else:
+            self.say(f"merged {', '.join(r)}" if action == "merge" else "worktree and branch deleted", "tool")
+
     def ask_undo(self) -> None:
         from .review import ConfirmScreen
         if self.busy:
@@ -641,6 +671,12 @@ class OmniApp(App):
                 self.load_sessions()
             except Exception as exc:
                 self.say(f"{name[1:]} not done: {exc}", "warn")
+        elif name == "/isolate":
+            if arg in ("on", "off"):
+                b.isolated = arg == "on"
+            self.say("isolated tasks: " + ("on (your folder changes only when you merge)" if b.isolated else "off"))
+        elif name == "/worktree":
+            self.worktree(arg or "status")
         elif name == "/diag":
             try:
                 d = b.diagnostics()

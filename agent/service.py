@@ -85,7 +85,7 @@ class SessionManager:
         self.interrupted: list[str] = []
         self.store_error, self.store_backup, self._store_factory = "", "", None
 
-    def start(self, task: str, settings: Settings, conversation_id: str = "") -> Session:
+    def start(self, task: str, settings: Settings, conversation_id: str = "", isolated: bool = False) -> Session:
         if not task.strip():
             raise ValueError("task is empty")
         if not settings.model and settings.provider != "anthropic":
@@ -95,7 +95,11 @@ class SessionManager:
         root = validate_workspace(settings.workspace)
         if conversation_id and (self.store is None or self.store.conversation(conversation_id) is None):
             raise KeyError(conversation_id)
-        s = Session(uuid.uuid4().hex[:12], task.strip(), settings.model, str(root), conversation_id=conversation_id)
+        sid = uuid.uuid4().hex[:12]
+        if isolated:   # the task works in its own git checkout; the user's folder changes only on merge (Phase 6a)
+            from agent import worktrees
+            root = worktrees.create(root, sid)
+        s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id)
         s.access = access_summary(settings, str(root))   # the same settings object _run uses
         s.on_event = self._record
         self.sessions[s.id] = s
@@ -425,6 +429,53 @@ class SessionManager:
             diff = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{rel}", f"b/{rel}"))
             out.append({"path": rel, "diff": diff or "(same as before the task now)"})
         return out
+
+    def _worktree(self, sid: str, change: bool = True) -> Session:
+        from agent import worktrees
+        if change and self.store is None:   # merge/discard are never done without an audit entry
+            raise ValueError("history (the audit log) is unavailable, so merge and discard are disabled")
+        s = self.get(sid)
+        if not worktrees.owns(s.workspace):
+            raise ValueError("this task did not run in its own worktree")
+        if s.status in ("queued", "running", "waiting"):
+            raise ValueError("stop the task first")
+        return s
+
+    def worktree_status(self, sid: str) -> dict[str, Any]:
+        from agent import worktrees
+        return worktrees.status(self._worktree(sid, change=False).workspace)
+
+    def worktree_merge(self, sid: str) -> list[str]:
+        """Merge an isolated task into the user's folder. Callers ask the user first; this writes the audit entry."""
+        from agent import worktrees
+        from agent.proclock import folder_lock
+        s = self._worktree(sid)
+        repo = worktrees.repo_of(s.workspace)
+        lock = folder_lock(str(repo))   # no other OMNI task may be writing in the user's folder meanwhile
+        if not lock.try_acquire():
+            raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
+        try:
+            files = worktrees.merge(s.workspace, f"OMNI task {sid}: {s.task[:60]}")
+        except Exception as exc:
+            self._audit(sid, "worktree_merge", "error", {"error": str(exc)[:300]})
+            raise
+        finally:
+            lock.release()
+        self._audit(sid, "worktree_merge", "allow", {"repo": str(repo), "files": files})
+        s.push("info", f"merged {len(files)} file(s) into {repo}", merged=files)
+        return files
+
+    def worktree_discard(self, sid: str) -> None:
+        """Delete an isolated task's worktree and branch. Callers ask the user first; this writes the audit entry."""
+        from agent import worktrees
+        s = self._worktree(sid)
+        worktrees.discard(s.workspace)
+        self._audit(sid, "worktree_discard", "allow", {"path": s.workspace})
+        s.push("info", "discarded the task's worktree and branch")
+
+    def _audit(self, sid: str, kind: str, decision: str, detail: dict[str, Any]) -> None:
+        if self.store is not None:
+            self.store.audit(sid, kind, "git", decision, detail)
 
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)

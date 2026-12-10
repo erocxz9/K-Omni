@@ -14,15 +14,15 @@ from textual.widgets import Button, Label, Static
 class ConfirmScreen(ModalScreen[bool]):
     BINDINGS = [Binding("escape", "dismiss(False)", "Cancel")]
 
-    def __init__(self, question: str) -> None:
+    def __init__(self, question: str, yes: str = "Yes, undo") -> None:
         super().__init__()
-        self.question = question
+        self.question, self.yes = question, yes
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Static(self.question, id="dialog-title", markup=False)   # wraps; a Label would cut it off
             with Horizontal(id="buttons"):
-                yield Button("Yes, undo", id="yes", variant="error")
+                yield Button(self.yes, id="yes", variant="error")
                 yield Button("Cancel", id="no")
 
     @on(Button.Pressed)

@@ -66,6 +66,13 @@ class FakeBackend:
     def rename(self, title: str) -> None:
         self.renamed = title
 
+    isolated: bool = False
+
+    def worktree(self, action: str = "status"):
+        self.worktree_calls = getattr(self, "worktree_calls", []) + [action]
+        return {"branch": "omni/fake", "files": ["src/parser.py"], "diff": "", "repo": "~/project"} \
+            if action == "status" else (["src/parser.py"] if action == "merge" else None)
+
     def archive(self) -> None:
         self.archived = True
 
@@ -92,6 +99,7 @@ class CoreBackend:
         self.tool_mode, self.result = tool_mode, None
         self.manager = manager or SessionManager(store=Store)   # same history/audit database as the GUI
         self.chat, self.last_status, self.sid, self.conversation = False, "none yet", "", ""
+        self.isolated = False   # next task runs in its own git worktree (Phase 6a)
         self._models: list[str] | None = None
 
     @property
@@ -114,7 +122,7 @@ class CoreBackend:
         if self.chat:
             return self._chat(text, emit)
         try:
-            s = self.manager.start(text, self.settings())
+            s = self.manager.start(text, self.settings(), isolated=self.isolated)
         except (ValueError, KeyError) as exc:
             emit(note("error", str(exc)))
             return
@@ -184,6 +192,12 @@ class CoreBackend:
 
     def undo(self) -> list[str]:
         return self.manager.undo(self.sid)
+
+    def worktree(self, action: str = "status"):
+        if not self.sid:
+            raise ValueError("no task yet")
+        return {"status": self.manager.worktree_status, "merge": self.manager.worktree_merge,
+                "discard": self.manager.worktree_discard}[action](self.sid)
 
     def _chat_id(self) -> str:
         if not (self.chat and self.conversation):   # only saved chats have a title and an archive flag in history
