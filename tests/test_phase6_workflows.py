@@ -101,3 +101,13 @@ def test_tui_workflow_command_lists_sets_and_refuses():
             texts = " ".join(m.plain for m in app.query(".msg"))
             assert "understand → implement" in texts and "unknown workflow" in texts
     asyncio.run(go())
+
+
+def test_answer_starting_with_an_html_like_tag_is_shown_not_hidden():
+    pytest.importorskip("textual")
+    from rich.console import Console
+    from agent.tui_app.app import Msg
+    c = Console(width=80, record=True)
+    c.print(Msg("assistant", "<finding>\nFiles: calc.py\n</finding>", markdown=True).body)
+    out = c.export_text()
+    assert "Files: calc.py" in out and "<finding>" in out

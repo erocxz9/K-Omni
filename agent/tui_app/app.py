@@ -6,6 +6,7 @@ from textual.command import Hit, Provider
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
+from markdown_it import MarkdownIt
 from rich.markdown import Markdown
 from rich.text import Text
 from textual.widgets import Button, Footer, Header, Label, OptionList, Static, Tab, Tabs, TextArea
@@ -40,10 +41,13 @@ class Msg(Static):
         self.plain = f"{LABEL.get(role, role)} · {text}"
         if markdown:
             body = Markdown(text)
+            # Rich's parser hides raw HTML, so "<finding>..." showed blank; show it as text instead
+            body.parsed = MarkdownIt("commonmark", {"html": False}).enable("strikethrough").enable("table").parse(text)
         elif role == "tool":
             body = Text("  ▸ " + text, style="dim")
         else:
             body = Text(text)
+        self.body = body
         super().__init__(body, classes=f"msg {role}")
 
 
