@@ -89,6 +89,10 @@ class LLMTimeout(LLMError):
     """One request took too long; the agent may retry the step."""
 
 
+class LLMBadOutput(LLMError):
+    """The server could not parse the model's tool call (Ollama answers HTTP 500); the agent may retry the step."""
+
+
 @dataclass
 class ToolCall:
     name: str
@@ -214,6 +218,8 @@ class OllamaClient:
             if "more system memory" in body or "memory layout cannot be allocated" in body:
                 raise LLMError("not enough free memory to load the model (" + body[:160] + "). Close other apps or "
                                "choose a smaller model, then try again") from exc
+            if exc.code == 500 and ("XML syntax error" in body or "error parsing tool call" in body):
+                raise LLMBadOutput(f"the model wrote a tool call Ollama could not parse: {body[:200]}") from exc
             raise LLMError(f"Ollama returned HTTP {exc.code}: {body[:300]}") from exc
         except TimeoutError as exc:  # raised while waiting for the answer; connect failures arrive as URLError
             raise LLMTimeout(f"the model did not answer within {self.timeout}s") from exc

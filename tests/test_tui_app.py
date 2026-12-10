@@ -379,3 +379,20 @@ def test_tool_lines_are_not_past_tense_before_approval():
     from agent.tui_app.app import present
     assert present("Edited calc.py") == "Edit calc.py" and present("Read a.py") == "Read a.py"
     assert present("Ran python -m pytest") == "Run python -m pytest"
+
+
+def test_message_after_a_confirm_dialog_is_scrolled_into_view():
+    # Kali live run: after /worktree merge the "merged ..." line was added below the visible area
+    async def body(app, pilot):
+        for i in range(40):
+            app.say(f"line {i}")
+        await pilot.pause()
+        app.worktree("merge")
+        await pilot.pause()
+        await pilot.click("#yes")
+        await pilot.pause()
+        await pilot.pause()
+        log = app.screen.query_one("#transcript")
+        assert last_text(app).endswith("merged src/parser.py")
+        assert log.scroll_y == log.max_scroll_y > 0
+    run_with(FakeBackend(), body)

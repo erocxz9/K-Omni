@@ -398,7 +398,7 @@ class OmniApp(App):
         except (NoMatches, IndexError):
             return
         log.mount(msg)
-        log.scroll_end(animate=False)
+        log.call_after_refresh(log.scroll_end, animate=False)   # after layout: else the new line stays hidden
 
     def refresh_status(self) -> None:
         from textual.css.query import NoMatches

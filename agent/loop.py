@@ -9,7 +9,7 @@ from typing import Any, Callable, Protocol
 
 from agent.commands import is_test_command, parse_command
 from agent.events import Event, EventSink, null_sink
-from agent.llm import ChatReply, LLMCancelled, LLMError, LLMTimeout
+from agent.llm import ChatReply, LLMBadOutput, LLMCancelled, LLMError, LLMTimeout
 from agent.policy import Decision, decide
 from agent.schema import validate_args
 from agent.tools import SPECS_BY_NAME, TOOL_SPECS, Toolbox, native_tool_schemas
@@ -26,6 +26,7 @@ SYSTEM_PROMPT = (
 MAX_VERIFY_RETRIES = 2
 MAX_TRUNCATED_IN_A_ROW = 3
 MAX_TIMEOUT_RETRIES = 1
+MAX_BAD_OUTPUT_RETRIES = 2
 MAX_CALLS_PER_TURN = 4
 MAX_INVALID_IN_A_ROW = 4
 
@@ -249,7 +250,7 @@ class Agent:
         deadline = time.monotonic() + self.max_seconds if self.max_seconds else None
         tools = [t for t in native_tool_schemas() if self.allowed is None or t["function"]["name"] in self.allowed]
         calls_made, invalid_streak, empty_streak, last_sig, repeats = 0, 0, 0, "", 0
-        verify_retries, timeout_retries, truncated_streak = 0, 0, 0
+        verify_retries, timeout_retries, truncated_streak, bad_output_retries = 0, 0, 0, 0
         tests_failing = False  # the model's own last test run failed: never report that as done
         verified = False       # the project test check actually ran this task
         for step in range(1, self.max_steps + 1):
@@ -273,6 +274,16 @@ class Agent:
                     timeout_retries += 1
                     self._emit("warn", f"{exc}; retrying the step with a request to be brief")
                     messages.append({"role": "user", "content": "Your last reply took too long. Be brief: make one tool call now."})
+                    continue
+                self._emit("error", str(exc))
+                return AgentResult("error", str(exc), step, calls_made, list(self.toolbox.changed))
+            except LLMBadOutput as exc:
+                self.invalid_calls += 1
+                if bad_output_retries < MAX_BAD_OUTPUT_RETRIES:
+                    bad_output_retries += 1
+                    self._emit("warn", f"{exc}; asking the model again")
+                    messages.append({"role": "user", "content": "Your last tool call was malformed. Make one valid "
+                                     "tool call now, with every argument as plain text."})
                     continue
                 self._emit("error", str(exc))
                 return AgentResult("error", str(exc), step, calls_made, list(self.toolbox.changed))
@@ -343,16 +354,20 @@ class Agent:
                            tool=call.name, args=call.arguments)
                 output = self._execute(call.name, call.arguments)
                 calls_made += 1
+                tests_passed_now = False
                 if call.name == "run_command" and output.startswith("exit code"):
                     argv, _ = parse_command(str(call.arguments.get("command", "")))
                     if argv and is_test_command(argv):
                         tests_failing = not tests_ok(output, str(call.arguments.get("command", "")))
+                        tests_passed_now = not tests_failing
                 failed = output.startswith(("error:", "DENIED", "The user declined"))
                 invalid_streak = invalid_streak + 1 if output.startswith("error: invalid") or \
                     output.startswith("error: unknown tool") else 0
                 if invalid_streak:
                     self.invalid_calls += 1
-                if repeats >= 3:
+                if repeats >= 2 and tests_passed_now:   # small models re-run passing tests instead of finishing
+                    output += "\n[The tests pass. If the task is complete, reply with your final summary now.]"
+                elif repeats >= 3:
                     output += "\n[You have made this exact call 3 times. Change your approach.]"
                 self._emit("tool_result", output[:300], tool=call.name, ok=not failed)
                 messages.append(self.llm.tool_result_message(call.name, output))
