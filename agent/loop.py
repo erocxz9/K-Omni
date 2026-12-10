@@ -164,7 +164,7 @@ class Agent:
         args = {"command": command}
         req = self._request("run_command", args, f"$ {command}", "runs the project's test code; approved once for this task")
         self._emit("approval", "approval needed: run the project's tests to check the result", tool="run_command",
-                   args=args, preview=f"$ {command}", approval_id=req.approval_id, action_hash=req.action_hash)
+                   reason="runs the project's test code; approved once for this task", args=args, preview=f"$ {command}", approval_id=req.approval_id, action_hash=req.action_hash)
         if self.approver and self.approver(req):
             self.tests_approved.add(command)
             return True
@@ -206,6 +206,9 @@ class Agent:
             if decision.action == "ask":
                 req = self._request(name, args, preview.text, decision.reason, preimage)
                 self._emit("approval", f"approval needed: {name}", tool=name, args=args, preview=preview.text,
+                           reason=decision.reason or {"write": "changes files in your project folder",
+                                                      "command": "runs a program on your computer"}.get(
+                               spec["kind"], "needs your approval in Ask mode"),
                            approval_id=req.approval_id, action_hash=req.action_hash)
                 if not (self.approver and self.approver(req)):
                     return "The user declined this action. Do not retry it; explain what you wanted or propose another way."
@@ -294,9 +297,13 @@ class Agent:
                     ok, output = self.verifier()
                     verified = True
                     tests_failing = not ok
+                    command = getattr(self.verifier, "command", "")
+                    if ok:
+                        self._emit("info", f"the project's tests pass ({command})", tests="passed", command=command)
                     if not ok:
                         verify_retries += 1
-                        self._emit("warn", "tests still fail; asking the model to continue", output=output[-500:])
+                        self._emit("warn", "tests still fail; asking the model to continue", output=output[-500:],
+                                   tests="failed", command=command)
                         messages.append(self.llm.assistant_message(reply))
                         messages.append({"role": "user", "content":
                                          "The project's tests still fail, so the task is not done. Test output:\n"

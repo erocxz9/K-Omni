@@ -406,6 +406,26 @@ class SessionManager:
         if s.status == "waiting":
             s._answers.put(("*", "no"))
 
+    def review(self, sid: str) -> list[dict[str, str]]:
+        """Read-only: each file the task changed, as a unified diff of its original (the task's backup) against the
+        file now. Works after a restart from history. Paths outside the project folder are never read."""
+        import difflib
+        s = self.get(sid)
+        root = Path(s.workspace).resolve()
+        backups = (root / ".omni" / "backups" / s.id).resolve()
+        changed = list((s.result or {}).get("changed_files") or (s.toolbox.changed if s.toolbox else []))
+        out = []
+        for rel in changed:
+            now, before = (root / rel).resolve(), (backups / rel).resolve()
+            if not (now.is_relative_to(root) and before.is_relative_to(backups)):
+                out.append({"path": rel, "diff": "(refused: outside the project folder)"})
+                continue
+            old = before.read_text(encoding="utf-8", errors="replace") if before.is_file() else ""
+            new = now.read_text(encoding="utf-8", errors="replace") if now.is_file() else ""
+            diff = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{rel}", f"b/{rel}"))
+            out.append({"path": rel, "diff": diff or "(same as before the task now)"})
+        return out
+
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)
         if s.status in ("queued", "running", "waiting"):
