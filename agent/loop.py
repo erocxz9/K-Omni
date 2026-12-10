@@ -271,6 +271,7 @@ class Agent:
                 if reply.content.strip() and self.verifier is not None and verify_retries < MAX_VERIFY_RETRIES \
                         and self._may_verify():
                     ok, output = self.verifier()
+                    tests_failing = not ok
                     if not ok:
                         verify_retries += 1
                         self._emit("warn", "tests still fail; asking the model to continue", output=output[-500:])

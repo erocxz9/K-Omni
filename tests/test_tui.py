@@ -121,6 +121,16 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(llm.cancel.is_set())
         self.assertIn("stopped", out)
 
+    def test_wrong_fix_is_caught_by_the_project_tests(self) -> None:
+        llm = Scripted([call("edit_file", path="calc.py", old_text="a - b", new_text="a * b")]
+                       + [ChatReply(content="Fixed, tests pass.")] * 5)
+        s, out = session(["/mode auto", "fix it"], llm)
+        self.assertEqual(s.last.status, "needs_review")
+
+    def test_unchanged_project_is_flagged(self) -> None:
+        _, out = session(["fix it"], Scripted([ChatReply(content="I fixed it.")]))
+        self.assertIn("no files were changed", out)
+
     def test_no_colour_codes_when_disabled(self) -> None:
         _, out = session(["/help"])
         self.assertNotIn("\033[", out)

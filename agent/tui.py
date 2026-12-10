@@ -126,7 +126,11 @@ class Session:
         except LLMError as exc:
             self.say(self.s("31", f"✗ {exc}"))
             return
-        agent = Agent(client, Toolbox(self.workspace), mode=self.mode, sink=self.sink, max_steps=self.max_steps)
+        from agent.languages import detect
+        from agent.service import project_verifier
+        box = Toolbox(self.workspace)
+        agent = Agent(client, box, mode=self.mode, sink=self.sink, max_steps=self.max_steps,
+                      verifier=project_verifier(box, detect(self.workspace)))  # same final test check as the GUI
         agent.approver = self.approve(agent)
         started = time.monotonic()
         stop = client.cancel = threading.Event()  # Ctrl+C closes the request so the server stops generating (P-4)
@@ -140,7 +144,7 @@ class Session:
             signal.signal(signal.SIGINT, previous)
         self.last = result
         colour = "32" if result.status == "done" else "33"
-        files = f"  changed: {', '.join(result.changed_files)}" if result.changed_files else ""
+        files = f"  changed: {', '.join(result.changed_files)}" if result.changed_files else "  no files were changed"
         self.say(self.s(colour, f"\n{result.status}") + self.s("2", f"  {result.steps} steps, {result.tool_calls} "
                  f"tool calls, {time.monotonic() - started:.0f}s{files}"))
 
