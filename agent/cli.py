@@ -139,7 +139,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--provider", default="ollama", help="provider preset: ollama, lmstudio, llamacpp, openai, ...")
     t.add_argument("--base-url", help="override the provider's address")
     t.add_argument("--textual", action="store_true",
-                   help="preview the full-screen Textual app (fake backend; needs the 'tui' extra)")
+                   help="full-screen Textual app (preview; needs the 'tui' extra)")
+    t.add_argument("--fake", action="store_true", help="with --textual: fake backend, no model calls")
     return parser
 
 

@@ -1,5 +1,5 @@
-"""OMNI Textual workbench — Phase 2 shell. Talks to a backend (fake for now); runs no agent itself."""
-from textual import on
+"""OMNI Textual workbench. Talks to a backend (fake, or the real core via SessionManager); runs no agent itself."""
+from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.command import Hit, Provider
@@ -9,6 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Label, OptionList, Static, TextArea
 
 from . import fake
+from .events import Envelope, sanitize
 from .service import MODES, FakeBackend
 
 LABEL = {"user": "You", "assistant": "OMNI", "tool": "Tool"}
@@ -63,11 +64,17 @@ class ApprovalModal(ModalScreen[bool]):
     BINDINGS = [Binding("escape", "dismiss(False)", "Close"), Binding("y", "dismiss(True)", "Approve"),
                 Binding("n", "dismiss(False)", "Decline")]
 
-    def compose(self) -> ComposeResult:
+    def __init__(self, title: str = "", detail: str = "") -> None:
+        super().__init__()
         a = fake.APPROVAL
+        self.title_text = title or f"Approve: {a['action']} {a['path']}?"
+        self.detail = detail if title else a["detail"]
+
+    def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Label(f"Approve: {a['action']} {a['path']}?", id="dialog-title")
-            yield Static(a["detail"], id="diff")
+            yield Label(self.title_text, id="dialog-title", markup=False)
+            with VerticalScroll(id="diffbox"):
+                yield Static(self.detail, id="diff", markup=False)  # exact action text from the core
             with Horizontal(id="buttons"):
                 yield Button("Approve (y)", id="yes", variant="success")
                 yield Button("Decline (n)", id="no", variant="error")
@@ -108,7 +115,8 @@ class OmniApp(App):
     #dialog { width: 64; height: auto; border: thick $primary; background: $surface; padding: 1 2; }
     ModalScreen { align: center middle; }
     #dialog-title { text-style: bold; margin-bottom: 1; }
-    #diff { background: $panel; padding: 0 1; margin-bottom: 1; }
+    #diffbox { max-height: 16; height: auto; margin-bottom: 1; }
+    #diff { background: $panel; padding: 0 1; }
     #buttons { height: auto; }
     """
     # Below 70 columns the sidebar hides by default; F2 still opens it.
@@ -119,6 +127,7 @@ class OmniApp(App):
         Binding("f5", "models", "Model"),
         Binding("ctrl+s", "sessions", "Sessions"),
         Binding("ctrl+a", "approval", "Approval demo"),
+        Binding("ctrl+c", "interrupt", "Stop task", priority=True),
         Binding("ctrl+q", "quit", "Quit"),
     ]
     PALETTE = [("Toggle sidebar", "toggle_sidebar"), ("Pick model", "models"),
@@ -132,23 +141,25 @@ class OmniApp(App):
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }
 
-    def __init__(self, backend=None) -> None:
+    def __init__(self, backend=None, demo: bool = True) -> None:
         super().__init__()
         self.backend = backend or FakeBackend()
+        self.demo = demo          # show the fake sample transcript and sidebar (preview only)
+        self.busy = False
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal():
             with Vertical(id="sidebar"):
                 yield Label("Sessions", classes="head")
-                for mark, name, state in fake.SESSIONS:
+                for mark, name, state in (fake.SESSIONS if self.demo else []):
                     yield Label(f"{mark} {name} [{state}]", markup=False)
                 yield Label("Changed files", classes="head")
-                for f in fake.CHANGED:
+                for f in (fake.CHANGED if self.demo else []):
                     yield Label(f, markup=False)
             with Vertical():
                 with VerticalScroll(id="transcript"):
-                    for role, text in fake.TRANSCRIPT:
+                    for role, text in (fake.TRANSCRIPT if self.demo else []):
                         yield self._msg(role, text)
                 yield Composer(id="composer")
         yield Static(self.backend.status_line(), id="status", markup=False)
@@ -174,10 +185,63 @@ class OmniApp(App):
         if event.text.startswith("/"):
             self.slash(event.text)
             return
+        if self.busy:
+            self.say("a task is running; wait for it or press Ctrl+C to stop it")
+            return
         self.say(event.text, "user")
-        for role, text in self.backend.submit(event.text):
-            self.say(text, role)
+        self.busy = True
+        self.run_backend(event.text)
+
+    @work(thread=True, exclusive=True)
+    def run_backend(self, text: str) -> None:
+        try:
+            self.backend.run(text, lambda env: self.call_from_thread(self.show_event, env))
+        except Exception as exc:  # never leave the UI stuck in busy
+            self.call_from_thread(self.say, f"error: {type(exc).__name__}: {exc}")
+        finally:
+            self.call_from_thread(self._finished)
+
+    def _finished(self) -> None:
+        self.busy = False
         self.refresh_status()
+
+    def show_event(self, env: Envelope) -> None:
+        from agent.tui import clean_answer, describe
+        p, t = env.payload, env.type
+        if t == "tool.started":
+            self.say(describe(str(p.get("tool", "")), p.get("args") or {}), "tool")
+        elif t == "assistant.final":
+            self.say(clean_answer(env.message) or env.message)
+        elif t == "approval.requested":
+            title = sanitize(f"Approve: {env.message.removeprefix('approval needed: ')}?")
+            detail = sanitize(str(p.get("preview") or p.get("args") or ""))
+            aid = str(p.get("approval_id", ""))
+            self.push_screen(ApprovalModal(title, detail), lambda ok, a=aid: self._answer(a, ok))
+        elif t == "approval.resolved":
+            self.say("approved" if p.get("approved") else "declined", "tool")
+        elif t in ("warn", "error"):
+            self.say(f"{t}: {env.message}")
+        elif t == "task.state_changed":
+            steps = f" · {p['steps']} steps" if p.get("steps") else ""
+            self.say(f"result: {p.get('status', env.message)}{steps}", "tool")
+        self.refresh_status()
+
+    def _answer(self, approval_id: str, ok: bool | None) -> None:
+        try:
+            self.backend.answer(approval_id, "yes" if ok else "no")
+        except Exception as exc:  # stale/mismatched id: the core refuses it
+            self.say(f"approval not accepted: {exc}")
+
+    def on_unmount(self) -> None:
+        if self.busy:
+            self.backend.stop()  # never leave a task (or this process) waiting on an approval nobody can answer
+
+    def action_interrupt(self) -> None:
+        if self.busy:
+            self.backend.stop()
+            self.say("stopping…", "tool")
+        else:
+            self.notify("nothing is running (Ctrl+Q quits)")
 
     def slash(self, line: str) -> None:
         name, _, arg = line.partition(" ")
@@ -234,7 +298,19 @@ class OmniApp(App):
 
 
 def main(args=None) -> int:
-    OmniApp().run()
+    """`omni-agent tui --textual`: real core; with --fake, the preview backend."""
+    if args is None or getattr(args, "fake", False):
+        OmniApp().run()
+        return 0
+    from pathlib import Path
+
+    from agent.llm import resolve_model
+    from .service import CoreBackend
+    mode = "readonly" if args.readonly else ("auto" if args.yes else "ask")
+    model = args.model if args.provider != "ollama" else resolve_model(args.model)
+    backend = CoreBackend(model, str(Path(args.workspace).resolve()), mode, args.provider, args.base_url or "",
+                          args.num_ctx, args.max_steps)
+    OmniApp(backend, demo=False).run()
     return 0
 
 

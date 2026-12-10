@@ -36,8 +36,9 @@ def test_enter_submits_and_clears_composer():
     async def check(app, pilot):
         before = len(app.query(".msg"))
         await pilot.press(*"hello", "enter")
+        await app.workers.wait_for_complete()
         await pilot.pause()
-        assert len(app.query(".msg")) == before + 2
+        assert len(app.query(".msg")) == before + 3  # you, reply, result
         assert app.query_one(Composer).text == ""
     run(check)
 
@@ -176,12 +177,15 @@ def test_prompt_goes_through_backend():
     calls = []
 
     class Spy(FakeBackend):
-        def submit(self, text):
+        def run(self, text, emit):
+            from agent.tui_app.service import note
             calls.append(text)
-            return [("assistant", "spy reply")]
+            emit(note("assistant.final", "spy reply"))
 
     async def check(app, pilot):
         await send(app, pilot, "fix it")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
         assert last_text(app).endswith("spy reply")
     run_with(Spy(), check)
     assert calls == ["fix it"]
