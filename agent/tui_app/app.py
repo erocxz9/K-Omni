@@ -8,7 +8,10 @@ from textual.message import Message
 from textual.screen import ModalScreen
 from rich.markdown import Markdown
 from rich.text import Text
-from textual.widgets import Button, Footer, Header, Label, OptionList, Static, TextArea
+from textual.widgets import Button, Footer, Header, Label, OptionList, Static, Tab, Tabs, TextArea
+from textual.widgets.option_list import Option
+
+import time
 
 from . import fake
 from .events import Envelope, sanitize
@@ -121,7 +124,9 @@ class OmniApp(App):
     ENABLE_COMMAND_PALETTE = True
     COMMANDS = App.COMMANDS | {OmniCommands}
     CSS = """
-    #sidebar { width: 28; border-right: solid $primary-darken-2; padding: 0 1; }
+    #purpose { dock: top; }
+    #sessions { border: none; height: 1fr; background: transparent; }
+    #sidebar { width: 30; border-right: solid $primary-darken-2; padding: 0 1; }
     #sidebar.hidden { display: none; }
     .-narrow #sidebar { display: none; }
     .-narrow #sidebar.show { display: block; width: 100%; }
@@ -144,6 +149,15 @@ class OmniApp(App):
     #diffbox { max-height: 16; height: auto; margin-bottom: 1; }
     #diff { background: $panel; padding: 0 1; }
     #buttons { height: auto; }
+    .settings { width: 76; max-height: 90%; }
+    .settings VerticalScroll { height: auto; max-height: 30; }
+    .row { height: 3; align: left middle; }
+    .row Input { width: 12; }
+    #pet { height: 2; color: $accent; text-align: center; }
+    .pet { width: 70; }
+    #pet-face { text-align: center; color: $accent; text-style: bold; margin-bottom: 1; }
+    #pet-checks { margin: 1 0; }
+    .planned { color: $text-muted; text-style: italic; }
     """
     # Below 70 columns the sidebar hides by default; F2 still opens it.
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (70, "-wide")]
@@ -153,24 +167,31 @@ class OmniApp(App):
         Binding("f5", "models", "Model"),
         Binding("ctrl+s", "sessions", "Sessions"),
         Binding("ctrl+a", "approval", "Approval demo"),
+        Binding("f1", "pet", "Setup check"),
+        Binding("f3", "settings", "Settings"),
         Binding("f6", "next_theme", "Theme"),
         Binding("ctrl+c", "interrupt", "Stop task", priority=True),
         Binding("ctrl+q", "quit", "Quit"),
     ]
-    PALETTE = [("Toggle sidebar", "toggle_sidebar"), ("Pick model", "models"), ("Next theme", "next_theme"),
+    PALETTE = [("Pick model for me: fastest", "pick('fastest')"), ("Pick model for me: best", "pick('best')"),
+               ("Pick model for me: balanced", "pick('balanced')"), ("Settings", "settings"), ("Toggle sidebar", "toggle_sidebar"), ("Pick model", "models"), ("Next theme", "next_theme"),
                ("Pick session", "sessions"), ("Show approval demo", "approval"), ("Quit", "quit")]
 
     # Same command names as the classic TUI (agent/tui.py). Ones that need the live core say so (Phase 3).
     SLASH = {
         "/help": "list commands", "/model": "show or switch the model", "/models": "list models",
         "/mode": "approvals: ask | auto | readonly", "/chat": "chat mode (no tools)", "/task": "task mode",
-        "/status": "last result", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
+        "/status": "last result", "/new": "start a new session",
+        "/pick": "pick a model for me: /pick fastest | best | balanced", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
         "/theme": "colour theme: /theme nord (F6 cycles)",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }
 
-    def __init__(self, backend=None, demo: bool = True) -> None:
+    def __init__(self, backend=None, demo: bool = True, persist: bool = False) -> None:
         super().__init__()
+        from . import prefs
+        self.persist = persist                     # tests and the preview never write the config folder
+        self.prefs = prefs.load() if persist else prefs.Prefs()
         self.backend = backend or FakeBackend()
         self.demo = demo          # show the fake sample transcript and sidebar (preview only)
         self.busy = False
@@ -181,14 +202,12 @@ class OmniApp(App):
 
     def compose(self) -> ComposeResult:
         yield Header()
+        yield Tabs(Tab("⚙ Code", id="code"), Tab("💬 Chat", id="chat"), id="purpose")
         with Horizontal():
             with Vertical(id="sidebar"):
-                yield Label("Sessions", classes="head")
-                for mark, name, state in (fake.SESSIONS if self.demo else []):
-                    yield Label(f"{mark} {name} [{state}]", markup=False)
-                yield Label("Changed files", classes="head")
-                for f in (fake.CHANGED if self.demo else []):
-                    yield Label(f, markup=False)
+                yield Label("Sessions  (Ctrl+S)", classes="head")
+                yield OptionList(id="sessions")
+                yield Static("", id="pet")
             with Vertical():
                 with VerticalScroll(id="transcript"):
                     for role, text in (fake.TRANSCRIPT if self.demo else []):
@@ -229,19 +248,87 @@ class OmniApp(App):
         t.append(last, style=RESULT_STYLE.get(last.split(" ")[0], "dim"))
         return t
 
+    ICON = {"chat": "💬", "done": "✓", "needs_review": "!", "error": "✗", "stopped": "■", "running": "●",
+            "waiting": "?", "max_steps": "…", "interrupted": "■"}
+
+    def load_sessions(self) -> None:
+        try:
+            self.session_items = self.backend.sessions()
+        except Exception as exc:  # history unavailable: say so, keep working
+            self.session_items = []
+            self.notify(f"history unavailable: {exc}", severity="warning")
+        ol = self.screen_stack[0].query_one("#sessions", OptionList)
+        ol.clear_options()
+        ol.add_options([Option(Text(f"{self.ICON.get(i['status'], '·')} {i['title'][:40]}", no_wrap=True), id=str(n))
+                        for n, i in enumerate(self.session_items)])
+
+    @on(OptionList.OptionSelected, "#sessions")
+    def session_chosen(self, event: OptionList.OptionSelected) -> None:
+        self.open_session(self.session_items[int(event.option.id)])
+
+    def open_session(self, item: dict) -> None:
+        if self.busy:
+            self.notify("a task is running; stop it first (Ctrl+C)")
+            return
+        log = self.screen_stack[0].query_one("#transcript")
+        log.remove_children()
+        for env in self.backend.open(item):
+            self.show_event(env)
+        self._sync_tabs()
+        self.refresh_status()
+
+    def _sync_tabs(self) -> None:
+        tabs = self.screen_stack[0].query_one("#purpose", Tabs)
+        want = "chat" if self.backend.chat else "code"
+        if tabs.active != want:
+            self._syncing = True
+            tabs.active = want
+
+    @on(Tabs.TabActivated, "#purpose")
+    def purpose_changed(self, event: Tabs.TabActivated) -> None:
+        if getattr(self, "_syncing", False):
+            self._syncing = False
+            return
+        chat = event.tab.id == "chat"
+        if chat != self.backend.chat:
+            self.backend.chat = chat
+            self.backend.new()
+            self.refresh_status()
+
     def on_mount(self) -> None:
         self.query_one(Composer).focus()
+        if self.prefs.theme in self.available_themes:
+            self.theme = self.prefs.theme
+        self.session_items: list[dict] = []
+        self.load_sessions()
         if not self.demo:
             self.sub_title = f"{self.backend.workspace}"
-        self._bar = self.query_one("#activity", Static)   # main screen's bar (modals may be on top)
+        self._bar = self.query_one("#activity", Static)
+        self._pet = self.query_one("#pet", Static)
+        if self.persist and self.prefs.pet and not self.prefs.welcomed:
+            self.prefs.welcomed = True
+            self._save_prefs()
+            self.action_pet()   # main screen's bar (modals may be on top)
         self.set_interval(0.1, self._tick)
 
+    def action_pet(self) -> None:
+        from .pet import PetWelcome
+        self.push_screen(PetWelcome(self.backend, check=not self.demo))
+
     def _tick(self) -> None:
+        """10 Hz, but only touches widgets whose text actually changed."""
+        from .pet import face, mood_for
+        self._pet.display = self.prefs.pet
+        if self.prefs.pet:
+            mood = mood_for(str(self.backend.last_status), self.busy)
+            text = f"{face(mood, int(time.time() * 2))}\n{'on it…' if self.busy else ''}"
+            if text != getattr(self, "_pet_text", None):
+                self._pet_text = text
+                self._pet.update(text)
         bar = self._bar
         bar.set_class(self.busy, "on")
         if not self.busy:
             return
-        import time
         self.frame = (self.frame + 1) % len(SPIN)
         secs = int(time.time() - self.started)
         step = f" · step {self.step}" if self.step else ""
@@ -263,7 +350,6 @@ class OmniApp(App):
         if self.busy:
             self.say("a task is running; wait for it or press Ctrl+C to stop it")
             return
-        import time
         self.say(event.text, "user")
         self.busy, self.started, self.step, self.doing = True, time.time(), 0, ""
         self.run_backend(event.text)
@@ -280,11 +366,14 @@ class OmniApp(App):
     def _finished(self) -> None:
         self.busy = False
         self.refresh_status()
+        self.load_sessions()
 
     def show_event(self, env: Envelope) -> None:
         from agent.tui import clean_answer, describe
         p, t = env.payload, env.type
-        if t == "info" and env.message.startswith("step "):
+        if t == "user.message":
+            self.say(env.message, "user")
+        elif t == "info" and env.message.startswith("step "):
             self.step = int(env.message.split()[1].rstrip(":") or 0) if env.message.split()[1].rstrip(":").isdigit() else self.step
             self.doing = "asking the model"
         elif t == "tool.started":
@@ -317,6 +406,51 @@ class OmniApp(App):
     def on_unmount(self) -> None:
         if self.busy:
             self.backend.stop()  # never leave a task (or this process) waiting on an approval nobody can answer
+
+    def action_pick(self, goal: str) -> None:
+        self.pick_model(goal)
+
+    @work(thread=True, exclusive=True, group="pick")
+    def pick_model(self, goal: str) -> None:
+        from .models import GOALS, gather, rank
+        if goal not in GOALS:
+            self.call_from_thread(self.say, "goals: " + ", ".join(GOALS))
+            return
+        try:
+            infos, ram = gather(self.backend)
+        except Exception as exc:
+            self.call_from_thread(self.say, f"could not list models: {exc}", "warn")
+            return
+        ranked = rank(infos, goal, ram)
+        if not ranked:
+            self.call_from_thread(self.say, "no models installed — try: ollama pull qwen2.5-coder:1.5b", "warn")
+            return
+        labels = [f"{n}  —  {why}" for n, why in ranked]
+        self.call_from_thread(self.push_screen, Picker(f"Models for '{goal}' (best first)", labels),
+                              lambda l: l and self._set_model(l.split("  —  ")[0]))
+
+    def action_settings(self) -> None:
+        from .settings_screen import SettingsScreen
+        themes = [t for t in THEMES if t in self.available_themes]
+        self.push_screen(SettingsScreen(self.backend, self.theme, themes, self.prefs.pet), self._apply_settings)
+
+    def _apply_settings(self, v: dict | None) -> None:
+        if not v:
+            return
+        b = self.backend
+        b.mode, b.model = v["mode"], v["model"]
+        for k in ("num_ctx", "max_steps"):
+            if hasattr(b, k):
+                setattr(b, k, v[k])
+        self.theme, self.prefs.theme, self.prefs.pet = v["theme"], v["theme"], v["pet"]
+        self._save_prefs()
+        self.refresh_status()
+        self.notify("settings saved (autonomy and model apply to the next task)")
+
+    def _save_prefs(self) -> None:
+        if self.persist:
+            from . import prefs
+            prefs.save(self.prefs)
 
     def action_next_theme(self) -> None:
         names = [n for n in THEMES if n in self.available_themes]
@@ -351,7 +485,12 @@ class OmniApp(App):
             self.say(f"mode: {b.mode}")
         elif name in ("/chat", "/task"):
             b.chat = name == "/chat"
+            self._sync_tabs()
             self.say("chat mode: answers only, no file edits or commands" if b.chat else "task mode")
+        elif name == "/new":
+            b.new()
+            self.screen_stack[0].query_one("#transcript").remove_children()
+            self.say("new session", "tool")
         elif name == "/status":
             self.say(f"last result: {b.last_status}")
         elif name == "/clear":
@@ -359,6 +498,8 @@ class OmniApp(App):
         elif name == "/verbose":
             self.screen.toggle_class("quiet")
             self.say("tool lines " + ("hidden" if self.screen.has_class("quiet") else "shown"))
+        elif name == "/pick":
+            self.pick_model(arg or "balanced")
         elif name == "/theme":
             if arg and arg not in self.available_themes:
                 self.say("themes: " + ", ".join(sorted(self.available_themes)))
@@ -381,10 +522,16 @@ class OmniApp(App):
         if m:
             self.backend.model = m
             self.refresh_status()
+            self.notify(f"model: {m}")
 
     def action_sessions(self) -> None:
-        names = [n for _, n, _ in fake.SESSIONS]
-        self.push_screen(Picker("Sessions", names), lambda s: s and self.notify(f"Session: {s} (not opened)"))
+        self.load_sessions()
+        labels = [f"{self.ICON.get(i['status'], '·')} {i['title'][:60]}  #{n}" for n, i in enumerate(self.session_items)]
+        self.push_screen(Picker("Switch session", labels or ["(no sessions yet)"]), self._picked_session)
+
+    def _picked_session(self, label: str | None) -> None:
+        if label and "#" in label:
+            self.open_session(self.session_items[int(label.rsplit("#", 1)[1])])
 
     def action_approval(self) -> None:
         self.push_screen(ApprovalModal(), lambda ok: self.notify("Approved (demo)" if ok else "Declined (demo)"))
@@ -403,7 +550,7 @@ def main(args=None) -> int:
     model = args.model if args.provider != "ollama" else resolve_model(args.model)
     backend = CoreBackend(model, str(Path(args.workspace).resolve()), mode, args.provider, args.base_url or "",
                           args.num_ctx, args.max_steps)
-    OmniApp(backend, demo=False).run()
+    OmniApp(backend, demo=False, persist=True).run()
     return 0
 
 

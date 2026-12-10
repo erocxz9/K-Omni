@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import fake
-from .events import Adapter, Envelope
+from .events import TYPES, Adapter, Envelope  # noqa: F401
 
 MODES = ("ask", "auto", "readonly")  # same names as agent/tui.py
 FINISHED = ("done", "needs_review", "error", "max_steps", "stopped", "time_limit", "interrupted")
@@ -40,6 +40,15 @@ class FakeBackend:
         emit(note("assistant.final", f"(preview, fake {kind} backend: no model was called)"))
         self.last_status = "done (fake)"
         emit(note("task.state_changed", "done (fake)", status="done"))
+
+    def sessions(self) -> list[dict]:
+        return [{"kind": "task", "id": f"t{i}", "title": n, "status": st} for i, (_, n, st) in enumerate(fake.SESSIONS)]
+
+    def open(self, item: dict) -> list[Envelope]:
+        return [note("user.message", item["title"]), note("assistant.final", f"(fake history for {item['title']})")]
+
+    def new(self) -> None:
+        pass
 
     def answer(self, approval_id: str, answer: str) -> None:
         self.answers.append((approval_id, answer))
@@ -110,6 +119,29 @@ class CoreBackend:
             emit(note("error", f"{type(exc).__name__}: {exc}"))
             return
         emit(note("assistant.final", reply))
+
+    def sessions(self, limit: int = 50) -> list[dict]:
+        """Past and current tasks and saved chats, newest first (same history database as the GUI)."""
+        items = [{"kind": "task", "id": r["id"], "title": r["task"], "status": r["status"], "created": r["created"]}
+                 for r in self.manager.listing(limit)]
+        st = self.manager.store
+        if st is not None:
+            items += [{"kind": "chat", "id": c["id"], "title": c["title"] or "untitled chat", "status": "chat",
+                       "created": c["updated"] or c["created"] or 0} for c in st.conversations(limit=limit)]
+        return sorted(items, key=lambda x: x["created"] or 0, reverse=True)[:limit]
+
+    def open(self, item: dict) -> list[Envelope]:
+        """Switch to a past session and return its transcript. Chats continue; tasks are shown read-only."""
+        if item["kind"] == "chat":
+            self.chat, self.conversation = True, item["id"]
+            return [note("user.message" if m["role"] == "user" else "assistant.final", m["content"])
+                    for m in self.manager.store.messages(item["id"]) if m["role"] in ("user", "assistant")]
+        s = self.manager.get(item["id"])
+        self.chat, self.sid = False, item["id"]
+        return [note("user.message", s.task)] + Adapter(s.id).feed(s.events)
+
+    def new(self) -> None:
+        self.conversation, self.sid = "", ""
 
     def answer(self, approval_id: str, answer: str) -> None:
         self.manager.answer(self.sid, answer, approval_id)   # core validates id, single use, exact action

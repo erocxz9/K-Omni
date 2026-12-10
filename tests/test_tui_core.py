@@ -191,3 +191,24 @@ def test_quit_while_waiting_for_approval_stops_task(core):
         time.sleep(0.05)
     assert backend.manager.get(backend.sid).status == "stopped"
     assert (proj / "app.py").read_text() == "x = 1\n"
+
+
+def test_session_memory_lists_and_reopens_tasks_and_chats(core):
+    backend, proj, _ = core
+    Scripted.script = edit_script()
+    run_answering(backend, "yes")
+    task_id = backend.sid
+    backend.chat = True
+    Scripted.script = [ChatReply(content="hi there")]
+    backend.run("hello", lambda e: None)
+    chat_id = backend.conversation
+    items = backend.sessions()
+    kinds = {(i["kind"], i["id"]) for i in items}
+    assert ("task", task_id) in kinds and ("chat", chat_id) in kinds
+    backend.new()
+    replay = backend.open(next(i for i in items if i["id"] == chat_id))
+    assert backend.chat and backend.conversation == chat_id
+    assert [e.type for e in replay] == ["user.message", "assistant.final"] and "hi there" in replay[1].message
+    replay = backend.open(next(i for i in items if i["id"] == task_id))
+    assert not backend.chat and replay[0].message == "make x 2"
+    assert any(e.type == "tool.started" for e in replay)
