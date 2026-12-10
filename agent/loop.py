@@ -104,6 +104,11 @@ def project_overview(root, limit: int = 60) -> str:
     return "Project files" + more + ":\n" + "\n".join(files[:limit])
 
 
+def tests_ok(output: str, command: str) -> bool:
+    """A test run passed, or pytest found no tests at all (exit 5): nothing failed, so it is not a failure."""
+    return output.startswith("exit code 0") or (output.startswith("exit code 5") and "pytest" in command)
+
+
 class Agent:
     def __init__(self, llm: LLM, toolbox: Toolbox, mode: str = "ask", approver: Approver | None = None,
                  sink: EventSink = null_sink, max_steps: int = 25, system_extra: str = "",
@@ -308,7 +313,7 @@ class Agent:
                 if call.name == "run_command" and output.startswith("exit code"):
                     argv, _ = parse_command(str(call.arguments.get("command", "")))
                     if argv and is_test_command(argv):
-                        tests_failing = not output.startswith("exit code 0")
+                        tests_failing = not tests_ok(output, str(call.arguments.get("command", "")))
                 failed = output.startswith(("error:", "DENIED", "The user declined"))
                 invalid_streak = invalid_streak + 1 if output.startswith("error: invalid") or \
                     output.startswith("error: unknown tool") else 0

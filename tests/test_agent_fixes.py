@@ -66,7 +66,7 @@ def test_verifier_sends_model_back_when_tests_fail(tmp_path: Path) -> None:
 def test_verifier_gives_up_after_retries(tmp_path: Path) -> None:
     llm = Script([ChatReply(content="done")] * 4)
     result = Agent(llm, Toolbox(tmp_path), mode="auto", verifier=lambda: (False, "FAIL")).run("t")
-    assert result.status == "done"  # reported as done by the model; the benchmark check still grades it a fail
+    assert result.status == "needs_review"  # the model said done but the tests still fail: never report done
 
 
 def test_benchmark_records_agent_summary() -> None:

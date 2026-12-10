@@ -11,7 +11,7 @@ from agent.access import access_summary, rules as access_rules
 from agent.events import Event
 from agent.languages import detect, output_language_guidance
 from agent.llm import LLMCancelled
-from agent.loop import Agent, AgentResult, ApprovalRequest
+from agent.loop import Agent, AgentResult, ApprovalRequest, tests_ok
 from agent.settings import Settings, validate_workspace
 from agent.tools import Toolbox
 
@@ -418,7 +418,7 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
         if not toolbox.changed:
             return True, ""  # nothing edited (e.g. a question): nothing to verify
         out = toolbox.run("run_command", {"command": detected[0]["test_command"], "timeout": 300}).output
-        return out.startswith("exit code 0"), out
+        return tests_ok(out, detected[0]["test_command"]), out
     verify.command = detected[0]["test_command"]  # type: ignore[attr-defined]  # shown when asking for approval
     verify.needs_run = lambda: bool(toolbox.changed)  # type: ignore[attr-defined]
     return verify
