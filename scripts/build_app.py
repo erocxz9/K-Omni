@@ -60,6 +60,10 @@ def build_bundle(console: bool) -> Path:
         if (ROOT / src).exists():
             cmd += ["--add-data", f"{src}{SEP}{dst}"]
     cmd.append("omni_desktop.py")
+    if platform.system() == "Linux" and subprocess.run([uv, "run", "--frozen", "--python", PYTHON_VERSION, "python", "-c",
+                                                         "import gi"], cwd=str(ROOT), capture_output=True).returncode:
+        say("WARN", "no GTK bindings (gi) in the build Python: the Linux app will open in the browser, not its own "
+                    "window. A window needs PyGObject built against the system's GTK (gobject-introspection) libraries.")
     run(cmd, ROOT)
     out = ROOT / "dist" / "omni"
     if not out.exists():

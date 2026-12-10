@@ -136,6 +136,12 @@ class Agent:
         self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
 
+    def _write_where(self) -> str:
+        from agent import worktrees
+        if worktrees.owns(self.toolbox.root):   # isolated task (Phase 6a): the user's folder changes only on merge
+            return "changes files in this task's own copy of your project; your folder changes only if you merge"
+        return "changes files in your project folder"
+
     def _preimage(self, tool: str, args: dict[str, Any]) -> str:
         """SHA-256 of the file a write tool will change, "absent" if it does not exist yet (D-038)."""
         if tool not in ("write_file", "edit_file") or not args.get("path"):
@@ -211,7 +217,7 @@ class Agent:
             if decision.action == "ask":
                 req = self._request(name, args, preview.text, decision.reason, preimage)
                 self._emit("approval", f"approval needed: {name}", tool=name, args=args, preview=preview.text,
-                           reason=decision.reason or {"write": "changes files in your project folder",
+                           reason=decision.reason or {"write": self._write_where(),
                                                       "command": "runs a program on your computer"}.get(
                                spec["kind"], "needs your approval in Ask mode"),
                            approval_id=req.approval_id, action_hash=req.action_hash)

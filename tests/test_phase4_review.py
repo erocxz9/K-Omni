@@ -80,6 +80,9 @@ def test_review_shows_exact_diff_live_and_from_history(tmp_path):
     wait(s)
     live = {r["path"]: r["diff"] for r in mgr.review(s.id)}
     assert "-x = 1" in live["a.py"] and "+x = 2" in live["a.py"] and "+hi" in live["new.txt"]
+    end = time.time() + 20   # status turns "done" just before history is written; a slow runner can read too early
+    while not (mgr.store.session(s.id) or {}).get("finished") and time.time() < end:
+        time.sleep(0.02)
     fresh = SessionManager(client_factory=Scripted, store=Store(tmp_path / "h.db"))   # after a restart
     stored = {r["path"]: r["diff"] for r in fresh.review(s.id)}
     assert stored == live

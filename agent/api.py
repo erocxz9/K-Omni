@@ -135,7 +135,7 @@ def health() -> dict[str, Any]:
             "history": manager.history_status()}
 
 
-def recommend_model_size(ram: dict | None, card: dict | None) -> str:
+def recommend_model_size(ram: dict | None, card: dict | None, avx2: bool | None = None) -> str:
     """Plain advice on model size for this PC. No model names: those change and depend on the user's sources."""
     GB = 1024 ** 3
     ram_gb = (ram or {}).get("total_bytes", 0) / GB
@@ -148,6 +148,8 @@ def recommend_model_size(ram: dict | None, card: dict | None) -> str:
         size = "a 7-14B parameter model at 4-bit (5-9 GB download)"
     gpu = (f" Your GPU has {vram_gb:.0f} GB, so a model up to about {max(vram_gb - 1, 0):.0f} GB runs fastest."
            if vram_gb else " No NVIDIA GPU was found, so models run on the CPU: smaller is faster.")
+    if avx2 is False and not vram_gb:
+        gpu += " This CPU has no AVX2, so local models run several times slower: prefer a 1-3B model."
     return f"For {ram_gb:.0f} GB of RAM, start with {size}.{gpu}" if ram_gb else f"Start with {size}.{gpu}"
 
 
@@ -155,15 +157,15 @@ def recommend_model_size(ram: dict | None, card: dict | None) -> str:
 def setup() -> dict[str, Any]:
     """What the first-run wizard needs (OMNI-DESK-010). Users who already chose a model and folder skip it."""
     import platform
-    from agent.gpu import detect_disk, detect_gpu, detect_memory
+    from agent.gpu import detect_avx2, detect_disk, detect_gpu, detect_memory
     from agent.settings import config_dir
     s = settings_store.load()
     configured = bool(s.workspace) and (bool(s.model) or s.provider == "anthropic")
-    ram, card = detect_memory(), detect_gpu()
+    ram, card, avx2 = detect_memory(), detect_gpu(), detect_avx2()
     return {"needed": not s.setup_done and not configured, "settings": asdict(s),
             "hardware": {"os": f"{platform.system()} {platform.release()}", "ram": ram, "gpu": card,
-                         "disk": detect_disk(config_dir().parent)},
-            "ollama": ollama_admin.health(), "recommendation": recommend_model_size(ram, card)}
+                         "disk": detect_disk(config_dir().parent), "avx2": avx2},
+            "ollama": ollama_admin.health(), "recommendation": recommend_model_size(ram, card, avx2)}
 
 
 @router.get("/diagnostics")

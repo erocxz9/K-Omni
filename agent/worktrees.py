@@ -82,6 +82,9 @@ def merge(wt: str | Path, message: str, edited: list[str]) -> list[str]:
     except RuntimeError:
         _git(repo, "merge", "--abort", check=False)
         raise RuntimeError("the merge had conflicts and was cancelled; your folder is unchanged") from None
+    branch = _branch(wt)
+    _git(repo, "worktree", "remove", "--force", str(wt))   # merged: nothing is left in it (audit finding 7)
+    _git(repo, "branch", "-d", branch)                     # -d: git refuses if the branch were not merged
     return files
 
 
