@@ -1,5 +1,6 @@
 """Interactive terminal app: `omni-agent` with no subcommand. A prompt, streamed agent steps, inline approvals and
 slash commands. Standard library only; chat mode sends no tools, so chat never gets task permissions (B.3)."""
+import collections
 import json
 import os
 import re
@@ -47,6 +48,16 @@ class Style:
         colour = {"+": "32", "-": "31", "@": "36"}
         return "\n".join(self(colour[l[0]], l) if l[:1] in colour and not l.startswith(("+++", "---")) else l
                          for l in text.splitlines())
+
+
+ATTEMPT = {"edit_file": "Edit {path}", "write_file": "Write {path}", "read_file": "Read {path}",
+           "run_command": "Run {command}"}
+
+
+def attempt(tool: str, args: dict[str, Any]) -> str:
+    """The action as something about to happen or that did not happen ("Edit calc.py")."""
+    template = ATTEMPT.get(tool)
+    return template.format_map(collections.defaultdict(str, args)) if template else describe(tool, args)
 
 
 class Spinner:
@@ -98,6 +109,7 @@ TOOL_TEXT = re.compile(r'^\s*(</?tool_call>|\{\s*"(name|tool)"\s*:.*\}\s*(</tool
 
 def clean_answer(text: str) -> str:
     """The model's final answer without stray tool-call markup that small models sometimes leave in it."""
+    text = re.sub(r"<tool_response>.*?(</tool_response>|\Z)", "", text, flags=re.DOTALL)
     return "\n".join(l for l in text.strip().splitlines() if not TOOL_TEXT.match(l)).strip()
 
 
@@ -167,8 +179,10 @@ class Session:
             self._pending = None
             if event.data.get("ok"):
                 self.say(s("32", "⏺ ") + describe(tool, args))
+            elif msg.startswith("The user declined"):
+                self.say(s("33", "⏺ ") + attempt(tool, args) + s("2", " — declined"))
             else:
-                self.say(s("31", "⏺ ") + describe(tool, args))
+                self.say(s("31", "⏺ ") + attempt(tool, args) + s("31", " — failed"))
                 self.say(s("2", "  ⎿  ") + s("31", msg.replace("\n", " ")[:110]))
         elif event.kind == "warn" and not msg.startswith("tests still fail"):
             self.say(s("33", "⚠ ") + msg)
@@ -197,7 +211,7 @@ class Session:
     def approve(self, agent: Agent) -> Callable[[ApprovalRequest], bool]:
         def ask(req: ApprovalRequest) -> bool:
             s = self.s
-            self.say(s("1;33", "\n? ") + s("1", describe(req.tool, req.args)) + s("2", f"  — {req.reason}" if req.reason else ""))
+            self.say(s("1;33", "\n? ") + s("1", attempt(req.tool, req.args)) + s("2", f"  — {req.reason}" if req.reason else ""))
             body = req.preview or json.dumps(req.args, indent=2)
             for line in s.diff(body).splitlines()[:40]:
                 self.say(s("2", "  │ ") + line)

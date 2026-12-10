@@ -147,6 +147,18 @@ class SessionTests(unittest.TestCase):
         raw = 'Fixed it.\n{"name": "read_file", "arguments": {"path": "a"}}\n</tool_call>\nAll good.'
         self.assertEqual(clean_answer(raw), "Fixed it.\nAll good.")
 
+    def test_tool_response_blocks_are_dropped(self) -> None:
+        from agent.tui import clean_answer
+        raw = "<tool_response>\nThe user declined this action.\n</tool_response>\nI could not apply the fix."
+        self.assertEqual(clean_answer(raw), "I could not apply the fix.")
+
+    def test_declined_edit_is_not_shown_as_edited(self) -> None:
+        llm = Scripted([call("edit_file", path="calc.py", old_text="a - b", new_text="a + b"),
+                        ChatReply(content="Ok.")])
+        _, out = session(["fix it", "n"], llm)
+        self.assertIn("Edit calc.py — declined", out)
+        self.assertNotIn("Edited calc.py", out)
+
     def test_verbose_shows_internals(self) -> None:
         llm = Scripted([call("read_file", path="calc.py"), ChatReply(content="ok")])
         _, out = session(["/verbose", "fix it"], llm)
