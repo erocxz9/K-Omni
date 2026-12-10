@@ -113,3 +113,119 @@ def test_unicode_input_round_trips():
         await pilot.pause()
         assert "héllo ✓ 日本 🚀" in str(list(app.query(".msg.user"))[-1].render())
     run(check)
+
+
+# --- Phase 2: shell on a fake backend ---
+from agent.tui_app.service import FakeBackend  # noqa: E402
+
+
+def run_with(backend, coro_fn):
+    async def go():
+        app = OmniApp(backend)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await coro_fn(app, pilot)
+    asyncio.run(go())
+
+
+async def send(app, pilot, text):
+    app.post_message(Composer.Submitted(text))
+    await pilot.pause()
+
+
+def last_text(app):
+    return str(list(app.query(".msg"))[-1].render())
+
+
+def test_slash_names_match_classic_tui():
+    from agent.tui import COMMANDS
+    assert set(OmniApp.SLASH) == set(COMMANDS)
+
+
+def test_mode_model_chat_commands_change_backend_and_status():
+    b = FakeBackend()
+
+    async def check(app, pilot):
+        await send(app, pilot, "/mode auto")
+        await send(app, pilot, "/model qwen3:1.7b")
+        await send(app, pilot, "/chat")
+        status = str(app.query_one("#status").render())
+        assert "AUTO" in status and "qwen3:1.7b" in status and "chat" in status
+    run_with(b, check)
+    assert (b.mode, b.model, b.chat) == ("auto", "qwen3:1.7b", True)
+
+
+def test_bad_mode_is_rejected():
+    b = FakeBackend()
+
+    async def check(app, pilot):
+        await send(app, pilot, "/mode yolo")
+    run_with(b, check)
+    assert b.mode == "ask"
+
+
+def test_unknown_and_unwired_commands_say_so():
+    async def check(app, pilot):
+        await send(app, pilot, "/nope")
+        assert "unknown command" in last_text(app)
+        await send(app, pilot, "/gui")
+        assert "not wired" in last_text(app)
+    run_with(FakeBackend(), check)
+
+
+def test_prompt_goes_through_backend():
+    calls = []
+
+    class Spy(FakeBackend):
+        def submit(self, text):
+            calls.append(text)
+            return [("assistant", "spy reply")]
+
+    async def check(app, pilot):
+        await send(app, pilot, "fix it")
+        assert last_text(app).endswith("spy reply")
+    run_with(Spy(), check)
+    assert calls == ["fix it"]
+
+
+def test_clear_and_verbose():
+    async def check(app, pilot):
+        await send(app, pilot, "/verbose")
+        assert app.screen.has_class("quiet")
+        assert all(t.region.area == 0 for t in app.query(".msg.tool"))
+        await send(app, pilot, "/clear")
+        assert len(app.query(".msg")) == 0
+    run_with(FakeBackend(), check)
+
+
+def test_model_picker_sets_backend_model():
+    b = FakeBackend()
+
+    async def check(app, pilot):
+        await pilot.press("f5")
+        await pilot.pause()
+        await pilot.press("down", "enter")
+        await pilot.pause()
+    run_with(b, check)
+    assert b.model == b.models[1]
+
+
+def test_cli_textual_flag_falls_back_without_textual(monkeypatch):
+    import builtins
+    import agent.cli as cli
+    import agent.tui as classic
+    real_import = builtins.__import__
+
+    def no_textual(name, *a, **kw):
+        if name.startswith("agent.tui_app"):
+            raise ImportError("no textual")
+        return real_import(name, *a, **kw)
+    monkeypatch.setattr(builtins, "__import__", no_textual)
+    monkeypatch.setattr(classic, "main", lambda args: 7)
+    assert cli.main(["tui", "--textual"]) == 7
+
+
+def test_cli_textual_flag_opens_textual_app(monkeypatch):
+    import agent.cli as cli
+    import agent.tui_app.app as tapp
+    monkeypatch.setattr(tapp, "main", lambda args: 5)
+    assert cli.main(["tui", "--textual"]) == 5

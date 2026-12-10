@@ -138,6 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("-w", "--workspace", default=os.environ.get("OMNI_CWD", "."), help="project folder")
     t.add_argument("--provider", default="ollama", help="provider preset: ollama, lmstudio, llamacpp, openai, ...")
     t.add_argument("--base-url", help="override the provider's address")
+    t.add_argument("--textual", action="store_true",
+                   help="preview the full-screen Textual app (fake backend; needs the 'tui' extra)")
     return parser
 
 
@@ -151,6 +153,12 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     from agent import tui
     handlers = {"check": cmd_check, "demo": cmd_demo, "run": cmd_run, "tui": tui.main}
+    if args.command == "tui" and args.textual:
+        try:
+            from agent.tui_app.app import main as textual_main
+            handlers["tui"] = textual_main
+        except ImportError:
+            say("WARN", "Textual is not installed (uv sync --extra tui); opening the classic terminal app")
     try:
         return handlers[args.command](args)
     except KeyboardInterrupt:

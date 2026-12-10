@@ -1,4 +1,4 @@
-"""OMNI Textual workbench — Phase 1 prototype. Static layout with fake data; runs no agent."""
+"""OMNI Textual workbench — Phase 2 shell. Talks to a backend (fake for now); runs no agent itself."""
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -9,6 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Label, OptionList, Static, TextArea
 
 from . import fake
+from .service import MODES, FakeBackend
 
 LABEL = {"user": "You", "assistant": "OMNI", "tool": "Tool"}
 
@@ -89,7 +90,7 @@ class OmniCommands(Provider):
 
 class OmniApp(App):
     TITLE = "OMNI"
-    SUB_TITLE = "prototype · fake data"
+    SUB_TITLE = "preview · fake backend"
     COMMANDS = App.COMMANDS | {OmniCommands}
     CSS = """
     #sidebar { width: 28; border-right: solid $primary-darken-2; padding: 0 1; }
@@ -101,6 +102,7 @@ class OmniApp(App):
     .msg { margin-bottom: 1; }
     .user { color: $text; text-style: bold; }
     .tool { color: $text-muted; }
+    Screen.quiet .tool { display: none; }
     #composer { height: 4; border: round $primary; }
     #status { height: 1; background: $panel; padding: 0 1; }
     #dialog { width: 64; height: auto; border: thick $primary; background: $surface; padding: 1 2; }
@@ -122,6 +124,18 @@ class OmniApp(App):
     PALETTE = [("Toggle sidebar", "toggle_sidebar"), ("Pick model", "models"),
                ("Pick session", "sessions"), ("Show approval demo", "approval"), ("Quit", "quit")]
 
+    # Same command names as the classic TUI (agent/tui.py). Ones that need the live core say so (Phase 3).
+    SLASH = {
+        "/help": "list commands", "/model": "show or switch the model", "/models": "list models",
+        "/mode": "approvals: ask | auto | readonly", "/chat": "chat mode (no tools)", "/task": "task mode",
+        "/status": "last result", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
+        "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
+    }
+
+    def __init__(self, backend=None) -> None:
+        super().__init__()
+        self.backend = backend or FakeBackend()
+
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal():
@@ -137,7 +151,7 @@ class OmniApp(App):
                     for role, text in fake.TRANSCRIPT:
                         yield self._msg(role, text)
                 yield Composer(id="composer")
-        yield Static(fake.STATUS, id="status")
+        yield Static(self.backend.status_line(), id="status", markup=False)
         yield Footer()
 
     @staticmethod
@@ -147,18 +161,69 @@ class OmniApp(App):
     def on_mount(self) -> None:
         self.query_one(Composer).focus()
 
+    def say(self, text: str, role: str = "assistant") -> None:
+        log = self.query_one("#transcript")
+        log.mount(self._msg(role, text))
+        log.scroll_end(animate=False)
+
+    def refresh_status(self) -> None:
+        self.query_one("#status", Static).update(self.backend.status_line())
+
     @on(Composer.Submitted)
     def submitted(self, event: Composer.Submitted) -> None:
-        log = self.query_one("#transcript")
-        log.mount(self._msg("user", event.text))
-        log.mount(self._msg("assistant", "(prototype: no agent is connected)"))
-        log.scroll_end(animate=False)
+        if event.text.startswith("/"):
+            self.slash(event.text)
+            return
+        self.say(event.text, "user")
+        for role, text in self.backend.submit(event.text):
+            self.say(text, role)
+        self.refresh_status()
+
+    def slash(self, line: str) -> None:
+        name, _, arg = line.partition(" ")
+        arg, b = arg.strip(), self.backend
+        if name not in self.SLASH:
+            self.say(f"unknown command {name}; try /help")
+        elif name == "/help":
+            self.say("\n".join(f"{n}  {t or '(classic TUI only for now)'}" for n, t in self.SLASH.items()))
+        elif name == "/model":
+            if arg:
+                b.model = arg
+            self.say(f"model: {b.model}")
+        elif name == "/models":
+            self.say("\n".join(("* " if m == b.model else "  ") + m for m in b.models))
+        elif name == "/mode":
+            if arg in MODES:
+                b.mode = arg
+            elif arg:
+                self.say(f"modes: {', '.join(MODES)}")
+            self.say(f"mode: {b.mode}")
+        elif name in ("/chat", "/task"):
+            b.chat = name == "/chat"
+            self.say("chat mode: answers only, no file edits or commands" if b.chat else "task mode")
+        elif name == "/status":
+            self.say(f"last result: {b.last_status}")
+        elif name == "/clear":
+            self.query_one("#transcript").remove_children()
+        elif name == "/verbose":
+            self.screen.toggle_class("quiet")
+            self.say("tool lines " + ("hidden" if self.screen.has_class("quiet") else "shown"))
+        elif name == "/quit":
+            self.exit()
+        else:
+            self.say(f"{name} is not wired to the core yet; use `omni tui` (classic) for it")
+        self.refresh_status()
 
     def action_toggle_sidebar(self) -> None:
         self.query_one("#sidebar").toggle_class("show" if self.screen.has_class("-narrow") else "hidden")
 
     def action_models(self) -> None:
-        self.push_screen(Picker("Model", fake.MODELS), lambda m: m and self.notify(f"Model: {m} (not applied)"))
+        self.push_screen(Picker("Model", self.backend.models), self._set_model)
+
+    def _set_model(self, m: str | None) -> None:
+        if m:
+            self.backend.model = m
+            self.refresh_status()
 
     def action_sessions(self) -> None:
         names = [n for _, n, _ in fake.SESSIONS]
@@ -168,8 +233,9 @@ class OmniApp(App):
         self.push_screen(ApprovalModal(), lambda ok: self.notify("Approved (demo)" if ok else "Declined (demo)"))
 
 
-def main() -> None:
+def main(args=None) -> int:
     OmniApp().run()
+    return 0
 
 
 if __name__ == "__main__":
