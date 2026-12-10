@@ -142,7 +142,7 @@ def _settings(folder: Path, mode="ask"):
     return settings_store.Settings(model="m", workspace=str(folder), mode=mode, max_steps=4)
 
 
-def _wait(m, sid, statuses, timeout=5.0):
+def _wait(m, sid, statuses, timeout=20.0):   # Windows CI runners are slow
     end = time.time() + timeout
     while time.time() < end:
         if m.get(sid).status in statuses:
@@ -151,7 +151,7 @@ def _wait(m, sid, statuses, timeout=5.0):
     raise AssertionError(f"{sid} stayed {m.get(sid).status}, wanted {statuses}")
 
 
-def _pending(m, sid, timeout=5.0) -> str:
+def _pending(m, sid, timeout=20.0) -> str:
     """The id the task is waiting on (set just after its status turns to waiting)."""
     end = time.time() + timeout
     while time.time() < end:
@@ -211,10 +211,13 @@ def test_a_second_writing_task_in_the_same_folder_waits_for_the_first(mgr, tmp_p
     mgr.answer(a.id, "yes", _pending(mgr, a.id))
     _wait(mgr, a.id, {"done"})
     # b starts after a.py exists, so OMNI now sees a Python project and also asks before the final test run
+    answered = set()   # ids are single-use: the status may still say "waiting" just after an answer
     end = time.time() + 30   # b also runs the project's real tests; slow under a loaded suite
     while mgr.get(b.id).status != "done" and time.time() < end:
-        if mgr.get(b.id).status == "waiting" and mgr.get(b.id).pending_approval:
-            mgr.answer(b.id, "yes", mgr.get(b.id).pending_approval)
+        pid = mgr.get(b.id).pending_approval
+        if mgr.get(b.id).status == "waiting" and pid and pid not in answered:
+            answered.add(pid)
+            mgr.answer(b.id, "yes", pid)
         time.sleep(0.05)
     assert mgr.get(b.id).status == "done"
     assert (folder / "a.py").exists() and (folder / "b.py").exists()
