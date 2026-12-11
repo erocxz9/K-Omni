@@ -41,6 +41,7 @@ def check_local_request(host_header: str | None, token_header: str | None) -> tu
 
 
 SESSION_START_PATH = "/api/agent/session/start"
+NO_SESSION_PATHS = (SESSION_START_PATH, "/api/agent/session/attach")
 
 
 def require_local_client(request: Request) -> None:
@@ -50,7 +51,7 @@ def require_local_client(request: Request) -> None:
     refused = check_local_request(request.headers.get("host"), request.headers.get("x-omni-token"))
     if refused:
         raise HTTPException(*refused)
-    if request.url.path.rstrip("/") != SESSION_START_PATH:
+    if request.url.path.rstrip("/") not in NO_SESSION_PATHS:
         if not session_auth.sessions.check(request.cookies.get(session_auth.COOKIE)):
             raise HTTPException(401, "no OMNI session: open OMNI from its launcher")
     if request.method not in ("GET", "HEAD") and request.headers.get(session_auth.REQUEST_HEADER) != "1":
@@ -116,6 +117,25 @@ def session_start(body: SessionStartIn) -> JSONResponse:
     if sid is None:
         raise HTTPException(401, "launch code is invalid, used or expired: open OMNI from its launcher")
     return JSONResponse({"ok": True}, headers={"set-cookie": session_auth.cookie_header(sid)})
+
+
+class SessionAttachIn(BaseModel):
+    key: str = Field("", max_length=200)
+
+
+@router.post("/session/attach")
+def session_attach(body: SessionAttachIn) -> dict[str, str]:
+    """A new app window attaches to the running core (R3): the per-user attach key buys one launch code."""
+    code = session_auth.sessions.attach(body.key)
+    store = manager.store   # None only when history could not open: the window must still open to restore it
+    if store is not None:
+        try:
+            store.audit("", "desktop_attach", "desktop", "allow" if code else "deny", {})
+        except Exception:
+            raise HTTPException(503, "the audit log could not record this attach, so it was refused") from None
+    if code is None:
+        raise HTTPException(401, "attach key is wrong: start OMNI from its launcher")
+    return {"code": code}
 
 
 @router.post("/session/end")
@@ -304,6 +324,19 @@ def gpu_plan(model: str, num_ctx: int = 0) -> dict[str, Any]:
 def capabilities() -> dict[str, Any]:
     from agent import desktop_bridge
     return desktop_bridge.capabilities()
+
+
+@router.post("/quit")
+def quit_core() -> dict[str, bool]:
+    """Stop the background core (R3). Refused while a task is unfinished: stop it first, so no work is lost silently."""
+    from agent import desktop_bridge
+    if any(s.status in UNFINISHED for s in manager.sessions.values()):
+        raise HTTPException(409, "a task is still running; stop it before quitting OMNI")
+    try:
+        desktop_bridge.request_quit()
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {"ok": True}
 
 
 @router.post("/pick-folder")

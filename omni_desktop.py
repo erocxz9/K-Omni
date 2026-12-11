@@ -8,7 +8,9 @@ Security matches the development setup (scripts/start.py + the Next proxy):
 * the browser calls /api/<path>; this server checks the request is loopback and same-origin, then forwards it
   to /api/agent/<path> with the token added. The token itself never reaches the page.
 
-Usage: omni [--port 0] [--no-window] [--check]
+Usage: omni [--port 0] [--no-window] [--check] [--core]
+
+`--core` (R3): run only the core (UI + agent API) with no window, one per user, so tasks outlive the window.
 """
 import argparse
 import os
@@ -155,6 +157,151 @@ def serve(port: int, token: str):
     raise RuntimeError("OMNI server did not start")
 
 
+def core_lock():
+    from agent.proclock import FileLock, lock_dir
+    return FileLock(lambda: lock_dir() / "core.lock")
+
+
+def core_info_path() -> Path:
+    from agent.proclock import lock_dir
+    return lock_dir() / "core.json"
+
+
+def window_lock():
+    """Held by each open app window for its lifetime (the OS frees it if the window crashes); the core stays up while
+    any is held."""
+    from agent.proclock import FileLock, lock_dir
+    return FileLock(lambda: lock_dir() / f"window-{os.getpid()}.lock")
+
+
+def windows_open() -> int:
+    from agent.proclock import FileLock, lock_dir
+    count = 0
+    for path in lock_dir().glob("window-*.lock"):
+        probe = FileLock(lambda p=path: p)
+        if probe.try_acquire():   # nobody holds it: that window is gone
+            probe.release()
+            path.unlink(missing_ok=True)
+        else:
+            count += 1
+    return count
+
+
+def core_busy() -> bool:
+    """A window is open or a task is unfinished: the core must keep running."""
+    from agent import api
+    from agent.store import UNFINISHED
+    return windows_open() > 0 or any(s.status in UNFINISHED for s in api.manager.sessions.values())
+
+
+def core_key_path() -> Path:
+    """The per-user attach key (R3, owner decision): readable only by this user. A window that can read it may attach."""
+    from agent.proclock import lock_dir
+    return lock_dir() / "core.key"
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.unlink(missing_ok=True)   # O_EXCL after unlink: never write through a planted file or link
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # Windows: the per-user config folder's ACL
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def running_core() -> dict | None:
+    """The running core's port and pid, or None. The OS lock decides, not the file, so a crashed core never counts.
+    {} means a core holds the lock but has not written its port yet."""
+    import json
+    lock = core_lock()
+    if lock.try_acquire():
+        lock.release()
+        return None
+    try:
+        return json.loads(core_info_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def run_core(port: int) -> int:
+    """Serve the UI and agent API with no window until stopped. Only the port and pid are written to disk."""
+    import json
+    lock = core_lock()
+    if not lock.try_acquire():
+        info = running_core() or {}
+        print(f"[ERR] an OMNI core is already running (port {info.get('port', '?')})", file=sys.stderr, flush=True)
+        return 2
+    try:
+        core_info_path().unlink(missing_ok=True)   # a crashed core leaves its file: never point readers at it
+        port = port or free_port()
+        server, thread = serve(port, secrets.token_urlsafe(32))
+        from agent import session_auth
+        key = secrets.token_urlsafe(32)
+        session_auth.sessions.set_attach_key(key)
+        _write_private(core_key_path(), key)       # before core.json: a reader that sees the port finds the key
+        core_info_path().write_text(json.dumps({"port": port, "pid": os.getpid(), "started": time.time()}),
+                                    encoding="utf-8")
+        print(f"[OK] OMNI core running at http://127.0.0.1:{port}", flush=True)
+        from agent import desktop_bridge
+        quit_now = threading.Event()
+        desktop_bridge.set_quit(quit_now.set)
+        idle_limit, last_busy = float(os.environ.get("OMNI_CORE_IDLE_SECONDS", "600")), time.time()
+        try:
+            while thread.is_alive() and not quit_now.is_set():
+                thread.join(1)
+                if core_busy():
+                    last_busy = time.time()
+                elif idle_limit > 0 and time.time() - last_busy > idle_limit:
+                    print("[INFO] no window and no running task: the core stops", flush=True)
+                    break
+        except KeyboardInterrupt:
+            pass
+        desktop_bridge.set_quit(None)
+        server.should_exit = True
+        thread.join(10)
+    finally:
+        core_info_path().unlink(missing_ok=True)
+        core_key_path().unlink(missing_ok=True)
+        lock.release()
+    return 0
+
+
+def attach_url(info: dict) -> str:
+    """Trade the per-user key for a one-time launch code; the window opens this URL like a fresh launch."""
+    import json
+    import urllib.request
+    port = info["port"]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/session/attach",
+                                 data=json.dumps({"key": core_key_path().read_text(encoding="utf-8")}).encode(),
+                                 headers={"content-type": "application/json", "x-omni-request": "1"})
+    code = json.loads(urllib.request.urlopen(req, timeout=10).read())["code"]
+    return f"http://127.0.0.1:{port}/?launch={code}"
+
+
+def start_core_process(env: dict | None = None) -> None:
+    """Start a core in the background, detached from this window, so it outlives the window."""
+    import subprocess
+    from agent.settings import config_dir
+    cmd = [sys.executable, "--core"] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve()), "--core"]
+    detach = ({"creationflags": 0x00000008 | 0x00000200} if os.name == "nt"   # DETACHED_PROCESS | NEW_PROCESS_GROUP
+              else {"start_new_session": True})
+    config_dir().mkdir(parents=True, exist_ok=True)
+    with open(config_dir() / "core.log", "ab") as log:
+        subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True,
+                         cwd=str(Path(__file__).resolve().parent), **detach)
+
+
+def core_url(env: dict | None = None, timeout: float = 60.0) -> str:
+    """The URL for a new app window: attach to the running core, starting one first if none runs."""
+    if running_core() is None:
+        start_core_process(env)
+    end = time.time() + timeout
+    while time.time() < end:
+        info = running_core()
+        if info and info.get("port") and core_key_path().is_file():
+            return attach_url(info)
+        time.sleep(0.1)
+    raise RuntimeError("the OMNI core did not start; see core.log in the OMNI config folder")
+
+
 WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
 WEBVIEW2_KEYS = (  # Evergreen runtime registration (machine-wide 64/32-bit, per-user)
     (r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "HKLM"),
@@ -210,11 +357,25 @@ def window_folder_picker(window):
     return pick
 
 
+STARTING_HTML = ("<body style='font-family:sans-serif;display:flex;align-items:center;justify-content:center;"
+                 "height:90vh;color:#555'><p>Starting OMNI…</p></body>")
+
+
+class NativeApi:
+    """What the page may call in the app window (window.pywebview.api): only the folder dialog. pywebview does not
+    expose names starting with "_", so the window object itself stays out of the page's reach."""
+
+    def pick_folder(self, start: str = "") -> str | None:
+        from agent import desktop_bridge
+        return desktop_bridge.pick_folder(str(start or ""))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="omni", description="OMNI local coding agent")
     ap.add_argument("--port", type=int, default=int(os.environ.get("OMNI_PORT", "0")), help="0 = pick a free port")
     ap.add_argument("--no-window", action="store_true", help="open in the default browser instead of an app window")
     ap.add_argument("--check", action="store_true", help="start, verify the UI and API answer, then exit")
+    ap.add_argument("--core", action="store_true", help="run only the core (no window), one per user")
     if sys.stdout is None or sys.stderr is None:  # windowed build (no console): log to the config folder
         from agent.settings import config_dir
         config_dir().mkdir(parents=True, exist_ok=True)
@@ -222,13 +383,15 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
     args = ap.parse_args(argv)
+    if args.core:
+        return run_core(args.port)
     if not (ui_dir() / "index.html").exists():
         print(f"[ERR] UI files missing at {ui_dir()}; build them with: OMNI_EXPORT=1 npm run build", file=sys.stderr)
         return 1
-    port = args.port or free_port()
-    server, _ = serve(port, secrets.token_urlsafe(32))
-    url = f"http://127.0.0.1:{port}"
     if args.check:
+        port = args.port or free_port()
+        server, _ = serve(port, secrets.token_urlsafe(32))
+        url = f"http://127.0.0.1:{port}"
         import json
         import urllib.request
         page = urllib.request.urlopen(url + "/", timeout=10).read()
@@ -241,7 +404,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": b"<html" in page.lower(), "ollama": health.get("ollama")}, default=str))
         server.should_exit = True
         return 0
-    print(f"[OK] OMNI is running at {url}", flush=True)
+    presence = window_lock()
+    presence.try_acquire()   # tells the core a window is open (one per process, so this always succeeds)
     try:
         if args.no_window:
             raise ImportError("window disabled")
@@ -250,22 +414,38 @@ def main(argv: list[str] | None = None) -> int:
         import webview  # type: ignore[import-not-found]
 
         from agent import desktop_bridge
-        window = webview.create_window("OMNI", launch_url(port), width=1280, height=840, min_size=(820, 560))
+        window = webview.create_window("OMNI", html=STARTING_HTML, width=1280, height=840, min_size=(820, 560),
+                                       js_api=NativeApi())
         desktop_bridge.set_folder_picker(window_folder_picker(window))
-        webview.start()
+
+        def load() -> None:   # the window shows "Starting OMNI" until the core answers (R3 readiness screen)
+            import html
+            try:
+                window.load_url(core_url())   # attach to the running core, or start one; it outlives this window
+            except Exception as exc:
+                window.load_html(f"<body style='font-family:sans-serif;padding:2em'><h3>OMNI could not start</h3>"
+                                 f"<p>{html.escape(str(exc))}</p></body>")
+        webview.start(load)
         desktop_bridge.set_folder_picker(None)
     except Exception as exc:  # no pywebview / no GUI backend: use the browser
         if not args.no_window:
             print(f"[WARN] app window unavailable ({exc}); opening the browser", flush=True)
             explain_missing_window(str(exc))
-        webbrowser.open(launch_url(port))
-        print("[INFO] press Ctrl+C to stop OMNI", flush=True)
+        try:
+            url = core_url()
+        except Exception as err:
+            print(f"[ERR] {err}", file=sys.stderr, flush=True)
+            return 1
+        print(f"[OK] OMNI is running at {url.split('/?')[0]}", flush=True)
+        webbrowser.open(url)
+        print("[INFO] press Ctrl+C when you are done; running tasks continue in the background", flush=True)
         try:
             while True:
-                time.sleep(3600)
+                time.sleep(3600)   # holds the window lock, so the core stays up while the browser tab is in use
         except KeyboardInterrupt:
             pass
-    server.should_exit = True
+    finally:
+        presence.release()
     return 0
 
 
