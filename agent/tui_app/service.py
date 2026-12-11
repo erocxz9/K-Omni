@@ -16,7 +16,7 @@ from . import fake
 from .events import TYPES, Adapter, Envelope  # noqa: F401
 
 MODES = ("ask", "auto", "readonly")  # same names as agent/tui.py
-FINISHED = ("done", "needs_review", "error", "max_steps", "stopped", "time_limit", "interrupted")
+from agent.store import TERMINAL as FINISHED, UNFINISHED   # the core's one state list (R1)
 Emit = Callable[[Envelope], None]
 
 
@@ -182,7 +182,7 @@ class CoreBackend:
 
     def access(self) -> dict:
         """What a task can do: the running task's own access (updated by Always); otherwise the next task's."""
-        if self.sid and self.manager.get(self.sid).status in ("queued", "running", "waiting"):
+        if self.sid and self.manager.get(self.sid).status in UNFINISHED:
             a = self.manager.get(self.sid).access
             if a:
                 return a

@@ -13,6 +13,7 @@ from agent.languages import detect, output_language_guidance
 from agent.llm import LLMCancelled
 from agent.loop import Agent, AgentResult, ApprovalRequest, tests_ok
 from agent.settings import Settings, validate_workspace
+from agent.store import UNFINISHED
 from agent.tools import Toolbox
 
 APPROVAL_TIMEOUT_S = 1800
@@ -62,7 +63,7 @@ class Session:
 
     def wait_events(self, after: int, timeout: float) -> list[dict[str, Any]]:
         with self._cond:
-            if len(self.events) <= after and self.status in ("queued", "running", "waiting"):
+            if len(self.events) <= after and self.status in UNFINISHED:
                 self._cond.wait(timeout)
             return self.events[after:]
 
@@ -469,7 +470,7 @@ class SessionManager:
         s = self.get(sid)
         if not worktrees.owns(s.workspace):
             raise ValueError("this task has no worktree: it ran in your folder, or it was already merged or discarded")
-        if s.status in ("queued", "running", "waiting"):
+        if s.status in UNFINISHED:
             raise ValueError("stop the task first")
         return s
 
@@ -516,7 +517,7 @@ class SessionManager:
 
     def undo(self, sid: str) -> list[str]:
         s = self.get(sid)
-        if s.status in ("queued", "running", "waiting"):
+        if s.status in UNFINISHED:
             raise ValueError("stop the session before undoing its changes")
         if s.toolbox is None and s.stored:
             raise ValueError("one-click undo is only available while OMNI is still open after the task; the original "

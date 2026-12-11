@@ -58,7 +58,7 @@ def build_client(args: argparse.Namespace) -> OllamaClient:
 def run_task(args: argparse.Namespace, workspace: Path, task: str) -> int:
     """Runs through SessionManager (CoreBackend): same policy, approvals, audit log, history, model lock and write
     lease as the desktop app. --yes is Auto mode inside the core, never a bypass."""
-    from agent.tui_app.events import to_event
+    from agent.events import to_event
     from agent.tui_app.service import CoreBackend
     mode = "readonly" if args.readonly else ("auto" if args.yes else "ask")
     backend = CoreBackend(resolve_model(args.model), str(workspace.resolve()), mode, num_ctx=args.num_ctx,
