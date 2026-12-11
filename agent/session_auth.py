@@ -36,6 +36,17 @@ class SessionStore:
         self._lock = threading.Lock()
         self._codes: dict[str, float] = {}               # hash(code) -> issued at
         self._sessions: dict[str, tuple[float, float]] = {}  # hash(id) -> (created, last used)
+        self._attach = ""   # hash of the core's per-user attach key (R3); "" = attaching is off
+
+    def set_attach_key(self, key: str) -> None:
+        self._attach = _digest(key) if len(key) >= 32 else ""
+
+    def attach(self, key: str) -> str | None:
+        """A new app window proves it can read the user's core.key file and gets a fresh launch code (R3, owner
+        decision 2026-12-11: any program running as this user could do the same)."""
+        if not (self._attach and key and hmac.compare_digest(_digest(key), self._attach)):
+            return None
+        return self.issue_launch_code()
 
     @classmethod
     def from_environment(cls) -> "SessionStore":

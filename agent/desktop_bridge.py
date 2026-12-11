@@ -3,12 +3,24 @@ import threading
 from typing import Callable
 
 _folder_picker: Callable[[str], str | None] | None = None
+_quit: Callable[[], None] | None = None   # set by the core process (R3): stops it after the current request
 _lock = threading.Lock()  # one dialog at a time
 
 
 def set_folder_picker(fn: Callable[[str], str | None] | None) -> None:
     global _folder_picker
     _folder_picker = fn
+
+
+def set_quit(fn: Callable[[], None] | None) -> None:
+    global _quit
+    _quit = fn
+
+
+def request_quit() -> None:
+    if _quit is None:
+        raise RuntimeError("Quit is only available when OMNI runs as a core")
+    _quit()
 
 
 def capabilities() -> dict[str, bool]:
