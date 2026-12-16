@@ -157,6 +157,22 @@ export function ensureSession(): Promise<void> {
   return sessionReady;
 }
 
+/** The app window's own bridge (R3): the window, not the core, shows the folder dialog. Null in a plain browser. */
+type NativeApi = { pick_folder: (start: string) => Promise<string | null> };
+let nativeReady: Promise<NativeApi | null> | null = null;
+function nativeApi(): Promise<NativeApi | null> {
+  if (!nativeReady) {
+    nativeReady = new Promise((resolve) => {
+      if (typeof window === "undefined") return resolve(null);
+      const w = window as unknown as { pywebview?: { api?: NativeApi } };
+      if (w.pywebview?.api?.pick_folder) return resolve(w.pywebview.api);
+      const timer = setTimeout(() => resolve(null), 1500);   // a plain browser never sends pywebviewready
+      window.addEventListener("pywebviewready", () => { clearTimeout(timer); resolve(w.pywebview?.api ?? null); }, { once: true });
+    });
+  }
+  return nativeReady;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   await ensureSession();
   const res = await fetch(`/api/${path}`, {
@@ -205,8 +221,13 @@ export const api = {
   setup: () => call<SetupInfo>("setup"),
   diagnostics: () => call<Diagnostics>("diagnostics"),
   restoreBackup: () => call<{ restored: boolean; previous_file_kept_as: string }>("recovery/restore-backup", { method: "POST" }),
-  capabilities: () => call<{ folder_picker: boolean }>("capabilities"),
-  pickFolder: () => call<{ folder: string | null }>("pick-folder", { method: "POST" }).then((r) => r.folder),
+  capabilities: async () =>
+    (await nativeApi()) ? { folder_picker: true } : call<{ folder_picker: boolean }>("capabilities"),
+  pickFolder: async () => {
+    const native = await nativeApi();
+    if (native) return (await native.pick_folder("")) ?? null;
+    return call<{ folder: string | null }>("pick-folder", { method: "POST" }).then((r) => r.folder);
+  },
 };
 
 /** Read a server-sent-event stream from a fetch response, calling onData for each JSON payload. */

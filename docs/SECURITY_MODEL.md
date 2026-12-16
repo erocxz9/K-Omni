@@ -21,6 +21,7 @@
 | Stop (v0.5c) | Stop aborts a model request in flight (connection closed) and the task ends as stopped | `test_v05c_reliability.py` |
 | Backups and undo | `.omni/backups/`, `undo_all` | `test_agent.py`, `test_agent_api.py` |
 | Local API | loopback bind, per-launch token, Host/Origin checks | `test_desktop.py`, `test_agent_api.py` |
+| Desktop attach (R3, D-047) | the background core writes a random attach key to `locks/core.key` (owner-only file; on Windows the per-user config folder), new on each core start; a new app window trades it at `/api/session/attach` for one single-use launch code; every attempt is audited (`desktop_attach`, allow/deny) and an attach the audit log cannot record is refused. **Trade-off (owner-approved):** any program running as the same user can read the key and open a session; before R3 only the launching window could | `test_r3_core.py` |
 | Remote providers | opt-in, env-only keys, never returned | `test_v04.py`, `test_providers.py` |
 | Model URLs | http(s) only | `test_security.py` |
 | Remote hosts in code | allowed only in `agent/providers.py` | `test_security.py` |

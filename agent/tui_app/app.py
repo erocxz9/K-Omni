@@ -309,7 +309,11 @@ class OmniApp(App):
         except Exception as exc:  # history unavailable: say so, keep working
             self.session_items = []
             self.notify(f"history unavailable: {exc}", severity="warning")
-        ol = self.screen_stack[0].query_one("#sessions", OptionList)
+        from textual.css.query import NoMatches
+        try:   # a task can end while the app is closing: then there is no list to update
+            ol = self.screen_stack[0].query_one("#sessions", OptionList)
+        except (NoMatches, IndexError):
+            return
         ol.clear_options()
         ol.add_options([Option(Text(f"{self.ICON.get(i['status'], '·')} {i['title'][:40]}", no_wrap=True), id=str(n))
                         for n, i in enumerate(self.session_items)])

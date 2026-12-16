@@ -396,3 +396,10 @@ def test_message_after_a_confirm_dialog_is_scrolled_into_view():
         assert last_text(app).endswith("merged src/parser.py")
         assert log.scroll_y == log.max_scroll_y > 0
     run_with(FakeBackend(), body)
+
+
+def test_a_task_that_ends_while_the_app_closes_does_not_crash_it():
+    async def check(app, pilot):
+        await app.screen_stack[0].query_one("#sessions").remove()       # closing: the widgets are already gone
+        app._finished()
+    run_with(FakeBackend(), check)
