@@ -260,3 +260,73 @@ def test_quit_is_refused_while_a_task_runs_and_stops_the_core_otherwise(env, tmp
         srv.close()
         if omni_desktop.running_core():
             hard_kill(core["pid"])
+
+
+# ---- review fixes: a window that arrives while a core starts or stops
+def test_reopening_right_after_quit_gets_a_new_working_core(env):
+    import omni_desktop
+    try:
+        for pause in (0, 0.3, 0.9):
+            port, cookie = session_from(omni_desktop.core_url(env=env))
+            old = wait_for_core()["pid"]
+            assert post(port, "/api/quit", {}, cookie)[0] == 200
+            time.sleep(pause)
+            port, cookie = session_from(omni_desktop.core_url(env=env))
+            time.sleep(1.5)                                             # longer than the old core takes to stop
+            assert get(port, "/api/health", cookie)[0] == 200
+            assert wait_for_core()["pid"] != old
+    finally:
+        if omni_desktop.running_core():
+            hard_kill(wait_for_core()["pid"])
+
+
+def test_a_core_still_starts_when_a_window_is_probing_the_lock(env):
+    import omni_desktop
+    probe = omni_desktop.core_lock()
+    assert probe.try_acquire()
+    real_sleep, released = time.sleep, []
+    threading.Thread(target=lambda: (real_sleep(0.3), probe.release(), released.append(1)), daemon=True).start()
+    lock = omni_desktop.core_lock()
+    original, omni_desktop.core_lock = omni_desktop.core_lock, lambda: lock
+    original_serve, omni_desktop.serve = omni_desktop.serve, lambda *a: (_ for _ in ()).throw(RuntimeError("got the lock"))
+    try:
+        with pytest.raises(RuntimeError, match="got the lock"):
+            omni_desktop.run_core(0)
+    finally:
+        omni_desktop.core_lock, omni_desktop.serve = original, original_serve
+    assert released
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not delete a file another process has open")
+def test_a_window_notices_when_the_core_deleted_its_lock_file(env, monkeypatch):
+    import omni_desktop
+    from agent.proclock import FileLock
+    real, calls = FileLock.try_acquire, []
+
+    def deleted_once(self):
+        ok = real(self)
+        if not calls:
+            self._path().unlink()                                       # the core's probe deletes it just before our lock
+        calls.append(1)
+        return ok
+    monkeypatch.setattr(FileLock, "try_acquire", deleted_once)
+    lock = omni_desktop.hold_window_lock()
+    monkeypatch.setattr(FileLock, "try_acquire", real)
+    try:
+        assert len(calls) == 2 and omni_desktop.windows_open() == 1
+    finally:
+        lock.release()
+
+
+def test_quit_works_while_a_window_is_reading_the_core_file(env):
+    import omni_desktop
+    port, cookie = session_from(omni_desktop.core_url(env=env))
+    pid = wait_for_core()["pid"]
+    try:
+        with open(omni_desktop.core_info_path(), "rb"):                 # Windows refuses to delete an open file
+            assert post(port, "/api/quit", {}, cookie)[0] == 200
+            time.sleep(2)
+        assert wait_gone(), "core did not stop after Quit"
+    finally:
+        if omni_desktop.running_core():
+            hard_kill(pid)

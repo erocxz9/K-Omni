@@ -181,10 +181,29 @@ def windows_open() -> int:
         probe = FileLock(lambda p=path: p)
         if probe.try_acquire():   # nobody holds it: that window is gone
             probe.release()
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:   # Windows: a window is opening this file right now
+                count += 1
         else:
             count += 1
     return count
+
+
+def hold_window_lock(timeout: float = 5.0):
+    """Take this window's lock and make sure the core can see it: windows_open() may probe or delete the file between
+    our open and our lock, which would leave us holding a lock on a deleted file."""
+    lock, end = window_lock(), time.time() + timeout
+    while time.time() < end:
+        if lock.try_acquire():
+            try:
+                if os.path.samestat(os.fstat(lock._fh.fileno()), os.stat(lock._path())):
+                    return lock
+            except OSError:
+                pass
+            lock.release()
+        time.sleep(0.02)
+    return lock
 
 
 def core_busy() -> bool:
@@ -224,8 +243,10 @@ def running_core() -> dict | None:
 def run_core(port: int) -> int:
     """Serve the UI and agent API with no window until stopped. Only the port and pid are written to disk."""
     import json
-    lock = core_lock()
-    if not lock.try_acquire():
+    lock, end = core_lock(), time.time() + 1
+    while not (held := lock.try_acquire()) and time.time() < end:   # a window's running_core() probe holds it briefly
+        time.sleep(0.02)
+    if not held:
         info = running_core() or {}
         print(f"[ERR] an OMNI core is already running (port {info.get('port', '?')})", file=sys.stderr, flush=True)
         return 2
@@ -242,19 +263,34 @@ def run_core(port: int) -> int:
         print(f"[OK] OMNI core running at http://127.0.0.1:{port}", flush=True)
         from agent import desktop_bridge
         quit_now = threading.Event()
-        desktop_bridge.set_quit(quit_now.set)
+
+        def stop_accepting() -> None:   # before the server stops: a new window must wait for the next core
+            session_auth.sessions.set_attach_key("")
+            try:
+                core_info_path().unlink(missing_ok=True)
+            except OSError:   # Windows: a window is reading it right now; its attach is refused anyway
+                pass
+
+        def on_quit() -> None:
+            stop_accepting()
+            quit_now.set()
+        desktop_bridge.set_quit(on_quit)
         idle_limit, last_busy = float(os.environ.get("OMNI_CORE_IDLE_SECONDS", "600")), time.time()
         try:
-            while thread.is_alive() and not quit_now.is_set():
-                thread.join(1)
+            while thread.is_alive() and not quit_now.wait(1):
                 if core_busy():
                     last_busy = time.time()
                 elif idle_limit > 0 and time.time() - last_busy > idle_limit:
+                    session_auth.sessions.set_attach_key("")   # no new window from here on...
+                    if core_busy():                            # ...unless one arrived just before that
+                        session_auth.sessions.set_attach_key(key)
+                        continue
                     print("[INFO] no window and no running task: the core stops", flush=True)
                     break
         except KeyboardInterrupt:
             pass
         desktop_bridge.set_quit(None)
+        stop_accepting()
         server.should_exit = True
         thread.join(10)
     finally:
@@ -276,7 +312,7 @@ def attach_url(info: dict) -> str:
     return f"http://127.0.0.1:{port}/?launch={code}"
 
 
-def start_core_process(env: dict | None = None) -> None:
+def start_core_process(env: dict | None = None):
     """Start a core in the background, detached from this window, so it outlives the window."""
     import subprocess
     from agent.settings import config_dir
@@ -285,19 +321,27 @@ def start_core_process(env: dict | None = None) -> None:
               else {"start_new_session": True})
     config_dir().mkdir(parents=True, exist_ok=True)
     with open(config_dir() / "core.log", "ab") as log:
-        subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True,
-                         cwd=str(Path(__file__).resolve().parent), **detach)
+        return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True,
+                                cwd=str(Path(__file__).resolve().parent), **detach)
 
 
 def core_url(env: dict | None = None, timeout: float = 60.0) -> str:
-    """The URL for a new app window: attach to the running core, starting one first if none runs."""
-    if running_core() is None:
-        start_core_process(env)
-    end = time.time() + timeout
+    """The URL for a new app window: attach to the running core, starting one first if none runs. A core that is
+    just stopping refuses the attach; then wait for it to go and start the next one."""
+    import urllib.error
+    started, end = None, time.time() + timeout
     while time.time() < end:
         info = running_core()
-        if info and info.get("port") and core_key_path().is_file():
-            return attach_url(info)
+        if info is None and (started is None or started.poll() is not None):
+            started = start_core_process(env)
+        elif info and info.get("port") and core_key_path().is_file():
+            try:
+                return attach_url(info)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 401:   # e.g. 503: the audit log could not record the attach
+                    raise
+            except OSError:
+                pass
         time.sleep(0.1)
     raise RuntimeError("the OMNI core did not start; see core.log in the OMNI config folder")
 
@@ -404,8 +448,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": b"<html" in page.lower(), "ollama": health.get("ollama")}, default=str))
         server.should_exit = True
         return 0
-    presence = window_lock()
-    presence.try_acquire()   # tells the core a window is open (one per process, so this always succeeds)
+    presence = hold_window_lock()   # tells the core a window is open
     try:
         if args.no_window:
             raise ImportError("window disabled")
