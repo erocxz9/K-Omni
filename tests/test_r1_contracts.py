@@ -126,6 +126,9 @@ def test_recorded_transitions_use_listed_states_and_end_for_good(tmp_path):
             run_to_end(tmp_path / "b", ScriptedLLM, mode="ask", stop_when_waiting=True),
             run_to_end(tmp_path / "c", Boom)]
     assert [s.status for _, s in runs] == ["done", "stopped", "error"]
+    end = time.time() + 15                                            # the status shows just before its history is saved
+    while time.time() < end and any(m.store.transitions(s.id)[-1]["state"] != LIFECYCLE[s.status] for m, s in runs):
+        time.sleep(0.02)
     time.sleep(0.3)                                                   # nothing may move a finished task
     for m, s in runs:
         states = [t["state"] for t in m.store.transitions(s.id)]
