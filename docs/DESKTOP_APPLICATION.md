@@ -21,7 +21,7 @@
   - Closing the window leaves the core and any running task alive; the next window attaches to the same core and sees
     every event (R1 envelope).
   - Each open window holds `locks/window-<pid>.lock`. The core stops after `OMNI_CORE_IDLE_SECONDS` (default 600) with no
-    window and no unfinished task, or on `POST /api/quit` (refused while a task is unfinished).
+    window and no unfinished task, or on Quit (Settings → **Quit OMNI**, `POST /api/quit`; refused while a task is unfinished).
   - The folder dialog is offered by the window itself (`window.pywebview.api.pick_folder`); the core has no window.
   - Known limit: ending the window's whole process tree (e.g. Task Manager "End process tree") also ends the core it started.
 - **Measured on Windows (source run, Ollama off, idle):** window shown after 2.6 s, core ready after 4.7 s; core 48 MB

@@ -124,10 +124,10 @@ class Toolbox:
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix() if path != self.root else "."
 
-    def _check_writable(self, path: Path) -> None:
+    def _check_writable(self, path: Path, verb: str = "modified") -> None:
         rel_parts = path.relative_to(self.root).parts
         if rel_parts and rel_parts[0] in PROTECTED_DIRS:
-            raise ValueError(f"'{rel_parts[0]}' is protected and cannot be modified")
+            raise ValueError(f"'{rel_parts[0]}' is protected and cannot be {verb}")
 
     def _walk(self, base: Path, pattern: str) -> Iterator[Path]:
         norm = pattern.replace("\\", "/")
@@ -140,6 +140,8 @@ class Toolbox:
             dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
             for name in sorted(filenames):
                 full = Path(dirpath) / name
+                if full.is_symlink() and self.root not in full.resolve().parents:   # a link out of the folder
+                    continue
                 if regex.match(full.relative_to(base).as_posix()):
                     yield full
 
@@ -243,6 +245,7 @@ class Toolbox:
 
     def read_file(self, args: dict[str, Any]) -> ToolResult:
         path = self._path(args["path"])
+        self._check_writable(path, "read")   # .git/config can hold credentials; git_status/git_diff cover git
         if not path.is_file():
             return ToolResult(False, f"error: file not found: {args['path']}")
         if path.stat().st_size > MAX_READ_BYTES:
@@ -265,6 +268,7 @@ class Toolbox:
         flags = re.IGNORECASE if args.get("ignore_case") else 0
         regex = re.compile(args["pattern"], flags)
         base = self._path(args.get("path", "."))
+        self._check_writable(base, "read")
         if not base.is_dir():
             return ToolResult(False, f"error: not a folder: {args.get('path')}")
         limit = int(args.get("max_results", 50))

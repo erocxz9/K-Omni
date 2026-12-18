@@ -208,7 +208,9 @@ class Store:
     def interrupt_unfinished(self) -> list[str]:
         """After a restart, tasks that were running are marked interrupted (blocked). They are never resumed or
         replayed automatically; the user decides what to do next."""
-        ids = [r["id"] for r in self._all(f"SELECT id FROM sessions WHERE status IN {UNFINISHED}")]
+        from agent.proclock import task_is_live   # another OMNI process (core, CLI, terminal app) may be running it
+        ids = [r["id"] for r in self._all(f"SELECT id FROM sessions WHERE status IN {UNFINISHED}")
+               if not task_is_live(r["id"])]
         for sid in ids:
             events = self.events(sid)
             seq = (max((e["seq"] for e in events), default=-1)) + 1

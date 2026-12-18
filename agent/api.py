@@ -330,7 +330,7 @@ def capabilities() -> dict[str, Any]:
 def quit_core() -> dict[str, bool]:
     """Stop the background core (R3). Refused while a task is unfinished: stop it first, so no work is lost silently."""
     from agent import desktop_bridge
-    if any(s.status in UNFINISHED for s in manager.sessions.values()):
+    if any(s.status in UNFINISHED for s in list(manager.sessions.values())):
         raise HTTPException(409, "a task is still running; stop it before quitting OMNI")
     try:
         desktop_bridge.request_quit()

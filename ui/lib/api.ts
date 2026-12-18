@@ -220,6 +220,7 @@ export const api = {
     call<GpuPlan>(`runtime/plan?model=${encodeURIComponent(model)}&num_ctx=${numCtx}`),
   setup: () => call<SetupInfo>("setup"),
   diagnostics: () => call<Diagnostics>("diagnostics"),
+  quit: () => call<{ ok: boolean }>("quit", { method: "POST" }),
   restoreBackup: () => call<{ restored: boolean; previous_file_kept_as: string }>("recovery/restore-backup", { method: "POST" }),
   capabilities: async () =>
     (await nativeApi()) ? { folder_picker: true } : call<{ folder_picker: boolean }>("capabilities"),

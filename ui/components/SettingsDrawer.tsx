@@ -23,6 +23,16 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
 }) {
   const [draft, setDraft] = useState<Settings>({ provider: "ollama", base_url: "", allow_remote: false, ...settings });
   const [error, setError] = useState("");
+
+  async function quit() {   // R3: stops the core; the server answers 409 while a task is unfinished
+    setError("");
+    try {
+      await api.quit();
+      document.body.innerHTML = "<p style='font-family:sans-serif;padding:2em'>OMNI has stopped. You can close this window.</p>";
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const [saving, setSaving] = useState(false);
   const [pullName, setPullName] = useState("");
   const [pull, setPull] = useState<{ status: string; pct: number } | null>(null);
@@ -317,6 +327,8 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
 
         {error && <div className="notice err">{error}</div>}
         <div className="row">
+          <button className="btn" onClick={quit}
+            title="Stop OMNI's background core. Refused while a task is still running.">Quit OMNI</button>
           <span className="spacer" />
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" onClick={save} disabled={saving || remoteBlocked}>{saving ? "Saving…" : "Save"}</button>

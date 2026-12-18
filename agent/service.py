@@ -108,9 +108,22 @@ class SessionManager:
         s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id, workflow=workflow)
         s.access = access_summary(settings, str(root))   # the same settings object _run uses
         s.on_event = self._record
+        from agent.proclock import task_lock
+        live = s.live_lock = task_lock(sid)
+        live.try_acquire()   # a new id: nobody else holds it. Tells other OMNI processes this task is not interrupted
         self.sessions[s.id] = s
         self._save(s, "running", "started")
-        threading.Thread(target=self._run, args=(s, settings), daemon=True).start()
+
+        def run() -> None:
+            try:
+                self._run(s, settings)
+            finally:
+                live.release()
+                try:
+                    live._path().unlink(missing_ok=True)
+                except OSError:
+                    pass
+        threading.Thread(target=run, daemon=True).start()
         return s
 
     def _approver(self, s: Session):
