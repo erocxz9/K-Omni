@@ -215,6 +215,7 @@ def test_after_a_restart_both_clients_see_an_unfinished_task_as_interrupted_and_
     client.put("/api/agent/settings", json={"model": "m:1", "workspace": str(project), "mode": "ask"})
     sid = client.post("/api/agent/sessions", json={"task": "write new.txt"}).json()["id"]
     wait_status(manager, sid, {"waiting"})
+    manager.get(sid).live_lock.release()   # the old process is gone (a live task elsewhere is never interrupted)
 
     restarted = SessionManager(client_factory=ScriptedLLM, store=lambda: Store(db))          # the app restarts
     assert sid in [r["id"] for r in restarted.listing()]

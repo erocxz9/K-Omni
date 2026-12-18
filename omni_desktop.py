@@ -210,7 +210,7 @@ def core_busy() -> bool:
     """A window is open or a task is unfinished: the core must keep running."""
     from agent import api
     from agent.store import UNFINISHED
-    return windows_open() > 0 or any(s.status in UNFINISHED for s in api.manager.sessions.values())
+    return windows_open() > 0 or any(s.status in UNFINISHED for s in list(api.manager.sessions.values()))
 
 
 def core_key_path() -> Path:

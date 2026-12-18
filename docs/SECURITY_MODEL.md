@@ -10,7 +10,7 @@
 ## Current controls (verified, with tests)
 | Control | Implementation | Tests |
 |---|---|---|
-| Workspace jail | `resolve_inside` resolves symlinks and `..`; drive root/home refused | `test_agent.py` (symlink test runs on Linux CI; skipped on Windows), `test_security.py` |
+| Workspace jail | `resolve_inside` resolves symlinks and `..`; drive root/home refused. `grep`/`list_files` skip files that link out of the folder; `read_file` and `grep` refuse `.git/` and `.omni/` (a remote URL in `.git/config` can hold a token) | `test_agent.py`, `test_audit_2026_12_12.py` (symlink tests run on Linux CI; skipped on Windows), `test_security.py` |
 | No shell | argv parsing, `shell=False` | `test_agent.py` |
 | Deny-list | shells, delete, network tools, package managers, `git push/reset/clean` | `test_agent.py`, `test_mcp_servers.py` |
 | Approvals | read = allow; write and command = ask (Ask), allow (Auto), deny (Read-only); each exact test command asks once per task (Ask), deny (Read-only) | `test_agent.py`, `test_v05_foundations.py`, `test_v05c_reliability.py` |

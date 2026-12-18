@@ -79,6 +79,23 @@ def lock_dir() -> Path:
     return config_dir() / "locks"
 
 
+def task_lock(sid: str) -> FileLock:
+    """Held by the process running task `sid` for the task's life, so other OMNI processes can tell it is live."""
+    return FileLock(lambda: lock_dir() / f"task-{sid}.lock")
+
+
+def task_is_live(sid: str) -> bool:
+    probe = task_lock(sid)
+    if not probe.try_acquire():
+        return True
+    probe.release()
+    try:
+        probe._path().unlink(missing_ok=True)
+    except OSError:   # Windows: the owner is opening it right now
+        return True
+    return False
+
+
 def model_lock() -> ModelLock:
     return ModelLock(lambda: lock_dir() / "model.lock")
 
