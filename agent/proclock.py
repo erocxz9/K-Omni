@@ -86,7 +86,10 @@ def task_lock(sid: str) -> FileLock:
 
 def task_is_live(sid: str) -> bool:
     probe = task_lock(sid)
-    if not probe.try_acquire():
+    try:
+        if not probe.try_acquire():
+            return True
+    except PermissionError:   # Windows: the file is being deleted right now, so the task is just ending
         return True
     probe.release()
     try:

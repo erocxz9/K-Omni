@@ -138,6 +138,8 @@ export default function Home() {
   // initial load
   useEffect(() => {
     (async () => {
+      // history needs no model: show it at once instead of after the Ollama checks (2 s each when Ollama is off)
+      const lists = Promise.all([refreshSessions(), refreshConversations()]);
       try {
         const h = await api.health();
         setHealth(h);
@@ -151,7 +153,7 @@ export default function Home() {
         setBackendDown(true);
         return;
       }
-      await Promise.all([refreshModels(), refreshSessions(), refreshConversations()]);
+      await Promise.all([refreshModels(), lists]);
     })();
   }, [refreshModels, refreshSessions, refreshConversations]);
 
