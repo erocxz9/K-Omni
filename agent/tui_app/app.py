@@ -211,7 +211,9 @@ class OmniApp(App):
         "/review": "read-only diff of the last task's changes (Ctrl+D)", "/undo": "undo the last task's changes",
         "/pick": "pick a model for me: /pick fastest | best | balanced", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
         "/theme": "colour theme: /theme nord (F6 cycles)",
-        "/rename": "rename the open chat: /rename <title>", "/archive": "archive the open chat (hidden from the list)",
+        "/rename": "rename the open chat: /rename <title>", "/archive": "archive the open chat or task (hidden from the list)",
+        "/archived": "list archived chats and tasks", "/restore": "bring an archived item back: /restore <id>",
+        "/delete": "delete the open chat or task from history (asks first)",
         "/isolate": "next tasks run in their own git worktree: /isolate on | off",
         "/workflow": "how the next task runs: /workflow <id> | off (no id lists them)",
         "/worktree": "the last isolated task: /worktree [status | merge | discard]",
@@ -574,6 +576,25 @@ class OmniApp(App):
         else:
             self.say(f"merged {', '.join(r)}" if action == "merge" else "worktree and branch deleted", "tool")
 
+    def ask_delete(self) -> None:
+        from .review import ConfirmScreen
+        if self.busy:
+            self.notify("stop the task before deleting it (Ctrl+C)")
+            return
+        self.push_screen(ConfirmScreen("Delete the open chat or task and its transcript from history? This cannot be "
+                                       "undone. Your files are not touched, and the audit log keeps its record.",
+                                       yes="Yes, delete"), lambda ok: ok and self._delete())
+
+    def _delete(self) -> None:
+        try:
+            self.backend.delete()
+        except Exception as exc:   # nothing open, still running, has a worktree
+            self.say(f"delete not done: {exc}", "warn")
+            return
+        self.query_one("#transcript").remove_children()
+        self.say("deleted from history", "tool")
+        self.load_sessions()
+
     def ask_undo(self) -> None:
         from .review import ConfirmScreen
         if self.busy:
@@ -678,10 +699,24 @@ class OmniApp(App):
         elif name in ("/rename", "/archive"):
             try:
                 b.rename(arg) if name == "/rename" else b.archive()
-                self.say(f"renamed to {arg}" if name == "/rename" else "chat archived", "tool")
+                self.say(f"renamed to {arg}" if name == "/rename" else "archived (/archived lists, /restore brings back)", "tool")
                 self.load_sessions()
             except Exception as exc:
                 self.say(f"{name[1:]} not done: {exc}", "warn")
+        elif name == "/archived":
+            items = b.archived()
+            self.say("\n".join(f"{i['id']}  {i['kind']:4}  {i['title'][:60]}" for i in items) or "nothing archived")
+        elif name == "/restore" and not arg:
+            self.say("usage: /restore <id> (see /archived)")
+        elif name == "/restore":
+            try:
+                item = b.restore(arg)
+                self.say(f"restored {item['kind']}: {item['title'][:60]}", "tool")
+                self.load_sessions()
+            except Exception as exc:
+                self.say(f"restore not done: {exc}", "warn")
+        elif name == "/delete":
+            self.ask_delete()
         elif name == "/isolate":
             if arg in ("on", "off"):
                 b.isolated = arg == "on"
