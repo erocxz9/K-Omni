@@ -170,10 +170,12 @@ class SessionManager:
         return sink
 
     def _take_model(self, s: Session) -> bool:
-        """Wait for the model lock; False if the task was stopped first."""
-        while not self._lock.acquire(timeout=0.2):
-            if s._stop:
-                return False
+        """Wait for the model lock; False if the task was stopped first. Says so only when it really has to wait."""
+        if not self._lock.acquire(blocking=False):
+            s.push("info", "waiting for the model to be free")   # another task or OMNI process is using it
+            while not self._lock.acquire(timeout=0.2):
+                if s._stop:
+                    return False
         s.holds_model = True
         return True
 
@@ -220,7 +222,6 @@ class SessionManager:
             self._end_stopped(s, "stopped before it started")
             return
         try:
-            s.push("info", "waiting for the model to be free")
             if not self._take_model(s):  # Stop on a queued task applies at once
                 self._end_stopped(s, "stopped before it started")
                 return
