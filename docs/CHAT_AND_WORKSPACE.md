@@ -14,7 +14,8 @@
   append-only audit log keeps its entries and records each delete (`history_delete`). Running tasks, tasks still writing
   their last events, and tasks that still have their own worktree (merge or discard it first) cannot be archived or
   deleted. API: `GET /sessions?archived=true`, `POST /sessions/{id}/archive?archived=`, `POST /sessions/{id}/delete`,
-  `POST /conversations/{id}/delete`. The terminal app has `/archive` for chats only.
+  `POST /conversations/{id}/delete`. The terminal app has the same: `/archive` (the open chat or task), `/archived`,
+  `/restore <id>` (an id prefix is enough) and `/delete` (asks first).
 
 ### Access summary for a running task (OMNI-CHAT-005, branch `omni-v06-comp-02`, uncommitted)
 - **What it shows:** under the task request, a collapsed "What this task can access" panel. It lists:

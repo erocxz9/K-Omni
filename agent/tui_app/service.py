@@ -209,9 +209,54 @@ class CoreBackend:
     def rename(self, title: str) -> None:
         self.manager.store.rename_conversation(self._chat_id(), title[:200])
 
+    def _open_item(self) -> tuple[str, str]:
+        """The chat or task that is open now, for archive and delete."""
+        if self.chat and self.conversation:
+            return "chat", self.conversation
+        if not self.chat and self.sid:
+            return "task", self.sid
+        raise ValueError("open a chat or a task first (Ctrl+S)")
+
     def archive(self) -> None:
-        self.manager.store.archive_conversation(self._chat_id())
-        self.conversation = ""
+        """Hide the open chat or finished task from the list (same as the GUI's ×)."""
+        kind, item = self._open_item()
+        if kind == "chat":
+            self.manager.store.archive_conversation(item)
+        else:
+            self.manager.archive_task(item)
+        self.new()
+
+    def archived(self, limit: int = 100) -> list[dict]:
+        st = self.manager.store
+        if st is None:
+            return []
+        items = [{"kind": "task", "id": r["id"], "title": r["task"], "status": r["status"], "created": r["created"]}
+                 for r in self.manager.listing(limit, archived=True)]
+        items += [{"kind": "chat", "id": c["id"], "title": c["title"] or "untitled chat", "status": "chat",
+                   "created": c["updated"] or c["created"] or 0} for c in st.conversations(archived=True, limit=limit)]
+        return sorted(items, key=lambda x: x["created"] or 0, reverse=True)
+
+    def restore(self, prefix: str) -> dict:
+        """Bring an archived chat or task back to the list, by id or a unique start of it."""
+        found = [i for i in self.archived() if prefix and i["id"].startswith(prefix.strip())]
+        if len(found) != 1:
+            raise ValueError("no archived item has that id" if not found else "that id matches several; type more of it")
+        item = found[0]
+        if item["kind"] == "chat":
+            self.manager.store.archive_conversation(item["id"], False)
+        else:
+            self.manager.archive_task(item["id"], False)
+        return item
+
+    def delete(self) -> None:
+        """Delete the open chat or finished task from history. Project files and the audit log are untouched."""
+        kind, item = self._open_item()
+        if kind == "chat":
+            self.manager.store.delete_conversation(item)
+            self.manager.store.audit("", "history_delete", "chat", "allow", {"conversation": item})
+        else:
+            self.manager.delete_task(item)
+        self.new()
 
     def diagnostics(self) -> dict:
         from agent.diagnostics import report
