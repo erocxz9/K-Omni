@@ -76,6 +76,7 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }
   onAsk?: () => void;
 }) {
   const lastApproval = [...events].reverse().find((e) => e.kind === "approval");
+  const waitingFor = [...events].reverse().find((e) => e.kind === "info" && e.message.startsWith("waiting for"));
   const pending = session.status === "waiting" && lastApproval &&
     !events.some((e) => e.kind === "approval_result" && e.seq > lastApproval.seq);
 
@@ -167,7 +168,7 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }
       })}
       {session.status === "running" && <div className="line"><span className="dot running" /> working…</div>}
       {session.status === "queued" && (
-        <div className="line"><span className="dot queued" /> waiting for the model: another task is using it. Stop cancels this one.</div>
+        <div className="line"><span className="dot queued" /> {waitingFor?.message ?? "starting"}. Stop cancels this one.</div>
       )}
     </div>
   );

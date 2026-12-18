@@ -122,6 +122,9 @@ export default function Home() {
         if (e.kind === "approval") return { ...c, status: "waiting" };
         if (e.kind === "approval_result") return { ...c, status: "running" };
         if (e.kind === "end") return { ...c, status: e.data.status as SessionSummary["status"] };
+        // the server says "waiting for ..." only when the model or the folder is busy; any other event means it runs
+        if (e.kind === "info" && e.message.startsWith("waiting for")) return { ...c, status: "queued" };
+        if (c.status === "queued") return { ...c, status: "running" };
         return c;
       });
       if (e.kind === "approval_result" || e.kind === "end")   // "Approve all" changes what the task can do
