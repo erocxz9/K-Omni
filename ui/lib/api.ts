@@ -190,12 +190,12 @@ export const api = {
   models: () => call<{ models: ModelInfo[] }>("models").then((r) => r.models),
   getSettings: () => call<Settings>("settings"),
   saveSettings: (s: Settings) => call<Settings>("settings", { method: "PUT", body: JSON.stringify(s) }),
-  sessions: () => call<{ sessions: SessionSummary[] }>("sessions").then((r) => r.sessions),
+  sessions: (archived = false) => call<{ sessions: SessionSummary[] }>(`sessions?archived=${archived}`).then((r) => r.sessions),
   session: (id: string) => call<SessionSummary & { events: AgentEvent[] }>(`sessions/${id}`),
   start: (task: string, conversationId = "") =>
     call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId }) }),
-  conversations: (q = "") =>
-    call<{ conversations: Conversation[] }>(`conversations?q=${encodeURIComponent(q)}`).then((r) => r.conversations),
+  conversations: (q = "", archived = false) =>
+    call<{ conversations: Conversation[] }>(`conversations?q=${encodeURIComponent(q)}&archived=${archived}`).then((r) => r.conversations),
   newConversation: () => call<Conversation>("conversations", { method: "POST", body: JSON.stringify({}) }),
   conversation: (id: string) =>
     call<Conversation & { messages: ChatMessage[]; tasks: { id: string; task: string; status: string }[] }>(`conversations/${id}`),
@@ -204,7 +204,12 @@ export const api = {
       { method: "POST", body: JSON.stringify({ text }) }),
   renameConversation: (id: string, title: string) =>
     call<Conversation>(`conversations/${id}/rename`, { method: "POST", body: JSON.stringify({ title }) }),
-  archiveConversation: (id: string) => call<Conversation>(`conversations/${id}/archive`, { method: "POST" }),
+  archiveConversation: (id: string, archived = true) =>
+    call<Conversation>(`conversations/${id}/archive?archived=${archived}`, { method: "POST" }),
+  deleteConversation: (id: string) => call<{ deleted: boolean }>(`conversations/${id}/delete`, { method: "POST" }),
+  archiveTask: (id: string, archived = true) =>
+    call<{ archived: boolean }>(`sessions/${id}/archive?archived=${archived}`, { method: "POST" }),
+  deleteTask: (id: string) => call<{ deleted: boolean }>(`sessions/${id}/delete`, { method: "POST" }),
   askAboutTask: (id: string) => call<Conversation>(`sessions/${id}/ask`, { method: "POST" }),
   promote: (id: string) => call<TaskDraft>(`conversations/${id}/promote`, { method: "POST" }),
   answer: (id: string, answer: "yes" | "no" | "always", approvalId: string) =>

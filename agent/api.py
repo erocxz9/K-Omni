@@ -433,6 +433,15 @@ def archive_conversation(cid: str, archived: bool = True) -> dict[str, Any]:
     return manager.store.conversation(cid)
 
 
+@router.post("/conversations/{cid}/delete")
+def delete_conversation(cid: str) -> dict[str, bool]:
+    """Delete a chat and its messages; tasks started from it stay. The UI asks first."""
+    _conversation_or_404(cid)
+    manager.store.delete_conversation(cid)
+    manager.store.audit("", "history_delete", "chat", "allow", {"conversation": cid})
+    return {"deleted": True}
+
+
 @router.post("/conversations/{cid}/promote")
 def promote_conversation(cid: str) -> dict[str, Any]:
     """A reviewable task brief built from the chat. Starts nothing (OMNI-CHAT-004)."""
@@ -470,8 +479,29 @@ def project_languages() -> dict[str, Any]:
 
 
 @router.get("/sessions")
-def list_sessions() -> dict[str, Any]:
-    return {"sessions": manager.listing()}
+def list_sessions(archived: bool = False) -> dict[str, Any]:
+    return {"sessions": manager.listing(archived=archived)}
+
+
+@router.post("/sessions/{sid}/archive")
+def archive_session(sid: str, archived: bool = True) -> dict[str, bool]:
+    _session(sid)
+    try:
+        manager.archive_task(sid, archived)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"archived": archived}
+
+
+@router.post("/sessions/{sid}/delete")
+def delete_session(sid: str) -> dict[str, bool]:
+    """Delete a finished task's record and transcript (the audit log keeps its entries). The UI asks first."""
+    _session(sid)
+    try:
+        manager.delete_task(sid)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"deleted": True}
 
 
 @router.post("/sessions")

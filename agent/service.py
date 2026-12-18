@@ -429,15 +429,41 @@ class SessionManager:
             e["seq"] = i
         return s
 
-    def listing(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Sessions of this run plus earlier ones from history (newest first)."""
-        live = {s.id: s.summary() for s in self.sessions.values()}
-        past = [] if self.store is None else self.store.sessions(limit)
+    def listing(self, limit: int = 100, archived: bool = False) -> list[dict[str, Any]]:
+        """Sessions of this run plus earlier ones from history (newest first). Archived ones are listed apart."""
+        hidden = set() if self.store is None else {r["id"] for r in self.store.sessions(10_000, archived=True)}
+        live = {s.id: s.summary() for s in list(self.sessions.values()) if (s.id in hidden) == archived}
+        past = [] if self.store is None else self.store.sessions(limit, archived)
         for r in past:
             live.setdefault(r["id"], {"id": r["id"], "task": r["task"], "model": r["model"], "workspace": r["workspace"],
                                       "status": r["status"], "result": r["result"], "created": r["created"] or 0,
                                       "events": 0, "access": None})
         return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
+
+    def _finished_for_history(self, sid: str) -> Session:
+        if self.store is None:
+            raise ValueError("history is unavailable")
+        from agent.proclock import task_is_live
+        s = self.get(sid)
+        if s.status in UNFINISHED:
+            raise ValueError("stop the task first")
+        if task_is_live(sid):   # its thread (here or in another OMNI process) is still writing its last events
+            raise ValueError("the task is still finishing; try again in a moment")
+        return s
+
+    def archive_task(self, sid: str, archived: bool = True) -> None:
+        self._finished_for_history(sid)
+        self.store.archive_session(sid, archived)
+
+    def delete_task(self, sid: str) -> None:
+        """Delete a finished task's record and transcript. The audit log keeps its entries and records the delete."""
+        from agent import worktrees
+        s = self._finished_for_history(sid)
+        if worktrees.owns(s.workspace) and Path(s.workspace).exists():
+            raise ValueError("this task still has its own worktree: merge or discard it first")
+        self.store.audit(sid, "history_delete", "", "allow", {"task": s.task[:120]})
+        self.store.delete_session(sid)
+        self.sessions.pop(sid, None)
 
     def answer(self, sid: str, answer: str, approval_id: str = "") -> None:
         if answer not in ("yes", "no", "always"):

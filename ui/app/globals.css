@@ -161,6 +161,8 @@ select.pill option { background: var(--panel); color: var(--text); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; }
 .iconbtn.small { width: 20px; height: 20px; font-size: 13px; opacity: .6; }
 .iconbtn.small:hover { opacity: 1; }
+.linkbtn { background: none; border: 0; color: var(--muted); font-size: 12px; text-align: left; padding: 6px 14px; cursor: pointer; }
+.linkbtn:hover { color: var(--text); }
 .chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
 .chat-title { background: none; border: 0; color: var(--text); font-size: 15px; font-weight: 600; min-width: 0; flex: 0 1 50%; }
 .chat-title:focus { outline: 1px solid var(--border); border-radius: 4px; }
