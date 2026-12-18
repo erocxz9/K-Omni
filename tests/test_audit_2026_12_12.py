@@ -76,3 +76,14 @@ def test_read_file_refuses_git_internals(tmp_path: Path) -> None:
     (tmp_path / ".git" / "config").write_text("[remote]\nurl = https://user:token@example.com/r.git\n")
     res = Toolbox(tmp_path).run("read_file", {"path": ".git/config"})
     assert not res.ok and "token" not in res.output
+
+
+def test_a_task_lock_being_deleted_counts_as_live(monkeypatch) -> None:
+    """Windows: opening a file that is being deleted raises PermissionError (the task just ended). Found in a full run
+    2026-12-18; before, the error escaped task_is_live and failed the archive/delete call."""
+    from agent import proclock
+
+    def busy(self):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(proclock.FileLock, "try_acquire", busy)
+    assert proclock.task_is_live("abc") is True

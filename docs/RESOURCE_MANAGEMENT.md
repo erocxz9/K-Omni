@@ -33,6 +33,18 @@
   warnings when the model would not fit in free RAM.
 - Time limit per task (default 30 min). Compaction trims to 60% of the budget at once so the prompt prefix stays cacheable.
 
+## Measured: where a local task's time goes (2026-12-18, Windows, RTX 3050 Laptop 4 GB, qwen3:4b, num_ctx 4096)
+Task: fix `add()` in a two-file Python project and run the tests (auto mode, scratch folder).
+- Generation is nearly all of it: about 600–1,200 generated tokens per step at 28–29 tokens/s, almost all of it
+  qwen3's thinking; each step's prompt is only about 1,000 tokens. Typical run: 4 steps, 2,400–2,600 tokens, 81–93 s.
+- **Tried, rejected:** putting files the task names into the first prompt. It saved a step, but the model then thought
+  2–3× longer (4,774 and 7,561 tokens, 173 s and 286 s). Not shipped.
+- **Tried, rejected:** Ollama flash attention + 8-bit KV cache (`OLLAMA_FLASH_ATTENTION=1`,
+  `OLLAMA_KV_CACHE_TYPE=q8_0`). The model then fit fully on the GPU (3.08 GB, before 2.73 of 3.33 GB), but generation got
+  slower (24–26 tokens/s) and the runs took 155–168 s.
+- **Known not to help:** thinking off for qwen3 (v0.3.1: rambles and never acts).
+- What remains: a model that thinks less per step, or a GPU with room for the whole model and context.
+
 ## Proposed
 - **More detection (OMNI-RES-001):** RAM and disk; AMD and Intel GPUs where possible.
 - **Wall-clock budgets** per task and per stage.
