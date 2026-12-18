@@ -22,6 +22,9 @@
     every event (R1 envelope).
   - Each open window holds `locks/window-<pid>.lock`. The core stops after `OMNI_CORE_IDLE_SECONDS` (default 600) with no
     window and no unfinished task, or on Quit (Settings → **Quit OMNI**, `POST /api/quit`; refused while a task is unfinished).
+  - Every open window follows its core (every 2 s): after Quit, from any window, all windows close; if the core crashes,
+    the window says "OMNI stopped unexpectedly" instead of showing a dead page. A clean stop removes `core.json`, a crash
+    leaves it, which is how the two are told apart. The browser fallback's launcher ends the same way.
   - The folder dialog is offered by the window itself (`window.pywebview.api.pick_folder`); the core has no window.
   - Known limit: ending the window's whole process tree (e.g. Task Manager "End process tree") also ends the core it started.
 - **Measured on Windows (source run, Ollama off, idle):** window shown after 2.6 s, core ready after 4.7 s; core 48 MB

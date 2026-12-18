@@ -330,3 +330,22 @@ def test_quit_works_while_a_window_is_reading_the_core_file(env):
     finally:
         if omni_desktop.running_core():
             hard_kill(pid)
+
+
+def test_a_window_can_tell_its_core_quit_from_a_crash(env):
+    """After Quit the window closes; after a crash it says so (before: it kept showing a dead page)."""
+    import omni_desktop
+    try:
+        port, cookie = session_from(omni_desktop.core_url(env=env))
+        pid = wait_for_core()["pid"]
+        assert omni_desktop.core_state(pid) == "running"
+        assert post(port, "/api/quit", {}, cookie)[0] == 200
+        assert wait_gone() and omni_desktop.core_state(pid) == "quit"
+        session_from(omni_desktop.core_url(env=env))       # another window starts a new core: still not ours
+        assert omni_desktop.core_state(pid) == "quit"
+        pid2 = wait_for_core()["pid"]
+        hard_kill(pid2)
+        assert wait_gone() and omni_desktop.core_state(pid2) == "crashed"
+    finally:
+        if omni_desktop.running_core():
+            hard_kill(wait_for_core()["pid"])
