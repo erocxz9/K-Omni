@@ -100,6 +100,7 @@ export interface AgentEvent {
 export interface SessionSummary {
   id: string;
   task: string;
+  title?: string;   // the user's name for the task; empty = show the request
   model: string;
   workspace: string;
   status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit" | "needs_review";
@@ -209,6 +210,8 @@ export const api = {
   deleteConversation: (id: string) => call<{ deleted: boolean }>(`conversations/${id}/delete`, { method: "POST" }),
   archiveTask: (id: string, archived = true) =>
     call<{ archived: boolean }>(`sessions/${id}/archive?archived=${archived}`, { method: "POST" }),
+  renameTask: (id: string, title: string) =>
+    call<SessionSummary>(`sessions/${id}/rename`, { method: "POST", body: JSON.stringify({ title }) }),
   deleteTask: (id: string) => call<{ deleted: boolean }>(`sessions/${id}/delete`, { method: "POST" }),
   askAboutTask: (id: string) => call<Conversation>(`sessions/${id}/ask`, { method: "POST" }),
   promote: (id: string) => call<TaskDraft>(`conversations/${id}/promote`, { method: "POST" }),

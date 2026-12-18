@@ -47,6 +47,7 @@ class Session:
     holds_model: bool = field(default=False, repr=False)               # this task's thread holds the model lock
     access: dict[str, Any] | None = None   # what this task can access, from its own settings at start (CHAT-005)
     workflow: str = ""                     # built-in workflow id (agent/workflows.py); "" = the single default flow
+    title: str = ""                        # user's name for the task in the list; "" = show the request
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
         with self._cond:
@@ -70,7 +71,8 @@ class Session:
     def summary(self) -> dict[str, Any]:
         return {"id": self.id, "task": self.task, "model": self.model, "workspace": self.workspace,
                 "status": self.status, "result": self.result, "created": self.created,
-                "events": len(self.events), "conversation_id": self.conversation_id, "access": self.access}
+                "events": len(self.events), "conversation_id": self.conversation_id, "access": self.access,
+                "title": self.title}
 
 
 class SessionManager:
@@ -423,7 +425,7 @@ class SessionManager:
         if row is None:
             raise KeyError(sid)
         s = Session(row["id"], row["task"], row["model"], row["workspace"], status=row["status"],
-                    result=row["result"], created=row["created"] or 0.0, stored=True)
+                    result=row["result"], created=row["created"] or 0.0, stored=True, title=row.get("title") or "")
         s.events = self.store.events(sid)
         for i, e in enumerate(s.events):
             e["seq"] = i
@@ -437,7 +439,7 @@ class SessionManager:
         for r in past:
             live.setdefault(r["id"], {"id": r["id"], "task": r["task"], "model": r["model"], "workspace": r["workspace"],
                                       "status": r["status"], "result": r["result"], "created": r["created"] or 0,
-                                      "events": 0, "access": None})
+                                      "events": 0, "access": None, "title": r.get("title") or ""})
         return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
 
     def _finished_for_history(self, sid: str) -> Session:
@@ -450,6 +452,13 @@ class SessionManager:
         if task_is_live(sid):   # its thread (here or in another OMNI process) is still writing its last events
             raise ValueError("the task is still finishing; try again in a moment")
         return s
+
+    def rename_task(self, sid: str, title: str) -> str:
+        """Give a finished task a name in the list. The request itself is kept ("Run again" and chats use it)."""
+        s = self._finished_for_history(sid)
+        s.title = title.strip()[:200]
+        self.store.rename_session(sid, s.title)
+        return s.title
 
     def archive_task(self, sid: str, archived: bool = True) -> None:
         self._finished_for_history(sid)

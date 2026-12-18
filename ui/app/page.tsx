@@ -89,6 +89,15 @@ export default function Home() {
     } catch (e) { flash((e as Error).message); }
   }
 
+  async function renameTask(s: SessionSummary) {
+    const title = window.prompt("Name for this task (leave empty to show the request again):", s.title || s.task);
+    if (title === null) return;
+    try {
+      await api.renameTask(s.id, title.slice(0, 120));
+      refreshSessions();
+    } catch (e) { flash((e as Error).message); }
+  }
+
   async function deleteTask(s: SessionSummary) {
     if (!window.confirm(`Delete the task "${s.task.slice(0, 80)}" and its transcript? This cannot be undone. ` +
       "Your files are not touched, and the audit log keeps a record of the task.")) return;
@@ -246,14 +255,17 @@ export default function Home() {
               {sessions.map((s) => (
                 <div key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`}>
                   <span className={`dot ${s.status}`} />
-                  <button className="label linklike" onClick={() => open(s.id)} title={s.task}>{s.task}</button>
+                  <button className="label linklike" onClick={() => open(s.id)} title={s.task}>{s.title || s.task}</button>
                   {showArchived ? (
                     <>
                       <button className="iconbtn small" onClick={() => archiveTask(s, false)} title="Restore task" aria-label="Restore task">↺</button>
                       <button className="iconbtn small" onClick={() => deleteTask(s)} title="Delete task" aria-label="Delete task">🗑</button>
                     </>
                   ) : !ACTIVE.has(s.status) && (
-                    <button className="iconbtn small" onClick={() => archiveTask(s)} title="Archive task" aria-label="Archive task">×</button>
+                    <>
+                      <button className="iconbtn small" onClick={() => renameTask(s)} title="Rename task" aria-label="Rename task">✎</button>
+                      <button className="iconbtn small" onClick={() => archiveTask(s)} title="Archive task" aria-label="Archive task">×</button>
+                    </>
                   )}
                 </div>
               ))}

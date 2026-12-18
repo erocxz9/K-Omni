@@ -156,7 +156,7 @@ class CoreBackend:
 
     def sessions(self, limit: int = 50) -> list[dict]:
         """Past and current tasks and saved chats, newest first (same history database as the GUI)."""
-        items = [{"kind": "task", "id": r["id"], "title": r["task"], "status": r["status"], "created": r["created"]}
+        items = [{"kind": "task", "id": r["id"], "title": r.get("title") or r["task"], "status": r["status"], "created": r["created"]}
                  for r in self.manager.listing(limit)]
         st = self.manager.store
         if st is not None:
@@ -201,13 +201,12 @@ class CoreBackend:
         return {"status": self.manager.worktree_status, "merge": self.manager.worktree_merge,
                 "discard": self.manager.worktree_discard}[action](self.sid)
 
-    def _chat_id(self) -> str:
-        if not (self.chat and self.conversation):   # only saved chats have a title and an archive flag in history
-            raise ValueError("only a saved chat can be renamed or archived; open one with Ctrl+S")
-        return self.conversation
-
     def rename(self, title: str) -> None:
-        self.manager.store.rename_conversation(self._chat_id(), title[:200])
+        kind, item = self._open_item()
+        if kind == "chat":
+            self.manager.store.rename_conversation(item, title[:200])
+        else:
+            self.manager.rename_task(item, title)
 
     def _open_item(self) -> tuple[str, str]:
         """The chat or task that is open now, for archive and delete."""
@@ -230,7 +229,7 @@ class CoreBackend:
         st = self.manager.store
         if st is None:
             return []
-        items = [{"kind": "task", "id": r["id"], "title": r["task"], "status": r["status"], "created": r["created"]}
+        items = [{"kind": "task", "id": r["id"], "title": r.get("title") or r["task"], "status": r["status"], "created": r["created"]}
                  for r in self.manager.listing(limit, archived=True)]
         items += [{"kind": "chat", "id": c["id"], "title": c["title"] or "untitled chat", "status": "chat",
                    "created": c["updated"] or c["created"] or 0} for c in st.conversations(archived=True, limit=limit)]

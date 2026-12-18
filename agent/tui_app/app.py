@@ -211,7 +211,7 @@ class OmniApp(App):
         "/review": "read-only diff of the last task's changes (Ctrl+D)", "/undo": "undo the last task's changes",
         "/pick": "pick a model for me: /pick fastest | best | balanced", "/clear": "clear the transcript", "/verbose": "show or hide tool lines",
         "/theme": "colour theme: /theme nord (F6 cycles)",
-        "/rename": "rename the open chat: /rename <title>", "/archive": "archive the open chat or task (hidden from the list)",
+        "/rename": "rename the open chat or task: /rename <title>", "/archive": "archive the open chat or task (hidden from the list)",
         "/archived": "list archived chats and tasks", "/restore": "bring an archived item back: /restore <id>",
         "/delete": "delete the open chat or task from history (asks first)",
         "/isolate": "next tasks run in their own git worktree: /isolate on | off",
