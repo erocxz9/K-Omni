@@ -493,6 +493,17 @@ def archive_session(sid: str, archived: bool = True) -> dict[str, bool]:
     return {"archived": archived}
 
 
+@router.post("/sessions/{sid}/rename")
+def rename_session(sid: str, body: ConversationIn) -> dict[str, Any]:
+    """Name a finished task in the list; an empty title shows its request again."""
+    _session(sid)
+    try:
+        manager.rename_task(sid, body.title)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return manager.get(sid).summary()
+
+
 @router.post("/sessions/{sid}/delete")
 def delete_session(sid: str) -> dict[str, bool]:
     """Delete a finished task's record and transcript (the audit log keeps its entries). The UI asks first."""

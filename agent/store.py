@@ -53,6 +53,7 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
     (3, lambda db: _migrate_audit_chain(db)),
     (4, lambda db: _migrate_conversations(db)),
     (5, lambda db: _migrate_task_archive(db)),
+    (6, lambda db: _migrate_task_title(db)),
 ]
 LATEST = MIGRATIONS[-1][0]
 
@@ -87,6 +88,13 @@ def _migrate_task_archive(db: sqlite3.Connection) -> None:
     columns = {r[1] for r in db.execute("PRAGMA table_info(sessions)").fetchall()}
     if "archived" not in columns:
         db.execute("ALTER TABLE sessions ADD COLUMN archived INTEGER DEFAULT 0")
+
+
+def _migrate_task_title(db: sqlite3.Connection) -> None:
+    """v6: tasks can be renamed like chats. The title is a label only; the request (`task`) is kept."""
+    columns = {r[1] for r in db.execute("PRAGMA table_info(sessions)").fetchall()}
+    if "title" not in columns:
+        db.execute("ALTER TABLE sessions ADD COLUMN title TEXT")
 
 
 def _migrate_audit_chain(db: sqlite3.Connection) -> None:
@@ -291,6 +299,9 @@ class Store:
             self._db.execute("UPDATE sessions SET conversation_id=NULL WHERE conversation_id=?", (cid,))
             self._db.commit()
 
+    def rename_session(self, sid: str, title: str) -> None:
+        self._exec("UPDATE sessions SET title=? WHERE id=?", (title or None, sid))
+
     def archive_session(self, sid: str, archived: bool = True) -> None:
         self._exec("UPDATE sessions SET archived=? WHERE id=?", (1 if archived else 0, sid))
 
@@ -363,10 +374,10 @@ class Store:
     # ---- sessions
     def save_session(self, s: dict[str, Any], events: list[dict[str, Any]] | None = None) -> None:
         self._exec("INSERT OR REPLACE INTO sessions (id, task, model, workspace, status, result_json, created, finished, "
-                   "updated, conversation_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   "updated, conversation_id, title) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                    (s["id"], s["task"], s["model"], s["workspace"], s["status"],
                     json.dumps(s.get("result")), s.get("created", time.time()), s.get("finished"), time.time(),
-                    s.get("conversation_id") or None))
+                    s.get("conversation_id") or None, s.get("title") or None))
         for e in events or []:
             self._exec("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?)",
                        (s["id"], e["seq"], e["kind"], e["message"], json.dumps(e.get("data", {}), default=str),

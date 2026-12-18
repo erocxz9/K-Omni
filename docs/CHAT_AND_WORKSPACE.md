@@ -16,6 +16,10 @@
   deleted. API: `GET /sessions?archived=true`, `POST /sessions/{id}/archive?archived=`, `POST /sessions/{id}/delete`,
   `POST /conversations/{id}/delete`. The terminal app has the same: `/archive` (the open chat or task), `/archived`,
   `/restore <id>` (an id prefix is enough) and `/delete` (asks first).
+- **Rename tasks (2026-12-18):** a finished task can be renamed like a chat: **✎** next to it in the GUI list, or
+  `/rename <title>` in the terminal app with the task open. The title is only a label (history schema v6 adds
+  `sessions.title`); the request itself is kept, and "Run again" and "Ask about this task" still use it. An empty title
+  shows the request again. Running tasks cannot be renamed. API: `POST /sessions/{id}/rename` with `{"title": ...}`.
 
 ### Access summary for a running task (OMNI-CHAT-005, branch `omni-v06-comp-02`, uncommitted)
 - **What it shows:** under the task request, a collapsed "What this task can access" panel. It lists:
