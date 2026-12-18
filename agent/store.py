@@ -52,6 +52,7 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
 """),
     (3, lambda db: _migrate_audit_chain(db)),
     (4, lambda db: _migrate_conversations(db)),
+    (5, lambda db: _migrate_task_archive(db)),
 ]
 LATEST = MIGRATIONS[-1][0]
 
@@ -79,6 +80,13 @@ def _migrate_conversations(db: sqlite3.Connection) -> None:
     columns = {r[1] for r in db.execute("PRAGMA table_info(sessions)").fetchall()}
     if "conversation_id" not in columns:  # safe to run again
         db.execute("ALTER TABLE sessions ADD COLUMN conversation_id TEXT")
+
+
+def _migrate_task_archive(db: sqlite3.Connection) -> None:
+    """v5: tasks can be archived (hidden from the list) like chats."""
+    columns = {r[1] for r in db.execute("PRAGMA table_info(sessions)").fetchall()}
+    if "archived" not in columns:
+        db.execute("ALTER TABLE sessions ADD COLUMN archived INTEGER DEFAULT 0")
 
 
 def _migrate_audit_chain(db: sqlite3.Connection) -> None:
@@ -275,6 +283,24 @@ class Store:
     def archive_conversation(self, cid: str, archived: bool = True) -> None:
         self._exec("UPDATE conversations SET archived=? WHERE id=?", (1 if archived else 0, cid))
 
+    def delete_conversation(self, cid: str) -> None:
+        """Remove a chat and its messages. Tasks started from it stay; they just lose the link."""
+        with self._lock:
+            self._db.execute("DELETE FROM messages WHERE conversation_id=?", (cid,))
+            self._db.execute("DELETE FROM conversations WHERE id=?", (cid,))
+            self._db.execute("UPDATE sessions SET conversation_id=NULL WHERE conversation_id=?", (cid,))
+            self._db.commit()
+
+    def archive_session(self, sid: str, archived: bool = True) -> None:
+        self._exec("UPDATE sessions SET archived=? WHERE id=?", (1 if archived else 0, sid))
+
+    def delete_session(self, sid: str) -> None:
+        """Remove a task's record, events and state history. The audit log is append-only and keeps its entries."""
+        with self._lock:
+            for table, col in (("events", "session_id"), ("task_transitions", "session_id"), ("sessions", "id")):
+                self._db.execute(f"DELETE FROM {table} WHERE {col}=?", (sid,))
+            self._db.commit()
+
     def tasks_for_conversation(self, cid: str) -> list[dict[str, Any]]:
         return self._all("SELECT id, task, status, created FROM sessions WHERE conversation_id=? ORDER BY created",
                          (cid,))
@@ -346,8 +372,9 @@ class Store:
                        (s["id"], e["seq"], e["kind"], e["message"], json.dumps(e.get("data", {}), default=str),
                         e["time"]))
 
-    def sessions(self, limit: int = 100) -> list[dict[str, Any]]:
-        rows = self._all("SELECT * FROM sessions ORDER BY created DESC LIMIT ?", (limit,))
+    def sessions(self, limit: int = 100, archived: bool = False) -> list[dict[str, Any]]:
+        rows = self._all("SELECT * FROM sessions WHERE coalesce(archived, 0)=? ORDER BY created DESC LIMIT ?",
+                         (1 if archived else 0, limit))
         for r in rows:
             r["result"] = json.loads(r.pop("result_json") or "null")
         return rows

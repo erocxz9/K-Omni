@@ -7,6 +7,14 @@
 - "Read-only" mode is the nearest thing to chat: it can read files and run tests, but never edit.
 - Sessions are listed in the sidebar, including earlier runs from history (read-only). Since v0.5.0 every status change and event is
   saved as it happens; a task that was running when OMNI closed shows as *Interrupted* and is never resumed automatically.
+- **Archive, restore, delete (2026-12-18):** the **×** on a finished task or a chat archives it (hidden from the list,
+  history schema v5 adds `sessions.archived`). **Archived tasks / Archived chats** at the foot of each list shows them,
+  with **↺ Restore** and **🗑 Delete**. Delete asks first and removes the record and transcript (task: record, events and
+  state history; chat: messages; tasks started from a deleted chat stay). It never touches project files, and the
+  append-only audit log keeps its entries and records each delete (`history_delete`). Running tasks, tasks still writing
+  their last events, and tasks that still have their own worktree (merge or discard it first) cannot be archived or
+  deleted. API: `GET /sessions?archived=true`, `POST /sessions/{id}/archive?archived=`, `POST /sessions/{id}/delete`,
+  `POST /conversations/{id}/delete`. The terminal app has `/archive` for chats only.
 
 ### Access summary for a running task (OMNI-CHAT-005, branch `omni-v06-comp-02`, uncommitted)
 - **What it shows:** under the task request, a collapsed "What this task can access" panel. It lists:

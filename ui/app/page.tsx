@@ -34,6 +34,8 @@ export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentChat, setCurrentChat] = useState<Conversation | null>(null);
   const [chatSearch, setChatSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedRef = useRef(false);   // read by the refresh callbacks without changing their identity
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamAbort = useRef<AbortController | null>(null);
@@ -46,7 +48,7 @@ export default function Home() {
 
   const refreshConversations = useCallback(async (q = "") => {
     try {
-      const list = await api.conversations(q);
+      const list = await api.conversations(q, archivedRef.current);
       setConversations(list);
       setCurrentChat((c) => (c ? list.find((x) => x.id === c.id) ?? c : c));
     } catch { /* history unavailable */ }
@@ -61,12 +63,47 @@ export default function Home() {
     } catch (e) { flash((e as Error).message); }
   }
 
-  async function archiveChat(c: Conversation) {
+  async function archiveChat(c: Conversation, archived = true) {
     try {
-      await api.archiveConversation(c.id);
+      await api.archiveConversation(c.id, archived);
       if (currentChat?.id === c.id) setCurrentChat(null);
       refreshConversations(chatSearch);
     } catch (e) { flash((e as Error).message); }
+  }
+
+  async function deleteChat(c: Conversation) {
+    if (!window.confirm(`Delete the chat "${c.title || "New chat"}" and its messages? This cannot be undone. ` +
+      "Tasks started from it are kept.")) return;
+    try {
+      await api.deleteConversation(c.id);
+      if (currentChat?.id === c.id) setCurrentChat(null);
+      refreshConversations(chatSearch);
+    } catch (e) { flash((e as Error).message); }
+  }
+
+  async function archiveTask(s: SessionSummary, archived = true) {
+    try {
+      await api.archiveTask(s.id, archived);
+      if (current?.id === s.id) setCurrent(null);
+      refreshSessions();
+    } catch (e) { flash((e as Error).message); }
+  }
+
+  async function deleteTask(s: SessionSummary) {
+    if (!window.confirm(`Delete the task "${s.task.slice(0, 80)}" and its transcript? This cannot be undone. ` +
+      "Your files are not touched, and the audit log keeps a record of the task.")) return;
+    try {
+      await api.deleteTask(s.id);
+      if (current?.id === s.id) setCurrent(null);
+      refreshSessions();
+    } catch (e) { flash((e as Error).message); }
+  }
+
+  function toggleArchived() {
+    archivedRef.current = !archivedRef.current;
+    setShowArchived(archivedRef.current);
+    refreshSessions();
+    refreshConversations(chatSearch);
   }
 
   async function promote() {
@@ -86,7 +123,7 @@ export default function Home() {
   }
 
   const refreshSessions = useCallback(async () => {
-    try { setSessions(await api.sessions()); } catch { /* backend down handled by health */ }
+    try { setSessions(await api.sessions(archivedRef.current)); } catch { /* backend down handled by health */ }
   }, []);
 
   // initial load
@@ -207,12 +244,22 @@ export default function Home() {
             <button className="newbtn" onClick={newTask}>+ New task</button>
             <div className="sessions">
               {sessions.map((s) => (
-                <button key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`} onClick={() => open(s.id)} title={s.task}>
+                <div key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`}>
                   <span className={`dot ${s.status}`} />
-                  <span className="label">{s.task}</span>
-                </button>
+                  <button className="label linklike" onClick={() => open(s.id)} title={s.task}>{s.task}</button>
+                  {showArchived ? (
+                    <>
+                      <button className="iconbtn small" onClick={() => archiveTask(s, false)} title="Restore task" aria-label="Restore task">↺</button>
+                      <button className="iconbtn small" onClick={() => deleteTask(s)} title="Delete task" aria-label="Delete task">🗑</button>
+                    </>
+                  ) : !ACTIVE.has(s.status) && (
+                    <button className="iconbtn small" onClick={() => archiveTask(s)} title="Archive task" aria-label="Archive task">×</button>
+                  )}
+                </div>
               ))}
+              {sessions.length === 0 && showArchived && <div className="hint-small" style={{ padding: "8px 12px" }}>No archived tasks.</div>}
             </div>
+            <button className="linkbtn" onClick={toggleArchived}>{showArchived ? "← Back to tasks" : "Archived tasks"}</button>
           </>
         ) : (
           <>
@@ -225,11 +272,19 @@ export default function Home() {
                   <button className="label linklike" onClick={() => { setCurrentChat(c); setView("chat"); }} title={c.title}>
                     {c.title || "New chat"}
                   </button>
-                  <button className="iconbtn small" onClick={() => archiveChat(c)} title="Archive chat" aria-label="Archive chat">×</button>
+                  {showArchived ? (
+                    <>
+                      <button className="iconbtn small" onClick={() => archiveChat(c, false)} title="Restore chat" aria-label="Restore chat">↺</button>
+                      <button className="iconbtn small" onClick={() => deleteChat(c)} title="Delete chat" aria-label="Delete chat">🗑</button>
+                    </>
+                  ) : (
+                    <button className="iconbtn small" onClick={() => archiveChat(c)} title="Archive chat" aria-label="Archive chat">×</button>
+                  )}
                 </div>
               ))}
-              {conversations.length === 0 && <div className="hint-small" style={{ padding: "8px 12px" }}>No chats yet.</div>}
+              {conversations.length === 0 && <div className="hint-small" style={{ padding: "8px 12px" }}>{showArchived ? "No archived chats." : "No chats yet."}</div>}
             </div>
+            <button className="linkbtn" onClick={toggleArchived}>{showArchived ? "← Back to chats" : "Archived chats"}</button>
           </>
         )}
         <div className="side-foot">
