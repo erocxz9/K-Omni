@@ -300,6 +300,27 @@ def run_core(port: int) -> int:
     return 0
 
 
+def core_state(pid: int) -> str:
+    """What happened to the core this window attached to: "running", "quit" (it stopped cleanly and removed its
+    files, or a newer core replaced it) or "crashed" (the OS freed its lock but its core.json is left behind)."""
+    info = running_core()
+    if info is None:
+        return "crashed" if core_info_path().exists() else "quit"
+    return "running" if not info or info.get("pid") == pid else "quit"
+
+
+def follow_core(pid: int, on_quit, on_crash, every: float = 2.0) -> None:
+    """Wait until the core stops, then tell the window (runs on its own thread for the window's life)."""
+    while (state := core_state(pid)) == "running":
+        time.sleep(every)
+    (on_quit if state == "quit" else on_crash)()
+
+
+CRASHED_HTML = ("<body style='font-family:sans-serif;padding:2em'><h3>OMNI stopped unexpectedly</h3>"
+                "<p>Close this window and open OMNI again. Tasks that were running are marked interrupted in the task "
+                "list; nothing is re-run on its own. Details are in core.log in the OMNI config folder.</p></body>")
+
+
 def attach_url(info: dict) -> str:
     """Trade the per-user key for a one-time launch code; the window opens this URL like a fresh launch."""
     import json
@@ -468,6 +489,11 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 window.load_html(f"<body style='font-family:sans-serif;padding:2em'><h3>OMNI could not start</h3>"
                                  f"<p>{html.escape(str(exc))}</p></body>")
+                return
+            pid = (running_core() or {}).get("pid")
+            if pid:   # Quit (from any window) closes this window too; a crash says so instead of a dead page
+                threading.Thread(target=follow_core, args=(pid, window.destroy,
+                                                           lambda: window.load_html(CRASHED_HTML)), daemon=True).start()
         webview.start(load)
         desktop_bridge.set_folder_picker(None)
     except Exception as exc:  # no pywebview / no GUI backend: use the browser
@@ -482,9 +508,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[OK] OMNI is running at {url.split('/?')[0]}", flush=True)
         webbrowser.open(url)
         print("[INFO] press Ctrl+C when you are done; running tasks continue in the background", flush=True)
-        try:
-            while True:
-                time.sleep(3600)   # holds the window lock, so the core stays up while the browser tab is in use
+        pid = (running_core() or {}).get("pid")
+        try:   # holds the window lock, so the core stays up while the browser tab is in use; ends with the core
+            follow_core(pid, lambda: print("[INFO] OMNI was quit", flush=True),
+                        lambda: print("[ERR] the OMNI core stopped unexpectedly; see core.log", flush=True))
         except KeyboardInterrupt:
             pass
     finally:
