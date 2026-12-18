@@ -3,9 +3,9 @@
   "version": "0.6.0-beta",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
+    "dev": "node next-cli.mjs dev",
+    "build": "node next-cli.mjs build",
+    "start": "node next-cli.mjs start"
   },
   "dependencies": {
     "next": "16.5.0",
