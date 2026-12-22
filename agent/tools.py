@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
-from agent.commands import parse_command
+from agent.commands import changes_git, parse_command
 from core.workspace.jail import resolve_inside
 
 IGNORED_DIRS = {".git", ".omni", "__pycache__", "node_modules", ".venv", "venv", ".pytest_cache", "dist", "build"}
@@ -62,6 +62,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
 SPECS_BY_NAME = {s["name"]: s for s in TOOL_SPECS}
 IN_WORKTREE = ("error: git_commit is not available in an OMNI managed worktree. When you merge the task, OMNI commits "
                "the files the task edited; finish the task without committing.")
+IN_WORKTREE_GIT = ("error: commands that change git state are not available in an OMNI managed worktree (its branches "
+                   "are shared with the user's repository). Read-only git (status, diff, log, show) works; when you "
+                   "merge the task, OMNI commits the files the task edited.")
 
 
 def native_tool_schemas() -> list[dict[str, Any]]:
@@ -224,6 +227,8 @@ class Toolbox:
                 return Preview(f"new file {self._rel(path)} ({len(lines)} lines)\n" + "\n".join(lines[:15]))
             if name == "run_command":
                 argv, error = parse_command(args["command"])
+                if argv and changes_git(argv) and self._in_managed_worktree():
+                    return Preview(error=IN_WORKTREE_GIT)   # refused before any approval is asked
                 return Preview(" ".join(argv or []), error)
             if name == "git_commit":
                 if self._in_managed_worktree():
@@ -322,6 +327,8 @@ class Toolbox:
         argv, error = parse_command(args["command"])
         if error or argv is None:
             return ToolResult(False, f"error: {error}")
+        if changes_git(argv) and self._in_managed_worktree():   # enforced here, not only by the approval policy
+            return ToolResult(False, IN_WORKTREE_GIT)
         timeout = min(max(int(args.get("timeout", 120)), 1), 300)
         return self._exec(argv, timeout)
 

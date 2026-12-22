@@ -41,7 +41,8 @@ def owns(path: str | Path) -> bool:
 
 
 def repo_of(wt: str | Path) -> Path:
-    return Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+    common = Path(_git(wt, "rev-parse", "--git-common-dir").strip())   # may be relative; --path-format needs git 2.31
+    return (common if common.is_absolute() else Path(wt) / common).resolve().parent
 
 
 def _branch(wt: str | Path) -> str:
@@ -56,7 +57,7 @@ def status(wt: str | Path, edited: list[str]) -> dict:
     """Branch, the user's folder, changed files and the diff against where the task started. Only `edited` (the
     files the task's tools changed) are staged, in the task's own checkout; the user's folder is not touched."""
     base = _base(wt)
-    _git(wt, "reset", "-q")
+    _git(wt, "read-tree", base)   # start from where the task began, so anything it committed itself is left out
     if edited:
         _git(wt, "add", "-A", "--", *edited)
     files = [f for f in _git(wt, "diff", "--cached", "--name-only", base).splitlines() if f]
@@ -73,18 +74,26 @@ def merge(wt: str | Path, message: str, edited: list[str]) -> list[str]:
     files = status(wt, edited)["files"]
     if not files:
         raise ValueError("the task changed nothing, so there is nothing to merge")
+    tracked = set(_git(repo, "ls-files", "-z").split("\0"))
+    clash = [f for f in files if f not in tracked and (repo / f).exists()]   # git would refuse, or overwrite if ignored
+    if clash:
+        raise ValueError("these untracked files in your folder would be overwritten: " + ", ".join(clash)
+                         + "; move or commit them first. The task's copy is kept.")
     ident = [] if _git(wt, "config", "user.email", check=False).strip() else \
         ["-c", "user.name=OMNI", "-c", "user.email=omni@localhost"]
-    if _git(wt, "diff", "--cached", "--name-only").strip():
-        _git(wt, *ident, "commit", "-q", "-m", message)
+    # A new commit on top of the task's starting point holding exactly the reviewed files; commits the task made on
+    # its branch by other means (a script running git) are not part of it.
+    commit = _git(wt, *ident, "commit-tree", _git(wt, "write-tree").strip(), "-p", _base(wt), "-m", message).strip()
     try:
-        _git(repo, *ident, "merge", "--no-ff", "--no-edit", _branch(wt))
-    except RuntimeError:
+        _git(repo, *ident, "merge", "--no-ff", "--no-edit", commit)
+    except RuntimeError as exc:
         _git(repo, "merge", "--abort", check=False)
-        raise RuntimeError("the merge had conflicts and was cancelled; your folder is unchanged") from None
+        if "conflict" in str(exc).lower():
+            raise RuntimeError("the merge had conflicts and was cancelled; your folder is unchanged") from None
+        raise RuntimeError(f"the merge failed and was cancelled; your folder is unchanged ({exc})") from None
     branch = _branch(wt)
     _git(repo, "worktree", "remove", "--force", str(wt))   # merged: nothing is left in it (audit finding 7)
-    _git(repo, "branch", "-d", branch)                     # -d: git refuses if the branch were not merged
+    _git(repo, "branch", "-D", branch)                     # its tip is not merged (only the reviewed files are)
     return files
 
 

@@ -216,7 +216,7 @@ class OmniApp(App):
         "/delete": "delete the open chat or task from history (asks first)",
         "/isolate": "next tasks run in their own git worktree: /isolate on | off",
         "/workflow": "how the next task runs: /workflow <id> | off (no id lists them)",
-        "/worktree": "the last isolated task: /worktree [status | merge | discard]",
+        "/worktree": "the open isolated task ([copy kept] in Ctrl+S): /worktree [status | merge | discard]",
         "/diag": "health checks (history, audit log, model source, folder)", "/registry": "providers and agents OMNI knows",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }

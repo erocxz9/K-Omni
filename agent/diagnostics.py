@@ -6,8 +6,9 @@ from typing import Any
 from agent import ollama_admin, settings
 
 
-def report(manager) -> dict[str, Any]:
-    """One screen of health checks for the user (v0.6). Contains no keys, tokens or file contents."""
+def report(manager, active_model: str | None = None) -> dict[str, Any]:
+    """One screen of health checks for the user (v0.6). Contains no keys, tokens or file contents. `active_model`: the
+    model a running client actually uses (the terminal app may differ from the saved settings)."""
     import platform
     import sys
     from pathlib import Path
@@ -32,10 +33,18 @@ def report(manager) -> dict[str, Any]:
     else:
         checks.append({"name": "model source", "status": "ok" if s.base_url or s.provider else "warn",
                        "detail": f"{s.provider}" + (" (remote allowed)" if s.allow_remote else "")})
-    checks.append({"name": "model", "status": "ok" if s.model else "warn", "detail": s.model or "no model chosen"})
+    model = active_model or s.model
+    note = f" (saved: {s.model})" if active_model and s.model and active_model != s.model else ""
+    checks.append({"name": "model", "status": "ok" if model else "warn", "detail": (model or "no model chosen") + note})
     ws = Path(s.workspace) if s.workspace else None
     checks.append({"name": "project folder", "status": "ok" if ws and ws.is_dir() else "warn",
                    "detail": "set and found" if ws and ws.is_dir() else ("not found" if ws else "not set")})
+    from agent import worktrees
+    root = worktrees.root()
+    kept = sorted(p.name for p in root.iterdir() if worktrees.owns(p)) if root.is_dir() else []
+    checks.append({"name": "task copies", "status": "warn" if kept else "ok",
+                   "detail": f"{len(kept)} kept, never merged or discarded: {', '.join(kept[:5])}"
+                   if kept else "none kept"})
     return {"checks": checks,
             "system": {"os": f"{platform.system()} {platform.release()}", "python": platform.python_version(),
                        "packaged": bool(getattr(sys, "frozen", False))}}

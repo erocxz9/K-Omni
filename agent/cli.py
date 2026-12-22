@@ -115,10 +115,12 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="omni-agent", description="OMNI local coding agent (preview)")
+    parser = argparse.ArgumentParser(prog="omni-agent", description="OMNI local coding agent (preview)",
+                                     allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser) -> None:
+        p.allow_abbrev = False   # "--mode readonly" must not quietly become "--model readonly"
         p.add_argument("--model", help="Ollama model (default: OMNI_MODEL or qwen3.5:4b)")
         p.add_argument("--num-ctx", type=int, default=4096, help="context window in tokens")
         p.add_argument("--tool-mode", choices=["auto", "native", "json"], default="auto")
@@ -126,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     def runopts(p: argparse.ArgumentParser) -> None:
         common(p)
         p.add_argument("--yes", action="store_true", help="apply changes without asking (blocked commands stay blocked)")
-        p.add_argument("--readonly", action="store_true", help="answer questions only; no edits or commands")
+        p.add_argument("--readonly", action="store_true", help="answer questions only; no edits, and only read-only git commands")
         p.add_argument("--max-steps", type=int, default=25)
         p.add_argument("--log", help="write every event to this JSONL file")
 

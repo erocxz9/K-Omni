@@ -102,6 +102,17 @@ def test_no_merge_or_discard_without_an_audit_log(tmp_path):
             f(s.id)
 
 
+def test_task_list_shows_which_finished_tasks_still_keep_their_own_copy(tmp_path):
+    from agent.tui_app.service import CoreBackend
+    _, mgr, s = run(tmp_path)
+    assert {r["id"]: r["kept_copy"] for r in mgr.listing()}[s.id] is True
+    tui = CoreBackend("m", str(tmp_path), manager=mgr)
+    s.title = "add input validation to the parser module"   # longer than the picker shows
+    assert "copy kept" in next(i["title"] for i in tui.sessions() if i["id"] == s.id)[:40]   # Ctrl+S shows 40 chars
+    mgr.worktree_discard(s.id)
+    assert {r["id"]: r["kept_copy"] for r in mgr.listing()}[s.id] is False
+
+
 def test_normal_tasks_have_no_worktree_actions(tmp_path):
     r = repo(tmp_path)
     mgr = SessionManager(client_factory=Edit, store=Store(tmp_path / "h.db"))

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from agent.commands import denial_reason, is_safe_command, is_test_command, parse_command
+from agent.commands import changes_git, denial_reason, is_safe_command, is_test_command, parse_command
 
 
 @dataclass
@@ -35,6 +35,8 @@ def decide(kind: str, name: str, args: dict[str, Any], mode: str = "ask") -> Dec
             return Decision("allow", "test or read-only command")
         if mode == "readonly":
             return Decision("deny", "read-only mode: only test and read-only git commands may run")
+        if changes_git(argv):   # commits, branches and refs are shared with the user's repository: never silent
+            return Decision("ask", "changes git state (staging, commits, branches, merges); asked even in Auto mode")
         return Decision("allow" if mode == "auto" else "ask")
     if mode == "readonly":
         return Decision("deny", "read-only mode: changes are not allowed")

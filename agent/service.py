@@ -440,6 +440,9 @@ class SessionManager:
             live.setdefault(r["id"], {"id": r["id"], "task": r["task"], "model": r["model"], "workspace": r["workspace"],
                                       "status": r["status"], "result": r["result"], "created": r["created"] or 0,
                                       "events": 0, "access": None, "title": r.get("title") or ""})
+        from agent import worktrees
+        for r in live.values():   # a stopped isolated task whose copy was never merged or discarded
+            r["kept_copy"] = r["status"] not in UNFINISHED and bool(r.get("workspace")) and worktrees.owns(r["workspace"])
         return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
 
     def _finished_for_history(self, sid: str) -> Session:

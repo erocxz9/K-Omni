@@ -5,18 +5,28 @@
 - **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **Settings → Quit OMNI**.
 - **History actions:** archive, restore, delete and rename for chats and tasks, in the desktop app and the terminal app (`/archive`, `/archived`, `/restore`, `/delete`, `/rename`). Delete asks first and the audit log keeps a record.
 - **Event envelope** for clients: `GET /sessions/{id}/events?format=envelope` (R1).
+- **Kept own copies are visible:** the task list marks stopped tasks whose own worktree was never merged or discarded (`kept_copy`); the terminal app's session lists start such a task's title with `[copy kept]`.
 
 ### Changed
 - The window closes after Quit, and shows a message if the core crashes.
 - "Waiting for the model" is shown only when another task really holds the model.
 - The task list appears at once even when Ollama is off.
 - Next.js telemetry is off for every UI build and dev run.
+- `requirements.txt` regenerated from `uv.lock`: only the product's own dependencies (the legacy extras had stayed in it).
+
+### Security
+- **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- A merge blocked by an untracked file in your folder now names the file instead of saying "conflicts"; other merge failures show git's reason.
+- `omni-agent` no longer accepts shortened options: `--mode readonly` used to be read as `--model readonly`, leaving read-only mode off.
+- The terminal app's diagnostics show the model in use, not the saved one; diagnostics list kept task copies.
+- Isolated tasks no longer need git 2.31 or newer.
 - Opening a second OMNI app no longer marks the first one's running tasks as interrupted.
 - `grep` and `list_files` no longer follow symlinks out of the project folder; `read_file` and `grep` refuse `.git/` and `.omni/`.
 - The core can no longer crash when a task is added while it checks the task list, or on a Windows lock-file race when a task ends.
 - "Ask about this task" works for tasks that ended as needs review.
+- A test that waited only 4 s for a task failed on the slow Windows CI runner; it now waits up to 30 s.
 
 ## Terminal app (branch `omni-tui`, merged in PR #1)
 ### Added

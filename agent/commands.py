@@ -11,6 +11,8 @@ DENY_EXECUTABLES = {
     "powershell", "pwsh", "cmd", "bash", "sh", "zsh", "curl", "wget", "nc", "ncat", "ssh",
     "scp", "sudo", "su", "chmod", "chown", "reg", "diskpart", "taskkill", "kill", "pkill",
     "pip", "pip3", "npm", "npx",
+    # wrappers that run another command, which would hide it from these rules
+    "wsl", "env", "dash", "fish", "ksh", "busybox", "wscript", "cscript", "mshta", "runas",
 }
 DENY_GIT = {"push", "reset", "clean", "rebase", "filter-branch", "remote", "config", "gc"}
 SAFE_GIT = {"status", "diff", "log", "show"}
@@ -108,3 +110,10 @@ def is_safe_command(argv: list[str]) -> bool:
         return sub in SAFE_GIT and not any(a.startswith(("--output", "--ext-diff")) for a in argv[1:])
     from agent.languages import is_safe_test_form  # network-free test runners (SR-04)
     return is_safe_test_form(_exe_name(argv[0]), argv[1:])
+
+
+def changes_git(argv: list[str]) -> bool:
+    """Any git command except the read-only allowlist (staging, commits, branches, refs, merges, stash, aliases...).
+    An allowlist, so a subcommand or alias nobody listed is still treated as a change."""
+    exe = _exe_name(argv[0])
+    return (exe == "git" or exe.startswith("git-")) and not is_safe_command(argv)
