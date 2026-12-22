@@ -58,16 +58,18 @@ def test_a_stage_cannot_use_a_tool_outside_its_list(tmp_path):
 
 
 def test_workflow_runs_stages_in_order_and_records_them(tmp_path):
-    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    proj = tmp_path / "proj"   # not tmp_path itself: the test config folder lives inside it (finding 4)
+    proj.mkdir()
+    (proj / "a.py").write_text("x = 1\n", encoding="utf-8")
     Script.replies = [ChatReply(content="findings: a.py sets x = 1"), EDIT, ChatReply(content="fixed")]
     Script.offered = []
     mgr = SessionManager(client_factory=Script, store=Store(tmp_path / "h.db"))
-    s = mgr.start("set x to 2", Settings(model="m", workspace=str(tmp_path), mode="auto", max_minutes=1),
+    s = mgr.start("set x to 2", Settings(model="m", workspace=str(proj), mode="auto", max_minutes=1),
                   workflow="test-driven-verify-retry")
     end = time.time() + 20
     while s.status in ("queued", "running", "waiting") and time.time() < end:
         time.sleep(0.05)
-    assert (tmp_path / "a.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert (proj / "a.py").read_text(encoding="utf-8") == "x = 2\n"
     assert "edit_file" not in Script.offered[0] and "edit_file" in Script.offered[1]
     assert s.agent.max_seconds < 60                            # one time limit for the whole workflow
     wf = s.result["workflow"]
@@ -77,6 +79,8 @@ def test_workflow_runs_stages_in_order_and_records_them(tmp_path):
 
 def test_start_refuses_unknown_or_too_powerful_workflows(tmp_path):
     mgr = SessionManager(client_factory=Script, store=None)
+    tmp_path = tmp_path / "proj"   # the test config folder lives inside the fixture folder (finding 4)
+    tmp_path.mkdir()
     with pytest.raises(ValueError, match="unknown workflow"):
         mgr.start("x", Settings(model="m", workspace=str(tmp_path)), workflow="nope")
     with pytest.raises(ValueError, match="read-only"):

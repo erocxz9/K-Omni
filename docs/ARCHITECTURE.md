@@ -39,7 +39,7 @@ omni.exe ── one Python process (omni_desktop.py)
   └─ local API /api/* → /api/agent/* (agent/api.py), loopback + per-launch token + Host/Origin checks
        ├─ SessionManager (agent/service.py): one model run at a time; session threads; approvals; persistence
        │    └─ Agent loop (agent/loop.py): model call → tool call → policy (agent/policy.py) → approval → tool (agent/tools.py)
-       │          ├─ jail: core/workspace/jail.py resolve_inside      ├─ commands: agent/commands.py (argv, deny-list)
+       │          ├─ jail: agent/tools.py resolve_inside             ├─ commands: agent/commands.py (argv, deny-list)
        │          └─ verifier: re-run project tests before "done"     └─ metrics events per step
        ├─ providers (agent/providers.py, agent/llm.py): Ollama, OpenAI-compatible local/remote, Claude SDK
        ├─ store (agent/store.py): SQLite sessions, events, bench_runs, bench_results
@@ -51,8 +51,7 @@ Data flow for a task:
 3. Events go to memory, and on to the UI over SSE.
 4. At the end, the session and its events are saved to SQLite.
 
-Legacy modules (`core/orchestrator`, `core/gateway`, `dashboard/`, `learning/`, `evolution/`, `mcp_servers/`) are tested
-but not used by the app.
+The earlier modules (`core/`, `dashboard/`, `learning/`, `evolution/`, `mcp_servers/`, `omni_app.py`) were removed on 22 Dec 2026 (D-049). Nothing in the product used them; they are in the git history.
 
 ## Proposed target (dependency order)
 ```

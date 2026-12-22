@@ -1,5 +1,7 @@
 # Chat and workspace
 
+> **Since 22 Dec 2026 (D-048):** commands, tests, git and isolated tasks are turned off until a sandbox exists; see [SECURITY_MODEL.md](SECURITY_MODEL.md). What this page says about them describes the switched-off code.
+
 > Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
 
 ## Current
@@ -20,6 +22,17 @@
   `/rename <title>` in the terminal app with the task open. The title is only a label (history schema v6 adds
   `sessions.title`); the request itself is kept, and "Run again" and "Ask about this task" still use it. An empty title
   shows the request again. Running tasks cannot be renamed. API: `POST /sessions/{id}/rename` with `{"title": ...}`.
+- **Kept own copies (2026-12-22):** a stopped task that ran in its own worktree and was never merged or discarded keeps
+  that copy (OMNI never deletes it on its own: that could lose work). `GET /sessions` now marks such tasks with
+  `kept_copy: true`, and the terminal app's session lists (Ctrl+S, `/sessions`) start its title with `[copy kept]`
+  (at the front, because those lists cut titles at 40 and 60 characters); open the task, then
+  `/worktree status | merge | discard`. The desktop app shows nothing yet: merge and discard there come with R4.
+  Diagnostics list kept copies under "task copies", including copies whose task is no longer in history.
+- **What a merge carries (2026-12-22):** exactly the files the task's tools edited, as shown by `/worktree status`,
+  committed on top of where the task started. Anything the task committed on its branch by other means, generated
+  files and OMNI's `.omni/` undo backups are not merged. If one of those files exists in your folder untracked (or
+  ignored), the merge stops and names it; the task's copy is kept. In the copy itself, git commands that change state
+  are refused (read-only `git status/diff/log/show` work). Recovery after a merge: `git revert -m 1 <merge commit>`.
 
 ### Access summary for a running task (OMNI-CHAT-005, branch `omni-v06-comp-02`, uncommitted)
 - **What it shows:** under the task request, a collapsed "What this task can access" panel. It lists:

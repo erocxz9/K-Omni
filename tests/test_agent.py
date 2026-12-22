@@ -1,4 +1,5 @@
 """Offline tests for the agent core (Phase 1). Standard library only; no model or network needed."""
+import pytest
 import argparse
 import json
 import os
@@ -109,6 +110,7 @@ class ToolboxTests(TempDirCase):
         self.assertFalse(self.box.run("read_file", {"path": "link/s.txt"}).ok)
         self.assertFalse(self.box.run("write_file", {"path": "link/new.txt", "content": "x"}).ok)
 
+    @pytest.mark.usefixtures("uncontained")
     def test_run_command_and_timeout(self) -> None:
         ok = self.box.run("run_command", {"command": 'python -c "print(42)"'})
         self.assertIn("exit code 0", ok.output)
@@ -118,6 +120,7 @@ class ToolboxTests(TempDirCase):
         self.assertIn("timed out", slow.output)
         self.assertFalse(self.box.run("run_command", {"command": "no-such-program-xyz"}).ok)
 
+    @pytest.mark.usefixtures("uncontained")
     def test_git_tools(self) -> None:
         self.assertFalse(self.box.run("git_status", {}).ok)
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
@@ -146,6 +149,7 @@ class PolicyTests(unittest.TestCase):
         d = decide("command", "run_command", {"command": r"C:\Windows\System32\cmd.exe /c dir"}, "auto")
         self.assertEqual(d.action, "deny")
 
+    @pytest.mark.usefixtures("uncontained")
     def test_modes(self) -> None:
         self.assertEqual(decide("read", "read_file", {}, "readonly").action, "allow")
         self.assertEqual(decide("write", "edit_file", {}, "ask").action, "ask")
@@ -272,6 +276,7 @@ class AgentLoopTests(TempDirCase):
         res = self.box.run("run_command", {"command": "python -m unittest"})
         self.assertNotIn("exit code 0", res.output)
 
+    @pytest.mark.usefixtures("uncontained")
     def test_fixes_failing_tests_end_to_end(self) -> None:
         create_demo_project(self.root)
         agent, _llm, events = self.run_agent([
@@ -415,6 +420,7 @@ class HttpEndToEndTests(TempDirCase):
         agent = Agent(client, self.box, mode="auto")
         return agent.run(DEMO_TASK)
 
+    @pytest.mark.usefixtures("uncontained")
     def test_native_tool_calling_over_http(self) -> None:
         fake = FakeOllama([
             {"role": "assistant", "content": "<think>look first</think>", "tool_calls": tool_msg("read_file", path="calc.py")["tool_calls"]},
@@ -433,6 +439,7 @@ class HttpEndToEndTests(TempDirCase):
         tool_replies = [m for m in fake.requests[1]["messages"] if m["role"] == "tool"]
         self.assertEqual(tool_replies[0]["tool_name"], "read_file")
 
+    @pytest.mark.usefixtures("uncontained")
     def test_json_fallback_over_http_when_model_has_no_tool_support(self) -> None:
         fake = FakeOllama([
             {"role": "assistant", "content": json.dumps({"tool": "edit_file", "args": {
@@ -482,6 +489,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_verifier_runs_when_nothing_was_edited(tmp_path):
     """A model that edits nothing and claims done must not pass while the project's tests fail."""
     from agent.demo import create_demo_project
@@ -496,6 +504,7 @@ def test_verifier_runs_when_nothing_was_edited(tmp_path):
     assert not ok and out
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_auto_mode_unedited_done_with_failing_tests_is_needs_review(tmp_path):
     """Kali repro: model edits nothing, says done; in Auto mode the test check runs and flags it."""
     from agent.demo import create_demo_project

@@ -24,7 +24,7 @@ function AccessPanel({ access }: { access: TaskAccess | null | undefined }) {
         <div><b>Project folder:</b> <code>{access.workspace}</code></div>
         <div><b>Model:</b> {access.provider} · {access.model || "default"}{access.remote ? " (online: sends the task and files off this PC)" : " (on this PC)"}{access.endpoint && <> · <code>{access.endpoint}</code></>}</div>
         <div><b>Approvals:</b> {MODE_LABEL[access.mode] ?? access.mode} · up to {access.max_steps} steps{access.max_minutes ? `, ${access.max_minutes} min` : ""}</div>
-        <div><b>Tools:</b> read {access.tools.read.join(", ")}; change {access.tools.write.join(", ")}; run {access.tools.command.join(", ")}</div>
+        <div><b>Tools:</b> read {access.tools.read.join(", ")}; change {access.tools.write.join(", ")}; run {access.tools.command.join(", ") || "nothing"}</div>
         {rows.map(([label, action]) => <div key={label}>{label}: <b>{ACTION[action] ?? action}</b></div>)}
         <div className="help">Always blocked: {access.always_denied.programs.join(", ")}; git {access.always_denied.git.join(", ")}.
           These are the settings this task started with; changing Settings now does not change them.</div>

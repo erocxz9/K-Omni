@@ -23,6 +23,7 @@ def test_git_global_options_are_denied(command):
     assert decide("command", "run_command", {"command": command}, "auto").action == "deny"
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_plain_read_only_git_still_runs_freely():
     for command in ("git status", "git diff --stat", "git log -n 5"):
         assert decide("command", "run_command", {"command": command}, "ask").action == "allow", command

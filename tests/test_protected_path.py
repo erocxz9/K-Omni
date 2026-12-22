@@ -51,6 +51,7 @@ def cli_args(**kw):
     return argparse.Namespace(**{**base, **kw})
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_cli_run_goes_through_session_manager_and_is_audited(proj):
     import agent.cli as cli
     Scripted.script = edit_script()

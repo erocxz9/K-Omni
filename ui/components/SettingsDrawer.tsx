@@ -126,6 +126,8 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
   const ollamaOk = health?.ollama.ok;
   const local = providers.filter((p) => !p.remote);
   const remote = providers.filter((p) => p.remote);
+  // the server decides what counts as another computer; here any typed address offers the choice
+  const address = isOllama ? (health?.ollama.remote ? health.ollama.base_url : "") : preset?.remote ? "" : draft.base_url;
   const remoteBlocked = !!preset?.remote && !draft.allow_remote;
 
   useEffect(() => {  // Escape closes the dialog
@@ -149,13 +151,19 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
               {remote.map((p) => <option key={p.name} value={p.name}>{LABELS[p.name] ?? p.name}</option>)}
             </optgroup>
           </select>
-          {preset?.remote && (
+          {!preset?.remote && !isOllama && (
+            <input className="input" style={{ marginTop: 6 }} value={draft.base_url ?? ""} spellCheck={false}
+              placeholder={`Server address (default ${preset?.base_url ?? ""})`}
+              onChange={(e) => set("base_url", e.target.value)} />
+          )}
+          {(preset?.remote || address) && (
             <>
               <label className="check">
                 <input type="checkbox" checked={!!draft.allow_remote} onChange={(e) => set("allow_remote", e.target.checked)} />
-                Allow remote models: your task and project files are sent to {LABELS[provider] ?? provider}
+                Allow remote models: your task and project files are sent to {address || (LABELS[provider] ?? provider)}
+                {address && " (needed only if that is another computer)"}
               </label>
-              {preset.key_env && (
+              {preset?.key_env && (
                 <div className={`help ${preset.key_set ? "" : "warnline"}`}>
                   {preset.key_set
                     ? <>API key found in <code>{preset.key_env}</code>.</>
@@ -164,11 +172,6 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
                 </div>
               )}
             </>
-          )}
-          {!preset?.remote && !isOllama && (
-            <input className="input" style={{ marginTop: 6 }} value={draft.base_url ?? ""} spellCheck={false}
-              placeholder={`Server address (default ${preset?.base_url ?? ""})`}
-              onChange={(e) => set("base_url", e.target.value)} />
           )}
         </div>
 

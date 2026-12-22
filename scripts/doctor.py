@@ -73,8 +73,7 @@ def main() -> int:
                                  ("node", True, "Node.js 20+ from https://nodejs.org (needed for the UI)"),
                                  ("npm", True, "comes with Node.js"),
                                  ("git", False, "Git for Windows / your distro's git (needed for git tools and undo history)"),
-                                 ("ollama", False, "https://ollama.com/download (the API check below is what matters)"),
-                                 ("docker", False, "optional: only for OMNI_ENABLE_DOCKER container checks")):
+                                 ("ollama", False, "https://ollama.com/download (the API check below is what matters)")):
         exe = which(tool)
         if exe:
             say("OK", f"{tool}: {version_of(exe, '--version') or exe}")

@@ -1,5 +1,23 @@
 # Task state
 
+## Containment (2026-12-22, owner approved; branch `hygiene-1`, not committed)
+- **Done:** commands, tests, git and isolated tasks are off (`agent/containment.py`, D-048); environment allowlist; project folder re-checked for queued and running tasks. Windows: 654 passed/6 skipped; Kali: 646 passed/14 skipped on identical content. CI not run.
+- **Audit findings 1-12 and three containment texts (owner approved, not committed):**
+  - 1-3: remote endpoint check, stoppable searches, damaged history (`tests/test_audit_1_to_3.py`).
+  - 4-9: audit entry size, settings file, tool-call limit, Claude client, backups, chat retries (`tests/test_audit_4_to_9.py`).
+  - 10-12: release workflow, legacy code removed (D-049), dependencies (`tests/test_product_boundary.py`).
+  - Results on identical content: Windows 751 passed/8 skipped, Kali 743 passed/16 skipped (Python 3.12). Live runs with a local model from source and from the packaged app on both systems: 23 of 23 checks each. On Kali that needs a 4B model (`qwen3.5:4b`); `qwen3:1.7b` did not finish the coding task in 280 s (21 of 23). The Claude client was tested with the real SDK against a local server, not against the Claude API.
+  - **Linux file permissions fixed (23 Dec, owner approved):** files OMNI edited or created became 0600. Now an edited file keeps its permissions and a new one follows the umask; settings and undo copies stay 0600 (`_atomic_write` in `agent/tools.py`, `tests/test_file_permissions.py`). With it: Windows 755 passed/30 skipped, Kali 769 passed/16 skipped, packaged app on Kali 27 of 27 live checks. CI not run.
+  - **Not done:** CI (needs a push), a real remote provider, a release, Python 3.11.
+- **Waiting for the owner:** the architecture proposal: trusted integration (private control repository), the sandbox (AppContainer, bubblewrap), and approval ownership. Each part of containment is lifted only when its replacement passes its tests on Windows, Kali and CI.
+
+## Hygiene before R4 (2026-12-22, owner chose "hygiene first"; branch `hygiene-1`)
+- **Done (on the branch):** `requirements.txt` regenerated from `uv.lock` (audit 9); `omni.spec` was already untracked and git-ignored (audit 10, nothing to do); task list marks kept own copies (`kept_copy`), terminal app lists show `[copy kept]` before the title (a review found a mark at the end was cut off); flaky undo test waits up to 30 s. PR #13 (docs) merged as `4052851`.
+- **Phase 0 (execution directive), same branch:** baseline report written (owner copy). **Critical fix:** git through `run_command` could stage and commit in Auto mode, and a merge then carried OMNI's undo backups and unreviewed files into the user's folder. Now git changes are asked even in Auto mode, refused in managed worktrees at the execution boundary, and a merge carries only the tool-edited files (`tests/test_git_shell_safety.py`, 41 tests). The undo test's failures traced to a ~2 s refused connection to Ollama at each task start on Windows plus a 4 s wait. Also fixed: CLI option prefixes, diagnostics model, kept copies in diagnostics, merge messages, git < 2.31. Committed locally as `39902b3`, not pushed.
+- **Small fixes from the security plan (22 Dec, same branch, second commit, not pushed; Windows 609 passed/6 skipped, Kali 602 passed/13 skipped):** protected folders at any depth and case, `-z` file names, git ≥ 2.17 check, `LC_ALL=C` for OMNI's git, jail moved into `agent/`, 0.5 s memory-warning timeout, diagnostics ignore running copies (`tests/test_security_small_fixes.py`). Python 3.11 vs 3.12 left for the owner. Then findings 4 and 6 of the second audit (project folder containing OMNI's config folder, later extended to folders inside it such as `locks`; Windows name aliases like `.omni./x`) and clearer git-version errors (`tests/test_workspace_config_protection.py`). Approval ownership (finding 5) stopped: cannot be made safe in the current architecture; owner decision needed. Trusted integration, clone per task and approval binding await architecture approval.
+- **Waiting for the owner:** delete merged remote branches and Kali leftovers; the D-037 legacy delete is done (D-049).
+- **Next:** R4 slice A (plan waiting for approval).
+
 ## R3 slice A done; R4 slice A proposed (2026-12-22, `main` at `c626c04`)
 - **Done and verified since R0** (all merged into `main` with CI green on Ubuntu and Windows):
   - **R1 shared contracts** (PR #3, `4e71445`): one event envelope and one task state list in the core, cross-client tests ([CONTRACTS.md](CONTRACTS.md)).

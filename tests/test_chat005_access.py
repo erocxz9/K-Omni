@@ -11,6 +11,7 @@ from agent.policy import decide
 from agent.providers import PRESETS
 from agent.service import SessionManager
 from agent.store import Store
+from agent.containment import BLOCKED_TOOLS
 from agent.tools import TOOL_SPECS
 from tests.test_agent_api import ScriptedLLM, env, wait_status  # noqa: F401  (env is a fixture)
 
@@ -37,7 +38,7 @@ def test_rules_come_from_the_policy_for_each_mode(tmp_path, mode) -> None:
 def test_tools_are_grouped_by_their_kind(tmp_path) -> None:
     tools = access.access_summary(_settings(tmp_path), str(tmp_path / "proj"))["tools"]
     assert {k: sorted(v) for k, v in tools.items()} == {
-        kind: sorted(s["name"] for s in TOOL_SPECS if s["kind"] == kind) for kind in ("read", "write", "command")}
+        kind: sorted(s["name"] for s in TOOL_SPECS if s["kind"] == kind and s["name"] not in BLOCKED_TOOLS) for kind in ("read", "write", "command")}
 
 
 def test_always_denied_lists_come_from_the_command_rules(tmp_path) -> None:
@@ -91,6 +92,7 @@ def test_a_task_from_history_has_no_access_record(tmp_path) -> None:
     assert next(x for x in m.listing() if x["id"] == s.id)["access"] is None
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_always_allow_updates_the_access_summary(env):  # noqa: F811
     from agent.llm import ChatReply, ToolCall
     client, project, manager = env

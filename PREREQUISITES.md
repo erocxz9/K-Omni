@@ -5,6 +5,7 @@
 - [Ollama](https://ollama.com), running on `http://127.0.0.1:11434`, with at least one model pulled (e.g. `ollama pull qwen3:4b`).
 - 8 GB RAM is enough for 4B models. A GPU helps but is not required.
 - About 3 GB of disk for a 4B model plus about 100 MB for OMNI.
+- Optional: [git](https://git-scm.com) 2.17 or newer, needed only for tasks that run in their own copy (isolated tasks).
 
 Nothing else is needed: the app includes its own Python runtime and interface.
 

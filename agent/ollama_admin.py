@@ -6,33 +6,37 @@ import urllib.error
 import urllib.request
 from typing import Any, Iterator
 
-from agent.llm import DEFAULT_BASE, LLMError, http_url
+from agent.llm import DEFAULT_BASE, LLMError, http_url, is_local, open_url
 
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/]{0,127}(:[A-Za-z0-9._\-]{1,64})?$")
 
 
 def base_url() -> str:
+    from agent.providers import refuse_remote
     try:
-        return http_url(os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE))
+        url = http_url(os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE))
+        refuse_remote("ollama", url)
+        return url
     except LLMError as exc:
         raise ValueError(str(exc)) from exc
 
 
 def _get(path: str, timeout: float = 5) -> dict[str, Any]:
-    with urllib.request.urlopen(base_url() + path, timeout=timeout) as resp:
+    with open_url(base_url() + path, timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
 def health() -> dict[str, Any]:
+    shown = os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE)
+    out = {"ok": False, "base_url": shown, "remote": not is_local(shown)}
     try:
-        version = _get("/api/version").get("version", "unknown")
-        return {"ok": True, "base_url": base_url(), "version": version}
+        return {**out, "ok": True, "base_url": base_url(), "version": _get("/api/version").get("version", "unknown")}
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        return {"ok": False, "base_url": os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE), "error": f"Ollama is not reachable: {exc}"}
+        return {**out, "error": f"Ollama is not reachable: {exc}"}
 
 
-def list_models() -> list[dict[str, Any]]:
-    data = _get("/api/tags")
+def list_models(timeout: float = 5) -> list[dict[str, Any]]:
+    data = _get("/api/tags", timeout)
     out = []
     for m in data.get("models", []):
         d = m.get("details", {}) or {}
@@ -46,7 +50,7 @@ def model_details(name: str) -> dict[str, Any]:
     """Context length and capabilities (tools, thinking...) as reported by /api/show."""
     req = urllib.request.Request(base_url() + "/api/show", data=json.dumps({"model": name}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with open_url(req, 10) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     info = data.get("model_info", {}) or {}
     ctx = next((v for k, v in info.items() if k.endswith(".context_length")), None)
@@ -59,7 +63,7 @@ def pull(name: str) -> Iterator[dict[str, Any]]:
         raise ValueError("invalid model name")
     req = urllib.request.Request(base_url() + "/api/pull", data=json.dumps({"model": name, "stream": True}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=3600) as resp:
+    with open_url(req, 3600) as resp:
         for line in resp:
             if line.strip():
                 yield json.loads(line.decode("utf-8"))
@@ -69,7 +73,7 @@ def model_shape(name: str) -> dict[str, Any]:
     """model_info (layers, heads...), context length and file size of an installed model, for the GPU planner."""
     req = urllib.request.Request(base_url() + "/api/show", data=json.dumps({"model": name}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with open_url(req, 10) as resp:
         info = json.loads(resp.read().decode("utf-8")).get("model_info", {}) or {}
     size = next((m["size_bytes"] for m in list_models() if m["name"] == name), 0)
     ctx = next((v for k, v in info.items() if k.endswith(".context_length")), None)

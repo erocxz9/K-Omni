@@ -50,6 +50,7 @@ def run(path, mode):
 
 
 @pytest.mark.parametrize("mode", ["auto", "ask"])
+@pytest.mark.usefixtures("uncontained")
 def test_git_commit_is_refused_in_a_managed_worktree(tmp_path, mode):
     wt = worktrees.create(repo(tmp_path), "t1")
     (wt / "__pycache__").mkdir()
@@ -61,6 +62,7 @@ def test_git_commit_is_refused_in_a_managed_worktree(tmp_path, mode):
     assert "managed worktree" in Toolbox(wt).run("git_commit", {"message": "x"}).output
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_git_commit_still_works_in_a_normal_repository(tmp_path):
     r = repo(tmp_path)
     (r / "a.py").write_text("x = 2\n", encoding="utf-8")

@@ -14,6 +14,7 @@ from textual.widgets.option_list import Option
 
 import time
 
+from agent import containment
 from . import fake
 from .events import Envelope, sanitize
 from .service import MODES, FakeBackend
@@ -216,7 +217,7 @@ class OmniApp(App):
         "/delete": "delete the open chat or task from history (asks first)",
         "/isolate": "next tasks run in their own git worktree: /isolate on | off",
         "/workflow": "how the next task runs: /workflow <id> | off (no id lists them)",
-        "/worktree": "the last isolated task: /worktree [status | merge | discard]",
+        "/worktree": "the open isolated task ([copy kept] in Ctrl+S): /worktree [status | merge | discard]",
         "/diag": "health checks (history, audit log, model source, folder)", "/registry": "providers and agents OMNI knows",
         "/quit": "exit", "/provider": "", "/workspace": "", "/demo": "", "/check": "", "/log": "", "/gui": "",
     }
@@ -717,6 +718,9 @@ class OmniApp(App):
                 self.say(f"restore not done: {exc}", "warn")
         elif name == "/delete":
             self.ask_delete()
+        elif name == "/isolate" and arg == "on" and containment.ACTIVE:
+            b.isolated = False
+            self.say(f"isolated tasks: off. {containment.COPIES}", "warn")
         elif name == "/isolate":
             if arg in ("on", "off"):
                 b.isolated = arg == "on"

@@ -48,12 +48,11 @@ def build_bundle(console: bool) -> Path:
     if not uv:
         raise SystemExit("uv not found: run scripts/bootstrap first")
     data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks")]
-    cmd = [uv, "run", "--frozen", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller",
+    cmd = [uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller",
            "--noconfirm", "--clean", "--onedir", "--name", "omni",
            "--collect-submodules", "uvicorn", "--collect-submodules", "agent", "--collect-submodules", "benchmarks",
            "--collect-submodules", "webview",
-           "--exclude-module", "tkinter", "--exclude-module", "litellm", "--exclude-module", "dashboard",
-           "--exclude-module", "core.orchestrator", "--exclude-module", "core.gateway", "--exclude-module", "learning", "--exclude-module", "evolution"]
+           "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "_pytest"]
     if not console:
         cmd.append("--windowed")
     for src, dst in data:

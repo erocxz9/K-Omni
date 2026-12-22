@@ -32,6 +32,7 @@ def test_detect_languages(tmp_path: Path) -> None:
     assert all(d["language"] != "javascript" for d in langs)  # node_modules ignored, no package.json
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_safe_test_forms_are_network_free() -> None:
     assert is_safe_test_form("cargo", ["test", "--offline"])
     assert not is_safe_test_form("cargo", ["test"])  # could fetch crates

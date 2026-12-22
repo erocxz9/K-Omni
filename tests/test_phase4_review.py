@@ -1,5 +1,6 @@
 """Phase 4 (approval/review) core pieces: the approval event says why, the final test result is reported either way,
 and a read-only review shows exactly what a task changed (live and from history)."""
+import pytest
 import time
 from typing import Any
 
@@ -51,6 +52,7 @@ def test_approval_event_carries_the_policy_reason(tmp_path):
     assert ev.data.get("reason")
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_passing_final_test_check_is_reported(tmp_path):
     create_demo_project(tmp_path)
     src = (tmp_path / "calc.py").read_text(encoding="utf-8")
