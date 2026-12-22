@@ -33,31 +33,3 @@ def isolate_live_runtime_dbs(tmp_path, monkeypatch) -> None:
     AUTH.clear()
     AUTH.update({"x-omni-token": TEST_TOKEN, "cookie": f"{session_auth.COOKIE}={sid}", "x-omni-request": "1"})
     monkeypatch.setenv("OMNI_CONFIG_DIR", str(iso_dir / "config"))  # settings.json and omni.db stay out of %APPDATA%
-    try:  # legacy modules need the optional 'legacy' extra; without it their tests skip and there is nothing to isolate
-        import core.orchestrator.graph  # noqa: F401
-        import dashboard.app  # noqa: F401
-    except ImportError:
-        return
-    monkeypatch.setattr("core.orchestrator.planner_api.DEFAULT_TASKS_DB", iso_dir / "tasks.db", raising=False)
-    monkeypatch.setattr("dashboard.app.DEFAULT_WORKSPACE", iso_dir / "workspace", raising=False)
-
-    import core.orchestrator.graph as graph_mod
-    import learning.traces.collector as col_mod
-    import evolution.registry.store as store_mod
-
-    orig_col_init = col_mod.TraceCollector.__init__
-    orig_store_init = store_mod.ModelRegistryStore.__init__
-
-    def safe_col_init(self, db_path="memory/sqlite/traces.db") -> None:
-        if str(db_path).endswith("memory/sqlite/traces.db") or str(db_path).endswith("memory\\sqlite\\traces.db"):
-            db_path = iso_dir / "traces.db"
-        orig_col_init(self, db_path=db_path)
-
-    def safe_store_init(self, db_path="memory/sqlite/registry.db") -> None:
-        if str(db_path).endswith("memory/sqlite/registry.db") or str(db_path).endswith("memory\\sqlite\\registry.db"):
-            db_path = iso_dir / "registry.db"
-        orig_store_init(self, db_path=db_path)
-
-    monkeypatch.setattr(col_mod.TraceCollector, "__init__", safe_col_init)
-    monkeypatch.setattr(store_mod.ModelRegistryStore, "__init__", safe_store_init)
-    monkeypatch.setattr(graph_mod, "REPO_ROOT", iso_dir, raising=False)

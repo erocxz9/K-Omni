@@ -17,12 +17,10 @@ Everything below is in this git repository. Repository: https://github.com/erocx
 |---|---|---|
 | `agent/` | Coding agent: loop, tools, policy, Ollama client, providers (local + remote), store, languages, API | Implemented, tested |
 | `omni_desktop.py` | Desktop app entry (exe/tar.gz) | Implemented, tested |
-| `omni_app.py`, `dashboard/` | Legacy dashboard | Kept, not packaged |
 | `ui/` | Next.js UI (dev proxy + static export for desktop) | Implemented |
 | `benchmarks/` | Harness, CLI, 9 tasks (Python, JS/TS, Java, Rust, C#) | Implemented |
 | `skills/` | 6 skill guides (cross-platform CLI, Kali container ×2, pytest TDD, FastAPI, security hardening) | Present |
-| `mcp_servers/` | Connectors: filesystem, git_ops, desktop_ops, kali_shell | Present (legacy, not wired into the v0.3 agent) |
-| `core/`, `learning/`, `evolution/` | Earlier modules (workspace jail used by agent) | Kept |
+| Earlier modules (`core/`, `dashboard/`, `learning/`, `evolution/`, `mcp_servers/`, `omni_app.py`) | Removed 22 Dec 2026 (D-049); in the git history up to `118e7b5` | Removed |
 | `scripts/` | install/bootstrap/doctor/start launchers (ps1 + sh), `build_app.py` packager | Implemented |
 | `tests/` | 124 tests (pytest) | 124 pass, 1 skipped |
 | `.github/workflows/omni-ci.yml` | CI: tests, fake benchmark, Windows + Linux packaging, Release publishing on `v*` tags | Runs on GitHub |

@@ -112,8 +112,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 | `benchmarks/` | Benchmark runner and tasks |
 | `scripts/` | Install, diagnose, start and build scripts for Windows and Linux |
 | `tests/` | Test suite |
-| `skills/`, `mcp_servers/` | Skill guides and MCP tool servers (filesystem, git, diagnostics) |
-| `core/`, `dashboard/`, `learning/`, `evolution/` | Earlier Docker-tool generator and learning modules; still tested, not part of the desktop app |
+| `skills/` | Skill guides (not used by the app) |
 | `docs/` | Project Bible and agent quick start ([OMNI_PROJECT_BIBLE.md](docs/OMNI_PROJECT_BIBLE.md), [AGENT_QUICK_START.md](docs/AGENT_QUICK_START.md)), specification and plan ([OMNI_SPEC.md](docs/OMNI_SPEC.md)), project history ([PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md)), engineering directive, benchmark results |
 
 ## Releasing

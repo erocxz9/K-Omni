@@ -95,32 +95,6 @@ def test_every_agent_route_refuses_foreign_hosts_even_with_the_token(monkeypatch
         assert c.request(method, path, json={}).status_code == 403, (method, path)
 
 
-def test_legacy_dashboard_also_fails_closed_if_started_by_hand(monkeypatch) -> None:
-    """dashboard.app is no longer launched, but if someone runs it, no route may answer without the token."""
-    monkeypatch.setenv("OMNI_API_TOKEN", TOKEN)
-    pytest.importorskip("mcp", reason="legacy dashboard needs the legacy extra")
-    from dashboard.app import app
-    c = TestClient(app, base_url="http://127.0.0.1:8090")
-    for method, path in _calls(app):
-        assert c.request(method, path, json={}).status_code == 401, (method, path)
-        assert c.request(method, path, json={}, headers={"x-omni-token": "wrong"}).status_code == 401, (method, path)
-    assert c.get("/").status_code == 401
-    monkeypatch.setenv("OMNI_API_TOKEN", "")
-    for method, path in _calls(app):
-        assert c.request(method, path, json={}, headers={"x-omni-token": ""}).status_code == 503, (method, path)
-
-
-def test_legacy_skill_write_to_a_chosen_folder_is_refused_without_token(monkeypatch, tmp_path) -> None:
-    """The exploit verified in the assessment: POST /api/skills?skills_dir=<any folder> without a token."""
-    monkeypatch.setenv("OMNI_API_TOKEN", TOKEN)
-    pytest.importorskip("mcp", reason="legacy dashboard needs the legacy extra")
-    from dashboard.app import app
-    target = tmp_path / "chosen"
-    c = TestClient(app, base_url="http://127.0.0.1:8090")
-    r = c.post(f"/api/skills?skills_dir={target}", json={"slug": "probe", "title": "Probe", "content": "# x"})
-    assert r.status_code == 401 and not target.exists()
-
-
 # ------------------------------------------------------------------ legitimate use still works
 def test_authenticated_agent_operations_still_work(monkeypatch, tmp_path) -> None:
     from agent import api as api_mod

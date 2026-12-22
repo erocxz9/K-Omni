@@ -124,7 +124,7 @@ CATALOGUE: list[Entry] = [
     _c("nvidia-nim", "NVIDIA NIM", "model_provider"), _c("bedrock", "Amazon Bedrock", "model_provider"),
     _c("azure-foundry", "Azure AI Foundry", "model_provider"), _c("vertex", "Vertex AI", "model_provider"),
     _c("huggingface", "Hugging Face Inference", "model_provider"),
-    _c("litellm", "LiteLLM", "gateway", "already a dependency of the older core/ tree (D-037)"),
+    _c("litellm", "LiteLLM", "gateway"),
     _c("together", "Together AI", "gateway"), _c("fireworks", "Fireworks", "gateway"),
     _c("cerebras", "Cerebras", "gateway"), _c("sambanova", "SambaNova", "gateway"),
     _c("replicate", "Replicate", "gateway"), _c("sglang", "SGLang", "gateway"),
@@ -136,8 +136,6 @@ CATALOGUE: list[Entry] = [
     _c("goose", "Goose", "agent_runtime"), _c("openhands", "OpenHands", "agent_runtime"),
     _c("hermes", "Hermes Agent", "agent_runtime"),
     _c("pi", "Pi coding agent", "cli_tool", "not used by owner decision D-039", "rejected"),
-    _c("mcp-filesystem", "OMNI filesystem MCP server", "mcp_connector", "in mcp_servers/; not wired to agent/"),
-    _c("mcp-git", "OMNI git MCP server", "mcp_connector", "in mcp_servers/; not wired to agent/"),
 ]
 
 
