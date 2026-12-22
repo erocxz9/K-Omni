@@ -241,7 +241,7 @@ Steering from feedback (LM-05) and the evaluation gate (LM-08) apply on top of a
 ### 5.6 Security
 | ID | Requirement | Status |
 |---|---|---|
-| SR-01 | All agent and MCP file access is jailed to the chosen folder (`core/workspace/jail.py`); drive roots and the home folder are refused as project folders | ✅ |
+| SR-01 | All agent and MCP file access is jailed to the chosen folder (`resolve_inside` in `agent/tools.py`); drive roots and the home folder are refused as project folders | ✅ |
 | SR-02 | Commands never run through a shell; chaining, pipes and redirects are rejected | ✅ |
 | SR-03 | Denied in Read-only, Ask and Auto modes: shells, deletion, network tools, package installs/fetches, `git push/reset/clean/rebase/remote/config/gc` (lifted only in Full access, SR-12) | ✅ |
 | SR-04 | Language test runners are allowed only in their network-free forms (FR-13); builds need approval | ✅ |
@@ -394,7 +394,7 @@ cannot fit in 4 GB VRAM).
 `GET|POST /sessions` · `GET /sessions/{id}` · `GET /sessions/{id}/events?after=N` (SSE) · `POST /sessions/{id}/approval {yes|no|always}` ·
 `POST /sessions/{id}/stop` · `POST /sessions/{id}/undo`. Event kinds: info, assistant, tool_call, tool_result, approval, approval_result, warn, error, final, end.
 
-**Other modules (legacy, kept).** `core/gateway` (LiteLLM roles) · `core/orchestrator` (LangGraph Docker-tool pipeline, plan/approve/SSE API, self-builder) ·
+**Other modules (removed 22 Dec 2026, D-049; listed for history).** `core/gateway` (LiteLLM roles) · `core/orchestrator` (LangGraph Docker-tool pipeline, plan/approve/SSE API, self-builder) ·
 `mcp_servers/` filesystem, kali_shell (restricted), git_ops, desktop_ops · `learning/` traces, DPO distiller, RLHF bundle, promotion checks ·
 `evolution/registry` model store and DeploymentGate.
 
