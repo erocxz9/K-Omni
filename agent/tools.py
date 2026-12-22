@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -96,13 +97,22 @@ def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
     return text if len(text) <= limit else "...[truncated]...\n" + text[-limit:]
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def _atomic_write(path: Path, data: bytes, project: bool = False) -> None:
+    """Replace a file in one step. OMNI's own files are private to the user (mkstemp gives 0600); a `project` file
+    keeps its permissions, and a new one gets those of any new file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".omni-tmp-")
+    if project and not path.exists():
+        tmp = str(path.parent / f".omni-tmp-{uuid.uuid4().hex}")
+        out = open(tmp, "xb")   # the system applies the umask; reading it here would affect other threads
+    else:
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".omni-tmp-")
+        out = os.fdopen(fd, "wb")
     try:
-        with os.fdopen(fd, "wb") as fh:
+        with out as fh:
             fh.write(data)
             fh.flush()
+            if project and os.name != "nt" and path.exists():
+                os.chmod(tmp, path.stat().st_mode & 0o777)   # setuid/setgid are dropped, as on any write
             os.fsync(fh.fileno())   # the new content is on disk before it takes the old file's place
         for attempt in range(20):
             try:
@@ -190,7 +200,7 @@ class Toolbox:
             if original is None:
                 path.unlink(missing_ok=True)
             else:
-                _atomic_write(path, original)
+                _atomic_write(path, original, project=True)
             restored.append(self._rel(path))
         self._originals.clear()
         self._written.clear()
@@ -302,7 +312,7 @@ class Toolbox:
     def edit_file(self, args: dict[str, Any]) -> ToolResult:
         path, _before, after, crlf = self._plan_edit(args)
         self._remember(path)
-        _atomic_write(path, (after.replace("\n", "\r\n") if crlf else after).encode("utf-8"))
+        _atomic_write(path, (after.replace("\n", "\r\n") if crlf else after).encode("utf-8"), project=True)
         self._mark_changed(path)
         return ToolResult(True, f"edited {self._rel(path)}")
 
@@ -315,7 +325,7 @@ class Toolbox:
         if path.is_dir():
             return ToolResult(False, "error: path is a folder")
         self._remember(path)
-        _atomic_write(path, data)
+        _atomic_write(path, data, project=True)
         self._mark_changed(path)
         return ToolResult(True, f"wrote {self._rel(path)} ({len(data)} bytes)")
 
