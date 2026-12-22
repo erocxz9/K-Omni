@@ -1,6 +1,7 @@
 """Health checks shared by the GUI (/api/agent/diagnostics) and the terminal app (/diag)."""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from agent import ollama_admin, settings
@@ -14,18 +15,22 @@ def report(manager, active_model: str | None = None) -> dict[str, Any]:
     from pathlib import Path
     s = settings.load()
     checks: list[dict[str, Any]] = []
+    st = manager.store
+    try:
+        chain = st.verify_audit() if st else {}
+    except sqlite3.DatabaseError as exc:
+        manager.history_failed(exc)
+        st = None
     hist = manager.history_status()
     checks.append({"name": "history", "status": "ok" if hist["ok"] else "error",
                    "detail": "saved history is working" if hist["ok"] else hist["error"],
                    "can_restore": bool(hist.get("backup"))})
-    st = manager.store
     if st is None:
         checks.append({"name": "audit log", "status": "error", "detail": "history is not available"})
     else:
-        v = st.verify_audit()
-        checks.append({"name": "audit log", "status": "ok" if v.get("ok") else "error",
-                       "detail": f"chain intact ({v.get('rows', 0)} entries)" if v.get("ok")
-                       else f"chain broken at entry {v.get('first_bad_id')}"})
+        checks.append({"name": "audit log", "status": "ok" if chain.get("ok") else "error",
+                       "detail": f"chain intact ({chain.get('rows', 0)} entries)" if chain.get("ok")
+                       else f"chain broken at entry {chain.get('first_bad_id')}"})
     if s.provider == "ollama":
         h = ollama_admin.health()
         checks.append({"name": "model source", "status": "ok" if h.get("ok") else "error",

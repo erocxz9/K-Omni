@@ -115,8 +115,8 @@ class CoreBackend:
         return self._models or [self.model]
 
     def settings(self):
-        from agent.settings import Settings
-        return Settings(model=self.model, workspace=self.workspace, mode=self.mode, num_ctx=self.num_ctx,
+        from agent.settings import Settings, load
+        return Settings(allow_remote=load().allow_remote, model=self.model, workspace=self.workspace, mode=self.mode, num_ctx=self.num_ctx,
                         max_steps=self.max_steps, provider=self.provider, base_url=self.base_url,
                         tool_mode=self.tool_mode)
 

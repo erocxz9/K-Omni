@@ -1,7 +1,8 @@
 # Task state
 
 ## Containment (2026-12-22, owner approved; branch `hygiene-1`, not committed)
-- **Done:** commands, tests, git and isolated tasks are off (`agent/containment.py`, D-048); environment allowlist; project folder re-checked for queued and running tasks. Windows: 654 passed/6 skipped. Kali and CI not run.
+- **Done:** commands, tests, git and isolated tasks are off (`agent/containment.py`, D-048); environment allowlist; project folder re-checked for queued and running tasks. Windows: 654 passed/6 skipped; Kali: 646 passed/14 skipped on identical content. CI not run.
+- **Audit findings 1-3 and three containment texts (owner approved, not committed):** remote endpoint check, stoppable searches, damaged history (`tests/test_audit_1_to_3.py`), workflow instructions, access tool list, `/isolate on`. Windows: 722 passed/6 skipped; Kali and CI not run with these. Findings 4-12 are not started.
 - **Waiting for the owner:** the architecture proposal: trusted integration (private control repository), the sandbox (AppContainer, bubblewrap), and approval ownership. Each part of containment is lifted only when its replacement passes its tests on Windows, Kali and CI.
 
 ## Hygiene before R4 (2026-12-22, owner chose "hygiene first"; branch `hygiene-1`)

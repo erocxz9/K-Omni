@@ -153,5 +153,5 @@ def test_low_memory_error_is_readable() -> None:
     from agent.llm import LLMError, OllamaClient
     body = b'{"error":"model requires more system memory (2.2 GiB) than is available (1.9 GiB)"}'
     err = urllib.error.HTTPError("u", 500, "x", {}, io.BytesIO(body))
-    with patch("urllib.request.urlopen", side_effect=err), pytest.raises(LLMError, match="Close other apps"):
+    with patch("agent.llm.open_url", side_effect=err), pytest.raises(LLMError, match="Close other apps"):
         OllamaClient(model="m").chat([{"role": "user", "content": "x"}], [])

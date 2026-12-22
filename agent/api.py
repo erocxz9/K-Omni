@@ -208,7 +208,7 @@ def restore_backup() -> dict[str, Any]:
 def models() -> dict[str, Any]:
     try:
         return {"models": ollama_admin.list_models()}
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise HTTPException(503, f"Ollama is not reachable: {exc}") from exc
 
 
@@ -216,7 +216,7 @@ def models() -> dict[str, Any]:
 def model_details(name: str) -> dict[str, Any]:
     try:
         return ollama_admin.model_details(name)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise HTTPException(404, f"cannot read model details: {exc}") from exc
 
 
@@ -275,11 +275,13 @@ def providers() -> dict[str, Any]:
 @router.get("/providers/{name}/models")
 def provider_models(name: str, base_url: str = "") -> dict[str, Any]:
     from agent.llm import LLMError
-    from agent.providers import PRESETS, list_provider_models
+    from agent.providers import PRESETS, list_provider_models, refuse_remote
     if name not in PRESETS:
         raise HTTPException(404, "unknown provider")
-    if PRESETS[name].remote and not settings_store.load().allow_remote:
-        raise HTTPException(403, "turn on 'Allow remote models' first")
+    try:
+        refuse_remote(name, base_url)
+    except LLMError as exc:
+        raise HTTPException(403, str(exc)) from exc
     try:
         return {"models": list_provider_models(name, base_url)}
     except (LLMError, OSError, ValueError) as exc:
@@ -380,7 +382,9 @@ def _chat():
 
 def _conversation_or_404(cid: str) -> dict[str, Any]:
     st = manager.store
-    conv = st.conversation(cid) if st else None
+    if st is None:
+        raise HTTPException(503, manager.store_error or "history is not available")
+    conv = st.conversation(cid)
     if conv is None:
         raise HTTPException(404, "no such conversation")
     return conv

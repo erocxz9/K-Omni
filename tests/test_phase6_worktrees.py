@@ -130,6 +130,7 @@ def test_normal_tasks_have_no_worktree_actions(tmp_path):
         mgr.worktree_discard(s.id)
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_tui_worktree_merge_asks_first_and_cancel_does_nothing():
     pytest.importorskip("textual")
     import asyncio

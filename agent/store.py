@@ -163,6 +163,13 @@ class Store:
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self.backup_path: Path | None = None
+        try:
+            problem = self._db.execute("PRAGMA quick_check(1)").fetchone()[0]
+            if problem != "ok":
+                raise sqlite3.DatabaseError(problem)
+        except sqlite3.Error:
+            self._db.close()   # leave the file as it is, and free
+            raise
         self._migrate()
 
     def schema_version(self) -> int:

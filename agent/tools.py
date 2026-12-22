@@ -2,16 +2,17 @@
 import difflib
 import hashlib
 import os
-import re
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from agent import containment
 from agent.commands import changes_git, parse_command
+from agent.search import search
 
 def resolve_inside(path: str | Path, root: Path) -> Path:
     """Resolve path (absolute or relative to root); raise ValueError if it leaves root (symlinks and '..' followed)."""
@@ -95,27 +96,6 @@ def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
     return text if len(text) <= limit else "...[truncated]...\n" + text[-limit:]
 
 
-def _glob_regex(pattern: str) -> re.Pattern[str]:
-    out, i = "", 0
-    while i < len(pattern):
-        if pattern.startswith("**/", i):
-            out += "(?:.*/)?"
-            i += 3
-        elif pattern.startswith("**", i):
-            out += ".*"
-            i += 2
-        elif pattern[i] == "*":
-            out += "[^/]*"
-            i += 1
-        elif pattern[i] == "?":
-            out += "[^/]"
-            i += 1
-        else:
-            out += re.escape(pattern[i])
-            i += 1
-    return re.compile(out + r"\Z")
-
-
 def _atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".omni-tmp-")
@@ -137,6 +117,7 @@ class Toolbox:
         self._originals: dict[Path, bytes | None] = {}
         self._written: dict[Path, str] = {}   # SHA-256 of what this session last wrote, per file
         self.undo_skipped: list[str] = []
+        self.cancel: threading.Event | None = None   # the task's Stop; ends a running search
 
     # ---- helpers
     def _path(self, rel: str) -> Path:
@@ -155,21 +136,21 @@ class Toolbox:
         if is_within(path, cfg) and not self._in_managed_worktree():   # task copies live beneath the config folder
             raise ValueError(f"OMNI's own settings folder is protected and cannot be {verb}")
 
-    def _walk(self, base: Path, pattern: str) -> Iterator[Path]:
+    def _files(self, base: Path, pattern: str) -> list[tuple[str, str, str]]:
+        """Files under `base` for agent.search: (path from base, path to show, full path)."""
         norm = pattern.replace("\\", "/")
         # Path.is_absolute() is False for "/etc/*" on Windows, so also reject rooted and drive-letter patterns.
         if ".." in norm.split("/") or Path(pattern).is_absolute() or norm.startswith("/") or ":" in norm:
             raise ValueError("glob patterns must be relative and must not contain '..'")
-        pat = pattern.replace("\\", "/")
-        regex = _glob_regex(pat if "/" in pat else "**/" + pat)
+        out = []
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
             for name in sorted(filenames):
                 full = Path(dirpath) / name
                 if full.is_symlink() and self.root not in full.resolve().parents:   # a link out of the folder
                     continue
-                if regex.match(full.relative_to(base).as_posix()):
-                    yield full
+                out.append((full.relative_to(base).as_posix(), self._rel(full), str(full)))
+        return out
 
     def _remember(self, path: Path) -> None:
         if path in self._originals:
@@ -270,7 +251,7 @@ class Toolbox:
             if self.root.resolve() != self.root:   # replaced by a link since the task started
                 raise ValueError("the project folder was changed while the task was running")
             return handler(args)
-        except (ValueError, UnicodeDecodeError, OSError, re.error) as exc:
+        except (ValueError, UnicodeDecodeError, OSError) as exc:
             return ToolResult(False, f"error: {exc}")
 
     def read_file(self, args: dict[str, Any]) -> ToolResult:
@@ -289,32 +270,22 @@ class Toolbox:
 
     def list_files(self, args: dict[str, Any]) -> ToolResult:
         limit = int(args.get("max_results", 200))
-        found = [self._rel(p) for p in self._walk(self.root, args.get("pattern", "**/*"))]
+        pattern = args.get("pattern", "**/*")
+        found = search(self._files(self.root, pattern), pattern.replace("\\", "/"), cancel=self.cancel)
         shown = found[:limit]
         note = f"\n[{len(found) - limit} more not shown]" if len(found) > limit else ""
         return ToolResult(True, ("\n".join(shown) or "(no matching files)") + note)
 
     def grep(self, args: dict[str, Any]) -> ToolResult:
-        flags = re.IGNORECASE if args.get("ignore_case") else 0
-        regex = re.compile(args["pattern"], flags)
         base = self._path(args.get("path", "."))
         self._check_writable(base, "read")
         if not base.is_dir():
             return ToolResult(False, f"error: not a folder: {args.get('path')}")
-        limit = int(args.get("max_results", 50))
-        hits: list[str] = []
-        for full in self._walk(base, args.get("glob", "**/*")):
-            if full.stat().st_size > 1_000_000:
-                continue
-            data = full.read_bytes()
-            if b"\0" in data[:1024]:
-                continue
-            for n, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
-                if regex.search(line):
-                    hits.append(f"{self._rel(full)}:{n}:{line.strip()[:200]}")
-                    if len(hits) >= limit:
-                        return ToolResult(True, "\n".join(hits) + f"\n[stopped at {limit} results]")
-        return ToolResult(True, "\n".join(hits) or "(no matches)")
+        limit, glob = int(args.get("max_results", 50)), args.get("glob", "**/*")
+        hits = search(self._files(base, glob), glob.replace("\\", "/"), args["pattern"], bool(args.get("ignore_case")),
+                      limit, self.cancel)
+        note = f"\n[stopped at {limit} results]" if len(hits) >= limit else ""
+        return ToolResult(True, ("\n".join(hits) or "(no matches)") + note)
 
     def edit_file(self, args: dict[str, Any]) -> ToolResult:
         path, _before, after, crlf = self._plan_edit(args)

@@ -92,7 +92,7 @@ def test_unparsable_tool_call_from_ollama_is_retried_not_fatal(tmp_path: Path) -
     from agent.llm import LLMBadOutput
     body = b'{"error":"XML syntax error on line 5: element <function> closed by </parameter>"}'
     err = urllib.error.HTTPError("http://x/api/chat", 500, "Internal Server Error", {}, io.BytesIO(body))
-    with patch("urllib.request.urlopen", side_effect=err):
+    with patch("agent.llm.open_url", side_effect=err):
         try:
             OllamaClient(model="m").chat([{"role": "user", "content": "x"}], [])
             raise AssertionError("expected LLMBadOutput")

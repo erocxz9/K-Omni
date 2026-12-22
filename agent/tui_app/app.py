@@ -14,6 +14,7 @@ from textual.widgets.option_list import Option
 
 import time
 
+from agent import containment
 from . import fake
 from .events import Envelope, sanitize
 from .service import MODES, FakeBackend
@@ -717,6 +718,9 @@ class OmniApp(App):
                 self.say(f"restore not done: {exc}", "warn")
         elif name == "/delete":
             self.ask_delete()
+        elif name == "/isolate" and arg == "on" and containment.ACTIVE:
+            b.isolated = False
+            self.say(f"isolated tasks: off. {containment.COPIES}", "warn")
         elif name == "/isolate":
             if arg in ("on", "off"):
                 b.isolated = arg == "on"

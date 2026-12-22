@@ -75,9 +75,26 @@ def post_json(url: str, payload: dict[str, Any], timeout: float, cancel: threadi
     return json.loads(data.decode("utf-8"))
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None   # urllib then raises the 3xx answer as an HTTPError
+
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+
+def open_url(req: Any, timeout: float):
+    """urlopen for model servers. A server on this computer is reached directly: no proxy sees the request, and it
+    cannot redirect OMNI to another address."""
+    url = req if isinstance(req, str) else req.full_url
+    return _DIRECT.open(req, timeout=timeout) if is_local(url) else urllib.request.urlopen(req, timeout=timeout)
+
+
 def direct_connection_ok(url: str) -> bool:
     """True when no proxy applies to url, so the cancellable direct connection (post_json) behaves like urllib.
     With a proxy configured, callers keep urllib, which honours it (Stop then takes effect after the request)."""
+    if is_local(url):
+        return True
     parts = urllib.parse.urlsplit(url)
     proxies = urllib.request.getproxies()
     if not proxies.get(parts.scheme):
@@ -159,15 +176,14 @@ JSON_MODE_PROMPT = (
 
 
 def is_local(url: str) -> bool:
-    """True for loopback Ollama addresses: localhost, 127.x.x.x, ::1 (with or without port/brackets)."""
+    """True only for an address on this computer: 127.x.x.x, ::1, or localhost when it resolves to those. Anything
+    unclear is False."""
     import ipaddress
-    from urllib.parse import urlsplit
-    host = (urlsplit(url if "//" in url else f"//{url}").hostname or "").lower()
-    if host == "localhost":
-        return True
     try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
+        host = (urllib.parse.urlsplit(url if "//" in url else f"//{url}").hostname or "").lower()
+        hosts = [i[4][0] for i in socket.getaddrinfo(host, None)] if host == "localhost" else [host]
+        return bool(hosts) and all(ipaddress.ip_address(h).is_loopback for h in hosts)
+    except (ValueError, OSError):
         return False
 
 
@@ -203,7 +219,7 @@ class OllamaClient:
         try:
             if self.cancel is not None and direct_connection_ok(self.base_url + path):  # stoppable request (P-4)
                 return post_json(self.base_url + path, payload, self.timeout, self.cancel)
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with open_url(req, self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace")
@@ -309,7 +325,7 @@ class OllamaClient:
     def list_models(self) -> list[str]:
         req = urllib.request.Request(self.base_url + "/api/tags")
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with open_url(req, 10) as resp:
                 return [m.get("name", "") for m in json.loads(resp.read().decode("utf-8")).get("models", [])]
         except (urllib.error.URLError, OSError) as exc:
             raise LLMError(f"cannot reach Ollama at {self.base_url} ({exc}); is it running?") from exc

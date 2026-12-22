@@ -130,7 +130,7 @@ export interface TaskAccess {
 }
 
 export interface Health {
-  ollama: { ok: boolean; base_url: string; version?: string; error?: string };
+  ollama: { ok: boolean; base_url: string; remote?: boolean; version?: string; error?: string };
   settings: Settings;
 }
 

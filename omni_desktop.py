@@ -520,4 +520,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()   # packaged app: a search process starts omni again (agent/search.py)
     sys.exit(main())

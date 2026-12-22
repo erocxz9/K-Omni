@@ -18,9 +18,13 @@
 - **Commands, tests and git are turned off for now** (`agent/containment.py`, no setting turns them back on). A command a task runs could read OMNI's attach key, change your repository and use the network, and git could run programs named in a repository's own config, even in Read-only mode. Tasks can still read, search and edit files. Isolated tasks and their review, merge and discard are off too; existing task copies are kept. Because tests cannot run, a task in a project with tests now ends as "needs review", never "done" (`omni-agent run` then exits with 1). Benchmarks with a real model are refused.
 - A project folder replaced by a link while its task was queued or running is refused; it could lead the file tools into OMNI's own settings folder.
 - Programs OMNI starts no longer inherit its API token or provider keys, and on Windows are never taken from the current folder.
+- **Remote models off now means this computer only:** the server address is checked, not the provider's name. An LM Studio or Ollama address on another computer (also through `OLLAMA_API_BASE`) is refused until "Allow remote models" is on; a saved one is cleared on load. The classic terminal app skipped the check completely, for online providers too. Both terminal apps now follow the saved setting. Requests to a server on this computer no longer go through a system proxy or follow redirects.
+- **Searches cannot freeze OMNI:** a search pattern from the model could block the whole app for hours. Searches now run in their own process with a 30 s limit, and Stop ends them.
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- A damaged history file (`omni.db`) no longer breaks every page. OMNI runs without history, says why, and leaves the file unchanged.
+- While tests are turned off, workflow stages no longer tell the model to run them, a task's access panel lists only usable tools, and `/isolate on` says why it stays off.
 - A merge blocked by an untracked file in your folder now names the file instead of saying "conflicts"; other merge failures show git's reason.
 - `omni-agent` no longer accepts shortened options: `--mode readonly` used to be read as `--model readonly`, leaving read-only mode off.
 - The terminal app's diagnostics show the model in use, not the saved one; diagnostics list kept task copies.

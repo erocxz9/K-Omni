@@ -1,5 +1,6 @@
 """Runs agent sessions in background threads and exposes their events and approvals to the UI."""
 import queue
+import sqlite3
 import threading
 import time
 import uuid
@@ -263,6 +264,7 @@ class SessionManager:
                 raise ValueError("the project folder was changed after the task was started; start the task again")
             validate_workspace(s.workspace)
             s.toolbox = Toolbox(s.workspace, session_id=s.id)
+            s.toolbox.cancel = s.cancel_event
             if containment.ACTIVE:
                 s.push("warn", containment.COMMANDS)
             detected = detect(s.workspace)
@@ -279,7 +281,8 @@ class SessionManager:
                 task = s.task
                 if st["id"]:
                     s.push("info", f"stage {st['id']} ({st['role']})", workflow=wf["id"], stage=st["id"])
-                    task += f"\n\nWorkflow stage '{st['id']}': {st['instruction']}"
+                    tests = containment.NO_TESTS if containment.ACTIVE else st.get("with_tests", "")
+                    task += f"\n\nWorkflow stage '{st['id']}': {st['instruction']}" + (f" {tests}" if st.get("with_tests") else "")
                     task += f"\n\nWhat earlier stages found:\n{notes}" if notes else ""
                 s.agent = Agent(client, s.toolbox, mode=mode, approver=self._approver(s),
                                 sink=self._sink(s), max_steps=settings.max_steps, system_extra=guidance,
@@ -326,13 +329,12 @@ class SessionManager:
             pass
 
     def _client(self, settings: Settings):
+        from agent.providers import make_client, refuse_remote
+        refuse_remote(settings.provider, settings.base_url, settings.allow_remote)   # whoever builds the client
         if self.client_factory is not None:
             return self.client_factory(model=settings.model, num_ctx=settings.num_ctx,
                                        temperature=settings.temperature, tool_mode=settings.tool_mode,
                                        think=settings.think, num_predict=settings.num_predict)
-        from agent.providers import PRESETS, make_client
-        if PRESETS[settings.provider].remote and not settings.allow_remote:
-            raise ValueError("remote models are turned off in Settings")
         return make_client(settings.provider, settings.model, settings.base_url, temperature=settings.temperature,
                            num_ctx=settings.num_ctx, think=settings.think, num_predict=settings.num_predict,
                            tool_mode=settings.tool_mode)
@@ -373,6 +375,20 @@ class SessionManager:
             if event["kind"] == "op_started":
                 raise  # the action must not run unrecorded (P-3); the agent refuses it
 
+    def _history_damaged(self, exc: Exception) -> None:
+        from agent.store import default_path
+        self._store = None
+        self.store_error = (f"the history file is damaged ({exc}). OMNI works without history and has not changed the "
+                            f"file: {default_path()}. To start a new history, quit OMNI and move that file away")
+
+    def history_failed(self, exc: sqlite3.DatabaseError) -> str:
+        """A history query failed. Damage turns history off for this run; anything else (e.g. locked) may pass."""
+        if type(exc) is not sqlite3.DatabaseError:   # its subclasses are not about damage
+            return f"history is not available right now: {exc}"
+        with self._store_lock:
+            self._history_damaged(exc)
+        return self.store_error
+
     def history_status(self) -> dict[str, Any]:
         _ = self.store
         return {"ok": not self.store_error, "error": self.store_error, "backup": self.store_backup}
@@ -408,6 +424,12 @@ class SessionManager:
                 self.store_error = str(exc)
                 backups = find_backups(default_path())
                 self.store_backup = str(backups[0]) if backups else ""
+                return None
+            except sqlite3.OperationalError as exc:   # locked or unreadable right now: the next use tries again
+                self.store_error = f"history could not be opened: {exc}"
+                return None
+            except sqlite3.DatabaseError as exc:
+                self._history_damaged(exc)
                 return None
             try:
                 self.interrupted = self._store.interrupt_unfinished()  # never replayed (OMNI-TASK-002)

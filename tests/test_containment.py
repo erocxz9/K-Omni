@@ -241,3 +241,51 @@ def test_real_model_benchmarks_are_refused(capsys):
     from benchmarks.__main__ import main
     assert main(["--model", "m", "--set", "quick", "--no-store"]) != 0
     assert "turned off" in "".join(capsys.readouterr())
+
+
+# ---------------------------------------------------------------- what the user and the model are told
+@pytest.mark.parametrize("wid", ["test-driven-verify-retry", "plan-and-execute"])
+def test_workflow_stages_do_not_ask_for_tests_that_cannot_run(tmp_path, wid):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+    llm = model()
+    sent = []
+    chat = llm.chat
+    llm.chat = lambda self, messages, tools: sent.append(messages[1]["content"]) or chat(self, messages, tools)
+    s = finish(SessionManager(client_factory=llm, store=None).start(
+        "x", Settings(model="m", workspace=str(tmp_path / "p"), mode="auto"), workflow=wid))
+    assert s.status == "needs_review" and len(sent) == 2
+    assert "until they pass" not in sent[1] and "run the tests" not in sent[1].lower()
+    assert "project's tests and" not in sent[1] and containment.NO_TESTS in sent[1]
+
+
+@pytest.mark.usefixtures("uncontained")
+def test_workflow_stages_ask_for_tests_again_once_they_can_run():
+    from agent import workflows
+    last = [w["stages"][-1] for w in workflows.BUILTIN.values()]
+    assert ["tests" in st["with_tests"] for st in last] == [True, True]
+
+
+def test_the_access_panel_lists_only_tools_a_task_can_use(tmp_path):
+    from agent.access import access_summary
+    tools = access_summary(Settings(model="m"), str(tmp_path))["tools"]
+    assert tools == {"read": ["read_file", "list_files", "grep"], "write": ["edit_file", "write_file"], "command": []}
+
+
+def test_isolate_on_stays_off_and_says_why():
+    pytest.importorskip("textual")
+    import asyncio
+    from agent.tui_app.app import OmniApp
+    from agent.tui_app.service import FakeBackend
+
+    async def go():
+        app = OmniApp(FakeBackend())
+        async with app.run_test() as pilot:
+            app.backend.isolated = True          # e.g. switched on before containment
+            said = []
+            app.say = lambda text, *a: said.append(text)
+            app.slash("/isolate on")
+            await pilot.pause()
+            assert app.backend.isolated is False and "isolated" not in app._status().plain
+            assert containment.COPIES in said[-1] and "on (" not in said[-1]
+    asyncio.run(go())

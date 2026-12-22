@@ -87,11 +87,14 @@ def validate(s: Settings) -> Settings:
     if PRESETS[s.provider].remote and not s.allow_remote:
         raise ValueError("this provider sends your code to a remote service; turn on 'Allow remote models' first")
     if s.base_url:
-        from agent.llm import LLMError, http_url
+        from agent.llm import LLMError, http_url, is_local
         try:
             s.base_url = http_url(s.base_url)
         except LLMError as exc:
             raise ValueError(str(exc)) from exc
+        if not s.allow_remote and not is_local(s.base_url):
+            raise ValueError("this server address is not on this computer, so your code would leave it; turn on "
+                             "'Allow remote models' first")
     if len(s.output_language) > 80:
         raise ValueError("output_language must be at most 80 characters")
     if s.workspace:
@@ -110,6 +113,9 @@ def load() -> Settings:
         return Settings()
     known = {f.name for f in fields(Settings)}
     s = Settings(**{k: v for k, v in raw.items() if k in known})
+    from agent.llm import is_local
+    if s.base_url and not s.allow_remote and not is_local(s.base_url):
+        s.base_url = ""   # saved before the address was checked: use the provider's own local address instead
     try:
         return validate(s)
     except ValueError:

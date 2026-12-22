@@ -88,9 +88,11 @@ def run_task(args: argparse.Namespace, workspace: Path, task: str) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
+    from agent.providers import refuse_remote
     client = build_client(args)
     say("INFO", f"python {sys.version.split()[0]}; Ollama at {client.base_url}")
     try:
+        refuse_remote("ollama")
         models = client.list_models()
     except LLMError as exc:
         say("ERR", str(exc))

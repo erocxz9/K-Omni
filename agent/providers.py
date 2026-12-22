@@ -15,7 +15,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, direct_connection_ok, http_url, post_json, strip_think
+from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, direct_connection_ok, http_url, is_local, open_url, post_json, strip_think
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,31 @@ PRESETS: dict[str, Preset] = {
     "deepseek": Preset("openai", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", True),
     "anthropic": Preset("anthropic", "", "ANTHROPIC_API_KEY", True),
 }
+
+
+class RemoteOff(LLMError, ValueError):
+    """Remote models are turned off and the server is not on this computer."""
+
+
+def server_address(provider: str, base_url: str = "") -> str:
+    """The address a client for this provider really uses."""
+    p = PRESETS[provider]
+    return base_url or (os.environ.get("OLLAMA_API_BASE", "") if p.kind == "ollama" else "") or p.base_url
+
+
+def is_remote(provider: str, base_url: str = "") -> bool:
+    """True if this sends data off this PC. A local provider's name proves nothing: the address decides."""
+    return PRESETS[provider].remote or not is_local(server_address(provider, base_url))
+
+
+def refuse_remote(provider: str, base_url: str = "", allow_remote: bool | None = None) -> None:
+    """Fail closed unless the user turned remote models on. None = ask the saved settings."""
+    if allow_remote is None:
+        from agent.settings import load
+        allow_remote = load().allow_remote
+    if not allow_remote and is_remote(provider, base_url):
+        raise RemoteOff("this model server is not on this computer, so your code would leave it; turn on "
+                        "'Allow remote models' in Settings first")
 
 
 def _redact(text: str, secret: str) -> str:
@@ -87,7 +112,7 @@ class OpenAICompatClient:
         try:
             if getattr(self, "cancel", None) is not None and direct_connection_ok(self.base_url + path):  # P-4
                 return post_json(self.base_url + path, payload, self.timeout, self.cancel, headers)
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with open_url(req, self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             body = _redact(exc.read().decode("utf-8", errors="replace"), self._key)
@@ -146,7 +171,7 @@ class OpenAICompatClient:
         req = urllib.request.Request(self.base_url + "/models",
                                      headers={"Authorization": f"Bearer {self._key}"} if self._key else {})
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with open_url(req, 15) as resp:
                 return [m.get("id", "") for m in json.loads(resp.read().decode("utf-8")).get("data", [])]
         except (urllib.error.URLError, OSError) as exc:
             raise LLMError(f"cannot reach {self.base_url} ({exc})") from exc
@@ -272,6 +297,7 @@ def provider_list() -> list[dict[str, Any]]:
 
 def list_provider_models(provider: str, base_url: str = "") -> list[str]:
     """Model names a provider reports (best effort; an empty list means 'type the name')."""
+    refuse_remote(provider, base_url)
     p = PRESETS[provider]
     if p.kind == "anthropic":
         return []

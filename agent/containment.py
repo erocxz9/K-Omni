@@ -12,6 +12,7 @@ COMMANDS = ("running commands, tests and git is turned off in this version of OM
             "file tools still work. Run the project's tests yourself")
 COPIES = ("isolated tasks and their review, merge and discard are turned off in this version of OMNI until git can be "
           "used safely on a task's work; existing task copies are kept")
+NO_TESTS = "Commands and tests cannot run in this task. Finish after editing and say that the tests were not run."
 BENCHMARKS = "benchmarks with a real model are turned off in this version of OMNI: they run code the model wrote"
 
 # What a child process may inherit: enough to find programs, folders and the locale. Never OMNI's token or API keys.
