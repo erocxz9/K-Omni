@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
+from agent import containment
 from agent.commands import changes_git, parse_command
 
 def resolve_inside(path: str | Path, root: Path) -> Path:
@@ -86,7 +87,8 @@ IN_WORKTREE_GIT = ("error: commands that change git state are not available in a
 def native_tool_schemas() -> list[dict[str, Any]]:
     """Tool definitions in the shape Ollama's chat API expects."""
     return [{"type": "function", "function": {"name": s["name"], "description": s["description"],
-                                              "parameters": s["parameters"]}} for s in TOOL_SPECS]
+                                              "parameters": s["parameters"]}} for s in TOOL_SPECS
+            if not (containment.ACTIVE and s["name"] in containment.BLOCKED_TOOLS)]
 
 
 def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
@@ -150,7 +152,7 @@ class Toolbox:
             raise ValueError(f"'{hit}' is protected and cannot be {verb}")
         from agent.settings import config_dir, is_within
         cfg = config_dir().expanduser().resolve()
-        if is_within(path, cfg) and not is_within(self.root, cfg):   # task copies live beneath the config folder
+        if is_within(path, cfg) and not self._in_managed_worktree():   # task copies live beneath the config folder
             raise ValueError(f"OMNI's own settings folder is protected and cannot be {verb}")
 
     def _walk(self, base: Path, pattern: str) -> Iterator[Path]:
@@ -265,6 +267,8 @@ class Toolbox:
         if name not in SPECS_BY_NAME or handler is None:
             return ToolResult(False, f"unknown tool '{name}'")
         try:
+            if self.root.resolve() != self.root:   # replaced by a link since the task started
+                raise ValueError("the project folder was changed while the task was running")
             return handler(args)
         except (ValueError, UnicodeDecodeError, OSError, re.error) as exc:
             return ToolResult(False, f"error: {exc}")
@@ -333,7 +337,8 @@ class Toolbox:
         return ToolResult(True, f"wrote {self._rel(path)} ({len(data)} bytes)")
 
     def _exec(self, argv: list[str], timeout: int) -> ToolResult:
-        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "GIT_TERMINAL_PROMPT": "0"}
+        containment.refuse(containment.COMMANDS)   # every tool that starts a program passes here
+        env = {**containment.clean_env(), "PYTHONIOENCODING": "utf-8", "GIT_TERMINAL_PROMPT": "0"}
         try:
             proc = subprocess.run(argv, shell=False, cwd=str(self.root), capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=timeout, env=env)

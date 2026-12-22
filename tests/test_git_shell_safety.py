@@ -69,6 +69,7 @@ MUTATIONS = ["git add -A", "git commit -am sneaky", "git stash", "git checkout -
 
 @pytest.mark.parametrize("command", MUTATIONS + ["GIT commit -am sneaky", "git.exe commit -am sneaky",
                                                  f"{Path(sys.executable).parent / 'git.exe'} commit -am sneaky"])
+@pytest.mark.usefixtures("uncontained")
 def test_auto_mode_asks_before_a_git_change_and_no_means_it_does_not_run(tmp_path, command):
     r = repo(tmp_path)
     dirty(r)
@@ -79,6 +80,7 @@ def test_auto_mode_asks_before_a_git_change_and_no_means_it_does_not_run(tmp_pat
     assert git(r, "status", "--porcelain") == "?? junk.bin\n"   # nothing staged, stashed or removed
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_auto_mode_runs_an_approved_git_change(tmp_path):
     r = repo(tmp_path)
     (r / "a.py").write_text("x = 2\n", encoding="utf-8")
@@ -88,6 +90,7 @@ def test_auto_mode_runs_an_approved_git_change(tmp_path):
 
 
 @pytest.mark.parametrize("command", ["git status", "git diff", "git log --oneline", "git show --stat"])
+@pytest.mark.usefixtures("uncontained")
 def test_read_only_git_runs_without_asking(tmp_path, command):
     asked, results = run(repo(tmp_path), [command])
     assert asked == [] and results and "exit code 0" in results[0]
@@ -107,6 +110,7 @@ def test_chained_and_wrapped_git_changes_never_run(tmp_path, command):
 
 
 @pytest.mark.parametrize("command", MUTATIONS)
+@pytest.mark.usefixtures("uncontained")
 def test_managed_worktree_refuses_git_changes_even_when_approved(tmp_path, command):
     r = repo(tmp_path)
     wt = worktrees.create(r, "t1")
@@ -118,6 +122,7 @@ def test_managed_worktree_refuses_git_changes_even_when_approved(tmp_path, comma
     assert asked == []                                        # refused outright: no question that cannot matter
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_managed_worktree_refuses_the_git_commit_tool_without_asking(tmp_path):
     wt = worktrees.create(repo(tmp_path), "t1")
     dirty(wt)
@@ -127,12 +132,14 @@ def test_managed_worktree_refuses_the_git_commit_tool_without_asking(tmp_path):
     assert asked == [] and any("managed worktree" in e.message for e in events)
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_managed_worktree_refusal_is_at_the_execution_boundary(tmp_path):
     wt = worktrees.create(repo(tmp_path), "t1")
     out = Toolbox(wt).run("run_command", {"command": "git commit --allow-empty -m direct"}).output
     assert "managed worktree" in out
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_managed_worktree_still_allows_read_only_git(tmp_path):
     wt = worktrees.create(repo(tmp_path), "t1")
     assert "exit code 0" in Toolbox(wt).run("run_command", {"command": "git status"}).output
@@ -171,6 +178,7 @@ def isolated(tmp_path, client):
     return r, mgr, s
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_merge_carries_only_files_the_tools_edited_even_after_a_script_commits(tmp_path):
     r, mgr, s = isolated(tmp_path, TaskThatCommitsThroughAScript)
     assert "sneaky" in git(s.workspace, "log", "--oneline")   # the script did commit on the task branch
@@ -183,6 +191,7 @@ def test_merge_carries_only_files_the_tools_edited_even_after_a_script_commits(t
     assert f"omni/{s.id}" not in git(r, "branch")
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_merge_refuses_to_overwrite_an_untracked_user_file_and_says_so(tmp_path):
     class AddsNewFile(TaskThatCommitsThroughAScript):
         def __init__(self, *a, **k):

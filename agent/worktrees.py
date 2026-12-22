@@ -8,11 +8,11 @@ is never committed, and nor is anything else the task did not edit itself (test 
 from __future__ import annotations
 
 import functools
-import os
 import re
 import subprocess
 from pathlib import Path
 
+from agent import containment
 from agent.settings import config_dir
 
 
@@ -20,8 +20,9 @@ MIN_GIT = (2, 17)   # git worktree remove
 
 
 def _git(cwd: Path | str, *args: str, check: bool = True) -> str:
+    containment.refuse(containment.COPIES)
     p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, shell=False, timeout=60,
-                       encoding="utf-8", errors="replace", env={**os.environ, "LC_ALL": "C"})   # messages are parsed
+                       encoding="utf-8", errors="replace", env={**containment.clean_env(), "LC_ALL": "C"})   # messages are parsed
     if check and p.returncode:
         raise RuntimeError(f"git {args[0]} failed: {(p.stderr or p.stdout).strip()[:300]}")
     return p.stdout

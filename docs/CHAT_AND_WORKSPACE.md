@@ -1,5 +1,7 @@
 # Chat and workspace
 
+> **Since 22 Dec 2026 (D-048):** commands, tests, git and isolated tasks are turned off until a sandbox exists; see [SECURITY_MODEL.md](SECURITY_MODEL.md). What this page says about them describes the switched-off code.
+
 > Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
 
 ## Current

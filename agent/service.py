@@ -12,6 +12,7 @@ from agent.events import Event
 from agent.languages import detect, output_language_guidance
 from agent.llm import LLMCancelled
 from agent.loop import Agent, AgentResult, ApprovalRequest, tests_ok
+from agent import containment
 from agent.settings import Settings, validate_workspace
 from agent.store import UNFINISHED
 from agent.tools import Toolbox
@@ -258,7 +259,12 @@ class SessionManager:
                 self._warn_low_memory(s, settings.model)
             if getattr(client, "remote", False) or settings.provider != "ollama":
                 s.push("info", f"model: {settings.provider} / {settings.model}")
+            if str(Path(s.workspace).resolve()) != s.workspace:   # replaced by a link while the task was queued
+                raise ValueError("the project folder was changed after the task was started; start the task again")
+            validate_workspace(s.workspace)
             s.toolbox = Toolbox(s.workspace, session_id=s.id)
+            if containment.ACTIVE:
+                s.push("warn", containment.COMMANDS)
             detected = detect(s.workspace)
             guidance = output_language_guidance(settings.output_language, detected)
             stages = [{"id": "", "tools": None, "verify": True}]
@@ -281,6 +287,9 @@ class SessionManager:
                                 max_seconds=max(1.0, ends - time.monotonic()) if ends else None,
                                 allowed=set(st["tools"]) if st["tools"] else None)
                 result: AgentResult = s.agent.run(task)
+                if containment.ACTIVE and st.get("verify") and mode != "readonly" and result.status == "done" \
+                        and detected and detected[0]["toolchain_available"]:
+                    result.status = "needs_review"   # the project has tests, and nothing here could run them
                 mode = s.agent.mode   # "Always" in one stage carries over to the next
                 total["steps"] += result.steps
                 total["tool_calls"] += result.tool_calls
@@ -587,7 +596,7 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
     """Run the project's network-free test command after the model says it is done, if the toolchain exists
     (in Auto mode also when nothing was edited: a claimed fix with no edits must not pass on failing tests). Only commands the policy already allows without approval are used (SR-04)."""
     from agent.commands import is_safe_command, parse_command
-    if not detected or not detected[0]["toolchain_available"]:
+    if containment.ACTIVE or not detected or not detected[0]["toolchain_available"]:
         return None
     argv, err = parse_command(detected[0]["test_command"])
     if err or not argv or not is_safe_command(argv):

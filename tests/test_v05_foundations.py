@@ -121,6 +121,7 @@ def _test_project(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_tests_are_approved_once_per_task_in_ask_mode(tmp_path: Path) -> None:
     run = ToolCall("run_command", {"command": "python -m pytest -q"})
     llm = Script([ChatReply(tool_calls=[run]), ChatReply(tool_calls=[run]), ChatReply(content="done")])
@@ -140,6 +141,7 @@ def test_declined_tests_do_not_run(tmp_path: Path) -> None:
     assert not marker.exists()                                     # project code never executed
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_read_only_mode_never_runs_tests(tmp_path: Path) -> None:
     llm = Script([ChatReply(tool_calls=[ToolCall("run_command", {"command": "python -m pytest -q"})]),
                   ChatReply(content="ok")])

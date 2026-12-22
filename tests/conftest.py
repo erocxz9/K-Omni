@@ -12,6 +12,14 @@ AUTH = {"x-omni-token": TEST_TOKEN}   # headers for TestClients of the protected
                                       # browser session cookie and X-OMNI-Request (SEC-02), refreshed per test
 
 
+@pytest.fixture
+def uncontained(monkeypatch) -> None:
+    """Containment off, for tests of the command, git and isolated-task code it switches off (kept for when a sandbox
+    exists). Not autouse on purpose: every other test runs OMNI as shipped, with containment on."""
+    from agent import containment
+    monkeypatch.setattr(containment, "ACTIVE", False)
+
+
 @pytest.fixture(autouse=True)
 def isolate_live_runtime_dbs(tmp_path, monkeypatch) -> None:
     """Prevent any pytest run from writing mock traces/tasks/models into live memory/sqlite/."""

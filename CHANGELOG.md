@@ -15,6 +15,9 @@
 - `requirements.txt` regenerated from `uv.lock`: only the product's own dependencies (the legacy extras had stayed in it).
 
 ### Security
+- **Commands, tests and git are turned off for now** (`agent/containment.py`, no setting turns them back on). A command a task runs could read OMNI's attach key, change your repository and use the network, and git could run programs named in a repository's own config, even in Read-only mode. Tasks can still read, search and edit files. Isolated tasks and their review, merge and discard are off too; existing task copies are kept. Because tests cannot run, a task in a project with tests now ends as "needs review", never "done" (`omni-agent run` then exits with 1). Benchmarks with a real model are refused.
+- A project folder replaced by a link while its task was queued or running is refused; it could lead the file tools into OMNI's own settings folder.
+- Programs OMNI starts no longer inherit its API token or provider keys, and on Windows are never taken from the current folder.
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed

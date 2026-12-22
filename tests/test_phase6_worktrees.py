@@ -54,6 +54,7 @@ def run(tmp_path, store=True):
     return r, mgr, s
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_isolated_task_leaves_user_folder_alone_until_merge(tmp_path):
     r, mgr, s = run(tmp_path)
     assert (r / "a.py").read_text(encoding="utf-8") == "x = 1\n"
@@ -68,6 +69,7 @@ def test_isolated_task_leaves_user_folder_alone_until_merge(tmp_path):
     assert "worktree_merge" in kinds and mgr.store.verify_audit()["ok"]
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_discard_removes_worktree_and_branch_and_is_audited(tmp_path):
     r, mgr, s = run(tmp_path)
     wt = s.workspace
@@ -77,6 +79,7 @@ def test_discard_removes_worktree_and_branch_and_is_audited(tmp_path):
     assert "worktree_discard" in [e["kind"] for e in mgr.store.audit_entries(s.id)]
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_merge_refused_when_user_folder_has_uncommitted_changes(tmp_path):
     r, mgr, s = run(tmp_path)
     (r / "a.py").write_text("x = 9\n", encoding="utf-8")
@@ -85,6 +88,7 @@ def test_merge_refused_when_user_folder_has_uncommitted_changes(tmp_path):
     assert (r / "a.py").read_text(encoding="utf-8") == "x = 9\n"
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_conflicting_merge_is_cancelled_and_folder_unchanged(tmp_path):
     r, mgr, s = run(tmp_path)
     (r / "a.py").write_text("x = 3\n", encoding="utf-8")
@@ -95,6 +99,7 @@ def test_conflicting_merge_is_cancelled_and_folder_unchanged(tmp_path):
     assert "error" in [e["decision"] for e in mgr.store.audit_entries(s.id) if e["kind"] == "worktree_merge"]
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_no_merge_or_discard_without_an_audit_log(tmp_path):
     _, mgr, s = run(tmp_path, store=False)
     for f in (mgr.worktree_merge, mgr.worktree_discard):
@@ -102,6 +107,7 @@ def test_no_merge_or_discard_without_an_audit_log(tmp_path):
             f(s.id)
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_task_list_shows_which_finished_tasks_still_keep_their_own_copy(tmp_path):
     from agent.tui_app.service import CoreBackend
     _, mgr, s = run(tmp_path)
@@ -151,6 +157,7 @@ def test_tui_worktree_merge_asks_first_and_cancel_does_nothing():
     asyncio.run(go())
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_merge_removes_the_worktree_and_its_branch(tmp_path):
     # audit finding 7 (seen live on Kali): merged tasks left their worktree behind in ~/.config/omni/worktrees
     r, mgr, s = run(tmp_path)
@@ -160,6 +167,7 @@ def test_merge_removes_the_worktree_and_its_branch(tmp_path):
     assert (r / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_approval_in_an_isolated_task_does_not_say_your_project_folder(tmp_path):
     r = repo(tmp_path)
     mgr = SessionManager(client_factory=Edit, store=Store(tmp_path / "h.db"))

@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 
+from agent import containment
 from benchmarks.fake import ScriptedLLM
 from benchmarks.harness import load_tasks, run_benchmark
 
@@ -31,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if not args.fake and not args.model:
         ap.error("give --model NAME or --fake")
+    if containment.ACTIVE and not args.fake:
+        print(containment.BENCHMARKS, file=sys.stderr)
+        return 2
 
     tasks = load_tasks(task_set=args.task_set, languages=args.lang)
     if args.fake:

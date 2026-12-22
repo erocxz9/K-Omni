@@ -7,6 +7,17 @@
 - **Untrusted:** model output, repository files (including tests and READMEs), tool output, web or remote provider responses,
   MCP servers, other local processes and web pages in the user's browser.
 
+## Containment (22 Dec 2026, D-048): commands and git are off
+Until tasks run in a sandbox, git integration is trusted and approvals have an owner, `agent/containment.py` keeps these off. `ACTIVE` is a constant: no option, file or environment variable changes it.
+- `run_command`, `git_status`, `git_diff` and `git_commit` are denied without asking in every mode (`agent/policy.py`), refused again where programs are started (`Toolbox._exec`), and not offered to the model. The automatic test check does not run, so a task in a project with tests ends as `needs_review`.
+- Isolated tasks cannot start, and review, merge and discard of existing copies are refused (`worktrees._git`). The copies are kept.
+- Child processes OMNI still starts to detect tools (`nvidia-smi`, `dotnet`) get an allowlisted environment without OMNI's token or provider keys. On Windows, programs are never taken from the current folder.
+- A project folder replaced by a link after its task started is refused, both when a queued task begins and on every tool call. The exemption for folders inside OMNI's settings folder applies only to real task copies.
+- **Still open:** the causes behind A1-A6 and finding 5 are switched off, not fixed. A process that is already running as the user can still read `locks/core.key` and approve tasks. A link swapped in between the check and the file operation is not covered. The legacy `mcp_servers/` programs, which the app does not start, are not covered.
+- Tests: `test_containment.py` runs OMNI as shipped. Tests of the switched-off code opt out one by one with the `uncontained` fixture.
+
+The rows below about commands, git and merges describe code that containment currently switches off.
+
 ## Current controls (verified, with tests)
 | Control | Implementation | Tests |
 |---|---|---|

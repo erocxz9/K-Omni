@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 AGENT = Path(__file__).resolve().parents[1] / "agent"
 
 
@@ -117,6 +119,7 @@ def run_to_end(tmp_path, factory, mode="auto", stop_when_waiting=False):
 TERMINAL_STATES = ("done", "needs_review", "error", "max_steps", "time_limit", "stopped", "interrupted")
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_recorded_transitions_use_listed_states_and_end_for_good(tmp_path):
     from agent.store import LIFECYCLE, TERMINAL
     ScriptedLLM.script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "app.py", "old_text": "x = 1",
@@ -149,7 +152,6 @@ def test_ask_about_task_works_for_every_finished_state(tmp_path):
 
 
 # ---- step 4: two clients, one core: the API and the TUI/CLI path see and drive the same task; restart never replays
-import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from agent import api as api_mod  # noqa: E402
@@ -179,6 +181,7 @@ def tui_for(manager, project):
     return CoreBackend(model="m:1", workspace=str(project), mode="ask", manager=manager)
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_api_and_tui_see_and_drive_the_same_task(shared):
     client, project, manager, _ = shared
     ScriptedLLM.script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "app.py", "old_text": "x = 1",

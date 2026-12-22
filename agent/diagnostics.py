@@ -39,7 +39,9 @@ def report(manager, active_model: str | None = None) -> dict[str, Any]:
     ws = Path(s.workspace) if s.workspace else None
     checks.append({"name": "project folder", "status": "ok" if ws and ws.is_dir() else "warn",
                    "detail": "set and found" if ws and ws.is_dir() else ("not found" if ws else "not set")})
-    from agent import worktrees
+    from agent import containment, worktrees
+    checks.append({"name": "safety limits", "status": "warn" if containment.ACTIVE else "ok",
+                   "detail": containment.COMMANDS if containment.ACTIVE else "none"})
     root = worktrees.root()
     from agent.store import UNFINISHED
     running = {sid for sid, x in list(manager.sessions.items()) if x.status in UNFINISHED}

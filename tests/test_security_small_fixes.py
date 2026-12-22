@@ -53,6 +53,7 @@ def test_reading_a_nested_git_folder_is_refused_and_ordinary_names_still_work(tm
 
 
 # ---------------------------------------------------------------- P1-6
+@pytest.mark.usefixtures("uncontained")
 def test_review_lists_non_ascii_file_names_as_they_are(tmp_path):
     wt = worktrees.create(repo(tmp_path), "t1")
     (wt / "café.py").write_text("x\n", encoding="utf-8")
@@ -97,6 +98,7 @@ def test_the_memory_warning_waits_at_most_half_a_second_for_ollama(monkeypatch):
 
 
 # ---------------------------------------------------------------- P2-10
+@pytest.mark.usefixtures("uncontained")
 def test_diagnostics_do_not_count_a_running_tasks_copy_as_kept(tmp_path):
     from agent.diagnostics import report
     from agent.service import SessionManager
@@ -110,6 +112,7 @@ def test_diagnostics_do_not_count_a_running_tasks_copy_as_kept(tmp_path):
 
 
 # ---------------------------------------------------------------- P2-11
+@pytest.mark.usefixtures("uncontained")
 def test_omni_runs_git_with_english_messages(monkeypatch):
     seen = {}
     real = subprocess.run
@@ -144,6 +147,7 @@ def test_missing_git_gives_a_clear_error_for_isolated_tasks(tmp_path, monkeypatc
 @pytest.mark.parametrize("status, kept", [("queued", False), ("running", False), ("waiting", False), ("done", True),
                                           ("error", True), ("interrupted", True), ("stopped", True),
                                           ("needs_review", True)])
+@pytest.mark.usefixtures("uncontained")
 def test_diagnostics_count_every_finished_state_as_kept_and_no_unfinished_one(tmp_path, status, kept):
     from agent.diagnostics import report
     from agent.service import SessionManager
@@ -165,6 +169,7 @@ def test_a_slow_ollama_does_not_break_the_task_start(monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows file names are always Unicode")
+@pytest.mark.usefixtures("uncontained")
 def test_non_utf8_file_names_are_listed_with_a_replacement_character(tmp_path):
     wt = worktrees.create(repo(tmp_path), "t1")
     name = os.fsdecode(b"caf\xe9.py")                   # surrogate-escaped on Linux

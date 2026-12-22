@@ -1,5 +1,9 @@
 # Task state
 
+## Containment (2026-12-22, owner approved; branch `hygiene-1`, not committed)
+- **Done:** commands, tests, git and isolated tasks are off (`agent/containment.py`, D-048); environment allowlist; project folder re-checked for queued and running tasks. Windows: 654 passed/6 skipped. Kali and CI not run.
+- **Waiting for the owner:** the architecture proposal: trusted integration (private control repository), the sandbox (AppContainer, bubblewrap), and approval ownership. Each part of containment is lifted only when its replacement passes its tests on Windows, Kali and CI.
+
 ## Hygiene before R4 (2026-12-22, owner chose "hygiene first"; branch `hygiene-1`)
 - **Done (on the branch):** `requirements.txt` regenerated from `uv.lock` (audit 9); `omni.spec` was already untracked and git-ignored (audit 10, nothing to do); task list marks kept own copies (`kept_copy`), terminal app lists show `[copy kept]` before the title (a review found a mark at the end was cut off); flaky undo test waits up to 30 s. PR #13 (docs) merged as `4052851`.
 - **Phase 0 (execution directive), same branch:** baseline report written (owner copy). **Critical fix:** git through `run_command` could stage and commit in Auto mode, and a merge then carried OMNI's undo backups and unreviewed files into the user's folder. Now git changes are asked even in Auto mode, refused in managed worktrees at the execution boundary, and a merge carries only the tool-edited files (`tests/test_git_shell_safety.py`, 41 tests). The undo test's failures traced to a ~2 s refused connection to Ollama at each task start on Windows plus a 4 s wait. Also fixed: CLI option prefixes, diagnostics model, kept copies in diagnostics, merge messages, git < 2.31. Committed locally as `39902b3`, not pushed.

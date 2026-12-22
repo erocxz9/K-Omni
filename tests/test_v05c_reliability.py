@@ -195,6 +195,7 @@ def test_approval_event_carries_id_and_action_hash(env) -> None:
     client.post(f"/api/agent/sessions/{sid}/stop")
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_stale_or_missing_approval_id_is_rejected_and_action_not_run(env) -> None:
     client, project, manager = env
     ScriptedLLM.script = [ChatReply(tool_calls=[ToolCall("edit_file", {"path": "app.py", "old_text": "x = 1",
@@ -228,6 +229,7 @@ def test_action_hash_depends_on_exact_args(tmp_path: Path) -> None:
     assert seen[0].action_hash != seen[1].action_hash and seen[0].approval_id != seen[1].approval_id
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_changed_test_command_asks_again(tmp_path: Path) -> None:
     (tmp_path / "test_ok.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
     a = ToolCall("run_command", {"command": "python -m pytest -q"})

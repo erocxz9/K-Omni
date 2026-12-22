@@ -1,4 +1,5 @@
 """Tests for the interactive terminal app (agent/tui.py) and the honest final status. No model or network."""
+import pytest
 import sys
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ def failing_project() -> Path:
 
 
 class HonestStatusTests(unittest.TestCase):
+    @pytest.mark.usefixtures("uncontained")
     def test_failed_last_test_run_is_not_done(self) -> None:
         root = failing_project()
         llm = ScriptedLLM([call("run_command", command=f"{sys.executable} -m pytest -q"),
@@ -62,6 +64,7 @@ def session(lines, llm=None, **kw):
 
 
 class SessionTests(unittest.TestCase):
+    @pytest.mark.usefixtures("uncontained")
     def test_task_mode_edits_with_approval(self) -> None:
         llm = Scripted([call("edit_file", path="calc.py", old_text="a - b", new_text="a + b"),
                         ChatReply(content="Fixed.")])

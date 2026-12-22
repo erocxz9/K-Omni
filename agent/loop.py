@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
+from agent import containment
 from agent.commands import is_test_command, parse_command
 from agent.events import Event, EventSink, null_sink
 from agent.llm import ChatReply, LLMBadOutput, LLMCancelled, LLMError, LLMTimeout
@@ -23,6 +24,11 @@ SYSTEM_PROMPT = (
     "Never repeat a call that failed the same way. Keep your reasoning short and act with tool calls. "
     "When the task is done and the tests pass, reply with a short summary and no tool call."
 )
+CONTAINED_PROMPT = SYSTEM_PROMPT.replace(
+    "After changing code, run the project's tests with run_command (for example 'python -m unittest'). ",
+    "You cannot run commands, tests or git. ").replace(
+    "When the task is done and the tests pass, reply with a short summary and no tool call.",
+    "When the task is done, reply with a short summary that says the tests were not run, and no tool call.")
 MAX_VERIFY_RETRIES = 2
 MAX_TRUNCATED_IN_A_ROW = 3
 MAX_TIMEOUT_RETRIES = 1
@@ -246,7 +252,7 @@ class Agent:
         return output
 
     def run(self, task: str) -> AgentResult:
-        system = SYSTEM_PROMPT + ("\n" + self.system_extra if self.system_extra else "")
+        system = (CONTAINED_PROMPT if containment.ACTIVE else SYSTEM_PROMPT) + ("\n" + self.system_extra if self.system_extra else "")
         first = task
         if self.overview:
             listing = project_overview(self.toolbox.root)

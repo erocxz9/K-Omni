@@ -44,6 +44,7 @@ def test_terminal_app_diagnostics_show_the_model_in_use_not_the_saved_one():
     assert detail.startswith("active:1b")
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_diagnostics_list_kept_task_copies(tmp_path):
     from agent.diagnostics import report
     m = SessionManager(store=None)
@@ -53,6 +54,7 @@ def test_diagnostics_list_kept_task_copies(tmp_path):
     assert check()["status"] == "warn" and "1 kept" in check()["detail"]
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_repo_of_does_not_need_git_2_31(tmp_path, monkeypatch):
     r = repo(tmp_path)
     wt = worktrees.create(r, "t1")

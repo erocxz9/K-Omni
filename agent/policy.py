@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from agent import containment
 from agent.commands import changes_git, denial_reason, is_safe_command, is_test_command, parse_command
 
 
@@ -17,6 +18,8 @@ MODES = ("ask", "auto", "readonly")
 
 def decide(kind: str, name: str, args: dict[str, Any], mode: str = "ask") -> Decision:
     """kind is the tool's kind: read | write | command."""
+    if containment.ACTIVE and name in containment.BLOCKED_TOOLS:
+        return Decision("deny", containment.COMMANDS)
     if kind == "read":
         return Decision("allow")
     if name == "run_command":

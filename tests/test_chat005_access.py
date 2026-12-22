@@ -91,6 +91,7 @@ def test_a_task_from_history_has_no_access_record(tmp_path) -> None:
     assert next(x for x in m.listing() if x["id"] == s.id)["access"] is None
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_always_allow_updates_the_access_summary(env):  # noqa: F811
     from agent.llm import ChatReply, ToolCall
     client, project, manager = env

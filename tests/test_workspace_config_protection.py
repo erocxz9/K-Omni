@@ -76,6 +76,7 @@ def test_a_task_cannot_be_started_in_the_folder_holding_the_attach_key(cfg_paren
         SessionManager(store=None).start("x", settings.Settings(model="m", workspace=str(config_dir() / "locks")))
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_a_real_task_copy_made_by_git_is_accepted(cfg_parent, tmp_path):
     from agent import worktrees
     repo = tmp_path / "repo"
@@ -144,6 +145,7 @@ def test_file_tools_refuse_omnis_own_state_even_if_such_a_folder_were_used(cfg_p
 def test_task_copies_beneath_the_config_folder_can_still_write_their_own_files(cfg_parent):
     copy = config_dir() / "worktrees" / "t1"
     copy.mkdir(parents=True)
+    (copy / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")   # what marks a real task copy
     assert Toolbox(copy).run("write_file", {"path": "a.py", "content": "x = 1\n"}).ok
 
 
