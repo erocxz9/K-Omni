@@ -13,8 +13,9 @@ def report(manager, active_model: str | None = None) -> dict[str, Any]:
     import platform
     import sys
     from pathlib import Path
-    s = settings.load()
-    checks: list[dict[str, Any]] = []
+    s, problem = settings.read()
+    checks: list[dict[str, Any]] = [{"name": "settings", "status": "warn" if problem else "ok",
+                                     "detail": problem or "settings file is fine"}]
     st = manager.store
     try:
         chain = st.verify_audit() if st else {}

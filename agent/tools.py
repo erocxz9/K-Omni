@@ -102,7 +102,16 @@ def _atomic_write(path: Path, data: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        os.replace(tmp, path)
+            fh.flush()
+            os.fsync(fh.fileno())   # the new content is on disk before it takes the old file's place
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:   # Windows: someone is reading the old file at this moment
+                if attempt == 19:
+                    raise
+                time.sleep(0.025)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -158,7 +167,10 @@ class Toolbox:
         original = path.read_bytes() if path.is_file() else None
         self._originals[path] = original
         if original is not None:
-            backup = self.root / ".omni" / "backups" / self.session_id / path.relative_to(self.root)
+            backups = self.root / ".omni" / "backups"
+            if not (backups / ".gitignore").exists():   # keeps old versions of files out of the user's `git add -A`
+                _atomic_write(backups / ".gitignore", b"*\n")
+            backup = backups / self.session_id / path.relative_to(self.root)
             _atomic_write(backup, original)
 
     def _mark_changed(self, path: Path) -> None:

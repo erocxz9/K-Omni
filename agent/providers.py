@@ -10,12 +10,14 @@ from environment variables only and never logged.
 """
 import json
 import os
+import socket
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, direct_connection_ok, http_url, is_local, open_url, post_json, strip_think
+from agent.llm import ChatReply, LLMCancelled, LLMError, LLMTimeout, OllamaClient, ToolCall, direct_connection_ok, http_url, is_local, open_url, post_json, strip_think
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,8 @@ class OpenAICompatClient:
                     pass
             tc = ToolCall(fn.get("name", ""), args)
             tc.id = item.get("id") or self._ids.new_id()  # type: ignore[attr-defined]
+            while any(tc.id == c.id for c in calls):   # results are matched by id, so each needs its own
+                tc.id = self._ids.new_id()
             calls.append(tc)
         return ChatReply(content=strip_think(msg.get("content") or ""), tool_calls=calls, raw=msg.get("content") or "",
                          truncated=choices[0].get("finish_reason") == "length" and not calls,
@@ -234,34 +238,111 @@ def _block_dict(block: Any) -> dict[str, Any]:
     return block.model_dump(exclude_none=True) if hasattr(block, "model_dump") else dict(block)
 
 
+def _claude_sdk() -> Any:
+    """The official SDK client, with its open connections listed in `sockets`: on Linux, closing a connection does not
+    reach the server while another thread still waits on it; shutting its socket down does."""
+    import anthropic  # optional dependency
+    sockets: list[Any] = []
+
+    def seen(event: str, info: dict[str, Any]) -> None:   # httpx's "trace" extension
+        if event == "connection.connect_tcp.complete":
+            sockets.append(info["return_value"].get_extra_info("socket"))
+
+    class Http(anthropic.DefaultHttpxClient):   # type: ignore[misc]
+        def send(self, request: Any, **kwargs: Any) -> Any:
+            request.extensions = {**request.extensions, "trace": seen}
+            return super().send(request, **kwargs)
+
+    client = anthropic.Anthropic(http_client=Http())
+    client.sockets = sockets
+    return client
+
+
 class AnthropicClient:
     """Claude via the official SDK. Thinking cannot be disabled on current Opus models; effort controls depth and speed."""
 
     def __init__(self, model: str = "claude-opus-5-5", effort: str = "low", max_tokens: int = 16000,
                  num_ctx: int = 200000, timeout: int = 600, sdk_client: Any = None, **_: Any) -> None:
         if sdk_client is None:
-            try:
-                import anthropic  # optional dependency
-            except ImportError as exc:
-                raise LLMError("the Claude provider needs the official SDK: run 'uv pip install anthropic' "
-                               "(and 'ant auth login' or set ANTHROPIC_API_KEY)") from exc
-            sdk_client = anthropic.Anthropic(timeout=timeout)
-        self._client = sdk_client
+            self._new_client = _claude_sdk
+        else:
+            self._new_client = lambda: sdk_client
+        try:
+            self._client = self._new_client()
+        except ImportError as exc:
+            raise LLMError("the Claude provider needs the official SDK: run 'uv pip install anthropic' "
+                           "(and 'ant auth login' or set ANTHROPIC_API_KEY)") from exc
+        self.timeout = timeout
+        self.cancel: threading.Event | None = None  # set by the session; Stop sets it (P-4)
         self.model, self.effort, self.max_tokens, self.num_ctx = model, effort, max_tokens, num_ctx
         self.json_mode = False
         self.totals = {"prompt_tokens": 0, "gen_tokens": 0, "gen_ns": 0, "calls": 0}
         self._ids = _IdQueue()
 
+    def _request(self, **request: Any) -> Any:
+        """One streamed request on its own thread, so that Stop and the time limit end the wait at once. Ending it
+        closes the connection, which tells the server to stop generating."""
+        import time
+        done, ended, box = threading.Event(), threading.Event(), {}
+        client = self._client
+
+        def work() -> None:
+            try:
+                with client.messages.stream(timeout=self.timeout, **request) as stream:
+                    box["stream"] = stream
+                    for _ in stream:
+                        if ended.is_set():
+                            return
+                    box["message"] = stream.get_final_message()
+            except BaseException as exc:   # handed to the caller below
+                box["error"] = exc
+            finally:
+                done.set()
+
+        threading.Thread(target=work, daemon=True, name="omni-claude").start()
+        end = time.monotonic() + self.timeout
+        while not done.wait(0.05):
+            stopped = self.cancel is not None and self.cancel.is_set()
+            if not stopped and time.monotonic() < end:
+                continue
+            ended.set()
+            self._client = self._new_client()   # the old one is closed below; a retry needs a working one
+            for sock in getattr(client, "sockets", []):
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:   # already closed
+                    pass
+            for part in (box.get("stream"), client):
+                try:
+                    part.close()   # type: ignore[union-attr]
+                except Exception:   # already closed, or not open yet
+                    pass
+            if stopped:
+                raise LLMCancelled("stopped by the user")
+            raise LLMTimeout(f"the model did not answer within {self.timeout}s")
+        if "error" in box:
+            raise self._explain(box["error"]) from None   # the SDK's error holds the whole request
+        return box["message"]
+
+    def _explain(self, exc: BaseException) -> LLMError:
+        """What went wrong, without the request's content or the key."""
+        name = type(exc).__name__
+        if "Timeout" in name:
+            return LLMTimeout(f"the model did not answer within {self.timeout}s")
+        status = getattr(exc, "status_code", None)
+        if status is None:
+            return LLMError(f"cannot use the Claude API ({name}); check the connection and ANTHROPIC_API_KEY")
+        body = getattr(exc, "body", None)
+        error = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+        text = _redact(str(error.get("message", "")), os.environ.get("ANTHROPIC_API_KEY", ""))[:200]
+        return LLMError(f"Claude API error {status} {error.get('type', '')}: {text} (request {getattr(exc, 'request_id', '')})")
+
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatReply:
         import time
         system, msgs = to_anthropic(messages)
         start = time.perf_counter_ns()
-        try:
-            resp = self._client.messages.create(
-                model=self.model, max_tokens=self.max_tokens, system=system, messages=msgs,
-                tools=to_anthropic_tools(tools), output_config={"effort": self.effort})
-        except Exception as exc:  # SDK raises typed errors; surface them as an LLMError for the loop
-            raise LLMError(f"Claude API error: {type(exc).__name__}: {exc}") from exc
+        resp = self._request(model=self.model, max_tokens=self.max_tokens, system=system, messages=msgs,
+                             tools=to_anthropic_tools(tools), output_config={"effort": self.effort})
         self.totals["gen_ns"] += time.perf_counter_ns() - start
         self.totals["prompt_tokens"] += int(getattr(resp.usage, "input_tokens", 0) or 0)
         self.totals["gen_tokens"] += int(getattr(resp.usage, "output_tokens", 0) or 0)
@@ -276,7 +357,12 @@ class AnthropicClient:
                 tc = ToolCall(b["name"], b.get("input") or {})
                 tc.id = b["id"]  # type: ignore[attr-defined]
                 calls.append(tc)
-        reply = ChatReply(content=text, tool_calls=calls, raw=text)
+        # cut off: the last tool call may be half written, so none of them runs and the loop asks again
+        truncated = resp.stop_reason in ("max_tokens", "model_context_window_exceeded", "schema_enforcement_failed")
+        reply = ChatReply(content=text, tool_calls=[] if truncated else calls, raw=text, truncated=truncated,
+                          usage={"prompt_tokens": int(getattr(resp.usage, "input_tokens", 0) or 0),
+                                 "gen_tokens": int(getattr(resp.usage, "output_tokens", 0) or 0),
+                                 "gen_ns": time.perf_counter_ns() - start})
         reply._blocks = blocks  # type: ignore[attr-defined]
         return reply
 

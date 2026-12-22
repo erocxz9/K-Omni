@@ -358,8 +358,13 @@ class Agent:
             empty_streak = 0
             if reply.content.strip():
                 self._emit("assistant", reply.content)
+            asked = len(reply.tool_calls)
+            if asked > MAX_CALLS_PER_TURN:   # cut before it is stored: a stored call without a result breaks the next request
+                reply.tool_calls = reply.tool_calls[:MAX_CALLS_PER_TURN]
+                self._emit("warn", f"the model asked for {asked} tools at once; OMNI ran the first {MAX_CALLS_PER_TURN} "
+                                   "and told it to ask again for the rest")
             messages.append(self.llm.assistant_message(reply))
-            for call in reply.tool_calls[:MAX_CALLS_PER_TURN]:
+            for call in reply.tool_calls:
                 sig = call.name + json.dumps(call.arguments, sort_keys=True, default=str)
                 repeats = repeats + 1 if sig == last_sig else 1
                 last_sig = sig
@@ -382,6 +387,9 @@ class Agent:
                     output += "\n[The tests pass. If the task is complete, reply with your final summary now.]"
                 elif repeats >= 3:
                     output += "\n[You have made this exact call 3 times. Change your approach.]"
+                if asked > MAX_CALLS_PER_TURN and call is reply.tool_calls[-1]:
+                    output += (f"\n[Only the first {MAX_CALLS_PER_TURN} of your {asked} tool calls ran. "
+                               "The others did not run; ask for them again if you still need them.]")
                 self._emit("tool_result", output[:300], tool=call.name, ok=not failed)
                 messages.append(self.llm.tool_result_message(call.name, output))
             if invalid_streak >= MAX_INVALID_IN_A_ROW:
