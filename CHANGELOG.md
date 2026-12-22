@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased (branch `omni-tui`)
+## Unreleased (`main`, since the terminal app merge)
+### Added
+- **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **Settings → Quit OMNI**.
+- **History actions:** archive, restore, delete and rename for chats and tasks, in the desktop app and the terminal app (`/archive`, `/archived`, `/restore`, `/delete`, `/rename`). Delete asks first and the audit log keeps a record.
+- **Event envelope** for clients: `GET /sessions/{id}/events?format=envelope` (R1).
+
+### Changed
+- The window closes after Quit, and shows a message if the core crashes.
+- "Waiting for the model" is shown only when another task really holds the model.
+- The task list appears at once even when Ollama is off.
+- Next.js telemetry is off for every UI build and dev run.
+
+### Fixed
+- Opening a second OMNI app no longer marks the first one's running tasks as interrupted.
+- `grep` and `list_files` no longer follow symlinks out of the project folder; `read_file` and `grep` refuse `.git/` and `.omni/`.
+- The core can no longer crash when a task is added while it checks the task list, or on a Windows lock-file race when a task ends.
+- "Ask about this task" works for tasks that ended as needs review.
+
+## Terminal app (branch `omni-tui`, merged in PR #1)
 ### Added
 - **Terminal app.** Run `omni-agent` (or `python -m agent.cli`) with no command:
   - a welcome box, the `❯` prompt and a live spinner

@@ -1,6 +1,20 @@
 # Task state
 
-## R1 next (2026-12-11, `main` at the latest merge)
+## R3 slice A done; R4 slice A proposed (2026-12-22, `main` at `c626c04`)
+- **Done and verified since R0** (all merged into `main` with CI green on Ubuntu and Windows):
+  - **R1 shared contracts** (PR #3, `4e71445`): one event envelope and one task state list in the core, cross-client tests ([CONTRACTS.md](CONTRACTS.md)).
+  - **R3 slice A** (PR #4, `9a3f85d`): the core runs in the background and outlives the window; windows attach with a per-user key; idle stop and Quit (D-047).
+  - **Audit fixes** (PR #5, `c4952f3`): live tasks are never marked interrupted by another OMNI process; `grep` stays in the project folder; no reads of `.git/`/`.omni/`; **Quit OMNI** button.
+  - **Wait message** (PR #6, `21d6201`): "waiting for the model" only when a task really waits.
+  - **History** (PR #7 `c0543e7`, terminal app `44153b3`, PR #10 `cfcf521`): archive, restore, delete and rename for chats and tasks, in the GUI and the terminal app; history schema v6.
+  - **Build telemetry off** (PR #8, `7604552`): Next.js usage data off for every UI build and dev run.
+  - **Window follows its core** (PR #11, `62c02e4`): windows close after Quit and say so after a crash.
+  - **Faster task list, Windows lock race** (PR #12, `c626c04`): the list shows at once when Ollama is off; local model timings recorded in [RESOURCE_MANAGEMENT.md](RESOURCE_MANAGEMENT.md).
+  - Evidence: Windows 493 passed/4 skipped (rc 0); Kali 495 passed/1 skipped (rc 0) at `62c02e4`; GUI and terminal app tried live on both.
+- **Open:** native Linux window (system PyGObject/GTK WebKit2, owner); SIGILL at exit on non-AVX CPUs (not reproducible); kept worktrees of never-merged tasks; legacy code and stale `requirements.txt`/`omni.spec` (audit 8–10, owner); editing or resuming a past task (product decision); R3 installer and Tauri spike (owner approvals).
+- **Next:** R4 slice A, isolated tasks and workflows in the desktop app (plan waiting for owner approval).
+
+## R1 next (2026-12-11, superseded by the section above)
 - **Done and verified (Bible R0):**
   - `omni-tui` merged (PR #1, `ccfa4e7`): Textual TUI phases 0–6b, worktree isolation, workflows, audit fixes 1–4, Kali fixes.
   - Open-items cleanup merged (PR #2, `34ad1e3`): worktree removed after merge (audit finding 7), isolated approval wording, AVX2-aware model advice, Linux GTK build warning.
