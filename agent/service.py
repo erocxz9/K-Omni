@@ -309,7 +309,7 @@ class SessionManager:
     def _warn_low_memory(self, s: Session, model: str) -> None:
         try:
             from agent import gpu, ollama_admin
-            size = next((m["size_bytes"] for m in ollama_admin.list_models() if m["name"] == model), 0)
+            size = next((m["size_bytes"] for m in ollama_admin.list_models(timeout=0.5) if m["name"] == model), 0)
             advice = gpu.memory_advice(size, gpu.detect_memory())
             if advice:
                 s.push("warn", advice)

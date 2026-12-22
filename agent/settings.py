@@ -39,13 +39,28 @@ class Settings:
     companion_enabled: bool = False  # read-only status companion (OMNI-V06-COMP-02); off by default
 
 
+def is_within(child: Path, parent: Path) -> bool:
+    """True if resolved `child` is `parent` or inside it, comparing names the way this OS does (Windows ignores case)."""
+    c, p = os.path.normcase(str(child)), os.path.normcase(str(parent))
+    return c == p or c.startswith(p.rstrip("\\/") + os.sep)
+
+
 def validate_workspace(path: str) -> Path:
-    """A project folder must exist, be a directory and not be a drive/filesystem root or the home folder."""
+    """A project folder must exist, be a directory and not be a drive/filesystem root, the home folder, or a folder
+    holding or inside OMNI's own settings folder (file tools could then rewrite settings.json, omni.db or
+    locks/core.key). The one exception is a task's own copy, worktrees/<id>."""
     p = Path(path).expanduser().resolve()
     if not p.is_dir():
         raise ValueError(f"folder does not exist: {p}")
     if p == Path(p.anchor) or p == Path.home().resolve():
         raise ValueError("choose a project folder, not a drive root or your whole home folder")
+    cfg = config_dir().expanduser().resolve()
+    if is_within(cfg, p):
+        raise ValueError(f"choose a project folder that does not contain OMNI's own settings folder ({cfg})")
+    if is_within(p, cfg):
+        from agent.worktrees import owns
+        if not owns(p):
+            raise ValueError(f"choose a project folder outside OMNI's own settings folder ({cfg})")
     return p
 
 
@@ -95,6 +110,11 @@ def load() -> Settings:
         return Settings()
     known = {f.name for f in fields(Settings)}
     s = Settings(**{k: v for k, v in raw.items() if k in known})
+    try:
+        return validate(s)
+    except ValueError:
+        pass
+    s.workspace = ""   # a folder refused now (moved, or newly disallowed) must not wipe the other settings
     try:
         return validate(s)
     except ValueError:

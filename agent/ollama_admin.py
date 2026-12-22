@@ -31,8 +31,8 @@ def health() -> dict[str, Any]:
         return {"ok": False, "base_url": os.environ.get("OLLAMA_API_BASE", DEFAULT_BASE), "error": f"Ollama is not reachable: {exc}"}
 
 
-def list_models() -> list[dict[str, Any]]:
-    data = _get("/api/tags")
+def list_models(timeout: float = 5) -> list[dict[str, Any]]:
+    data = _get("/api/tags", timeout)
     out = []
     for m in data.get("models", []):
         d = m.get("details", {}) or {}

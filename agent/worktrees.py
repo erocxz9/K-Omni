@@ -7,14 +7,21 @@ is never committed, and nor is anything else the task did not edit itself (test 
 """
 from __future__ import annotations
 
+import functools
+import os
+import re
 import subprocess
 from pathlib import Path
 
 from agent.settings import config_dir
 
 
+MIN_GIT = (2, 17)   # git worktree remove
+
+
 def _git(cwd: Path | str, *args: str, check: bool = True) -> str:
-    p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, shell=False, timeout=60)
+    p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, shell=False, timeout=60,
+                       encoding="utf-8", errors="replace", env={**os.environ, "LC_ALL": "C"})   # messages are parsed
     if check and p.returncode:
         raise RuntimeError(f"git {args[0]} failed: {(p.stderr or p.stdout).strip()[:300]}")
     return p.stdout
@@ -24,8 +31,26 @@ def root() -> Path:
     return config_dir() / "worktrees"
 
 
+def parse_git_version(text: str) -> tuple[int, int]:
+    m = re.search(r"(\d+)\.(\d+)", text)
+    if not m:
+        raise ValueError(f"could not read the git version from {text.strip()[:60]!r}")
+    return int(m.group(1)), int(m.group(2))
+
+
+@functools.cache
+def git_version() -> tuple[int, int]:
+    try:
+        return parse_git_version(_git(".", "--version"))
+    except (OSError, RuntimeError) as exc:   # not installed or not runnable
+        raise ValueError(f"isolated tasks need git {MIN_GIT[0]}.{MIN_GIT[1]} or newer, and git could not be run ({exc})") from exc
+
+
 def create(repo: str | Path, sid: str) -> Path:
     """New worktree for task `sid` at the repo's current commit. The repo must be a git repo with a commit."""
+    if git_version() < MIN_GIT:
+        raise ValueError(f"isolated tasks need git {MIN_GIT[0]}.{MIN_GIT[1]} or newer; this computer has "
+                         f"{'.'.join(map(str, git_version()))}")
     top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
     _git(top, "rev-parse", "--verify", "HEAD")   # an empty repo has nothing to branch from
     path = root() / sid
@@ -60,7 +85,7 @@ def status(wt: str | Path, edited: list[str]) -> dict:
     _git(wt, "read-tree", base)   # start from where the task began, so anything it committed itself is left out
     if edited:
         _git(wt, "add", "-A", "--", *edited)
-    files = [f for f in _git(wt, "diff", "--cached", "--name-only", base).splitlines() if f]
+    files = [f for f in _git(wt, "diff", "--cached", "--name-only", "-z", base).split("\0") if f]   # -z: names as-is
     return {"branch": _branch(wt), "path": str(wt), "repo": str(repo_of(wt)), "files": files,
             "diff": _git(wt, "diff", "--cached", base)}
 

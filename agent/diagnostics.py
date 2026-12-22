@@ -41,7 +41,9 @@ def report(manager, active_model: str | None = None) -> dict[str, Any]:
                    "detail": "set and found" if ws and ws.is_dir() else ("not found" if ws else "not set")})
     from agent import worktrees
     root = worktrees.root()
-    kept = sorted(p.name for p in root.iterdir() if worktrees.owns(p)) if root.is_dir() else []
+    from agent.store import UNFINISHED
+    running = {sid for sid, x in list(manager.sessions.items()) if x.status in UNFINISHED}
+    kept = sorted(p.name for p in root.iterdir() if p.name not in running and worktrees.owns(p)) if root.is_dir() else []
     checks.append({"name": "task copies", "status": "warn" if kept else "ok",
                    "detail": f"{len(kept)} kept, never merged or discarded: {', '.join(kept[:5])}"
                    if kept else "none kept"})

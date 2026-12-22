@@ -11,10 +11,26 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from agent.commands import changes_git, parse_command
-from core.workspace.jail import resolve_inside
+
+def resolve_inside(path: str | Path, root: Path) -> Path:
+    """Resolve path (absolute or relative to root); raise ValueError if it leaves root (symlinks and '..' followed)."""
+    base = root.resolve()
+    candidate = Path(path)
+    target = (candidate if candidate.is_absolute() else base / candidate).resolve()
+    if target != base and base not in target.parents:
+        raise ValueError(f"Path '{path}' escapes workspace '{base}'")
+    return target
+
 
 IGNORED_DIRS = {".git", ".omni", "__pycache__", "node_modules", ".venv", "venv", ".pytest_cache", "dist", "build"}
 PROTECTED_DIRS = {".git", ".omni"}
+
+
+def _protected_name(part: str) -> bool:
+    name = part.casefold()
+    if os.name == "nt":   # Windows drops trailing dots and spaces and reads "name:stream" as the folder "name"
+        name = name.split(":", 1)[0].rstrip(". ")
+    return name in PROTECTED_DIRS
 MAX_READ_BYTES = 200_000
 MAX_WRITE_BYTES = 500_000
 MAX_OUTPUT = 4000
@@ -128,9 +144,14 @@ class Toolbox:
         return path.relative_to(self.root).as_posix() if path != self.root else "."
 
     def _check_writable(self, path: Path, verb: str = "modified") -> None:
-        rel_parts = path.relative_to(self.root).parts
-        if rel_parts and rel_parts[0] in PROTECTED_DIRS:
-            raise ValueError(f"'{rel_parts[0]}' is protected and cannot be {verb}")
+        # any depth (nested repositories have hooks too), compared the way the OS reads the name
+        hit = next((p for p in path.relative_to(self.root).parts if _protected_name(p)), None)
+        if hit:
+            raise ValueError(f"'{hit}' is protected and cannot be {verb}")
+        from agent.settings import config_dir, is_within
+        cfg = config_dir().expanduser().resolve()
+        if is_within(path, cfg) and not is_within(self.root, cfg):   # task copies live beneath the config folder
+            raise ValueError(f"OMNI's own settings folder is protected and cannot be {verb}")
 
     def _walk(self, base: Path, pattern: str) -> Iterator[Path]:
         norm = pattern.replace("\\", "/")

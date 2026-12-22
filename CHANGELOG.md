@@ -21,7 +21,12 @@
 - A merge blocked by an untracked file in your folder now names the file instead of saying "conflicts"; other merge failures show git's reason.
 - `omni-agent` no longer accepts shortened options: `--mode readonly` used to be read as `--model readonly`, leaving read-only mode off.
 - The terminal app's diagnostics show the model in use, not the saved one; diagnostics list kept task copies.
-- Isolated tasks no longer need git 2.31 or newer.
+- Isolated tasks no longer need git 2.31 or newer, and are refused with a clear message on git older than 2.17.
+- File tools refuse `.git` and `.omni` at any depth and in any letter case: a nested repository's hooks and `.OMNI` on Windows could be written. On Windows, `.omni.`, `.omni ` and `.omni::$INDEX_ALLOCATION` are refused too.
+- A project folder that is, contains or lies inside OMNI's own settings folder (for example `~/.config`, `AppData\Roaming` or `OMNI\locks`; a task's own copy is still allowed) is refused: a task could rewrite OMNI's settings (provider, remote access), database or attach key with ordinary file tools. A saved project folder that is now refused is cleared on load; the other settings are kept.
+- Clear messages when git is missing or its version cannot be read.
+- The review lists non-ASCII file names as they are; OMNI's git messages are read in English whatever the system language.
+- Diagnostics no longer count a running task's copy as kept; the memory warning waits at most 0.5 s for Ollama (a refused connection cost about 2 s per task on Windows).
 - Opening a second OMNI app no longer marks the first one's running tasks as interrupted.
 - `grep` and `list_files` no longer follow symlinks out of the project folder; `read_file` and `grep` refuse `.git/` and `.omni/`.
 - The core can no longer crash when a task is added while it checks the task list, or on a Windows lock-file race when a task ends.
