@@ -30,18 +30,7 @@ OMNI is a local-first AI development workbench and model-lifecycle platform. Kee
 | Open-items cleanup | PR #2 merged as `34ad1e3`: worktree removed after merge (audit finding 7), isolated-task approval wording, AVX2-aware model advice, Linux GTK build warning. Windows 450 passed/2 skipped; Kali 451 passed/1 skipped; CI green. | CI-verified |
 | Still open | Real GTK window in the Linux bundle (needs a system PyGObject build, owner approval); SIGILL at exit on non-AVX CPUs (not reproducible now that the VM has AVX2); worktrees of stopped, never-merged tasks are kept; audit findings 5, 6, 8–12. | Open |
 
-R0 (evidence refresh and stabilization) is complete apart from the open items above.
-
-### Verified update (22 Dec 2026)
-| Item | Evidence | Label |
-|---|---|---|
-| R1 shared contracts | PR #3 merged as `4e71445`: envelope and state list in the core, cross-client contract tests. | CI-verified |
-| R3 slice A | PR #4 (`9a3f85d`) and PR #11 (`62c02e4`): background core, attach, idle stop, Quit, window follows its core. Live on Windows. | CI-verified, live-tested |
-| Audit fixes and history | PRs #5–#10 and #12 (`c4952f3`..`c626c04`): see `CHANGELOG.md` Unreleased. | CI-verified |
-| Same-SHA tests | Windows 493 passed/4 skipped; Kali 495 passed/1 skipped at `62c02e4`. | Test-verified |
-| Still open | Native Linux window (owner), SIGILL on non-AVX (not reproducible), kept worktrees, audit 8–10 (owner), R3 installer and Tauri (owner). | Open |
-
-Next: R4 slice A (isolated tasks and workflows in the desktop app), waiting for owner approval.
+R0 (evidence refresh and stabilization) is complete apart from the open items above. The next milestone is R1.
 
 ## Current next priorities
 1. ~~Refresh branch/HEAD/dirty/worktree/upstream/ancestry.~~ Done (11 Dec 2026).
@@ -92,10 +81,10 @@ Event envelope (Bible §7.2): `event_id`, `task_id`, `session_id`, `sequence`, `
 | Milestone | Scope | Exit gate | Priority |
 |---|---|---|---|
 | R0 Evidence refresh and stabilization | Reconcile ancestry; review audit fixes; same-SHA Windows/Kali tests; Linux packaging and TUI P1s. | Baseline dossier; fixed/partial/open matrix. | P0 — done 11 Dec 2026 (open items above) |
-| R1 Shared core/interface contracts | Document and test session/task/approval/event/IPC contracts; confirm TUI and CLI use canonical services; decide persistence/reconnect. | Contract tests; cross-client state tests; no duplicate authority. | P0 — done 11 Dec 2026 (PR #3) |
+| R1 Shared core/interface contracts | Document and test session/task/approval/event/IPC contracts; confirm TUI and CLI use canonical services; decide persistence/reconnect. | Contract tests; cross-client state tests; no duplicate authority. | P0 — next |
 | R2 Two-node worker slice | Health → private channel → authenticated dispatch → scoped job → progress → cancellation → signed result → recovery. | One reproducible Kali job from the laptop control plane; full audit trail. | P1 |
-| R3 Native desktop shell | Compatibility audit; Tauri spike; managed Python core; app lifecycle; approvals/review; packaging prototype. | Installed launch with no manual browser/server; reconnect after UI restart. | P1 — in progress: slice A (background core, attach, reconnect, idle stop/Quit, readiness screen, window follows its core) merged (PR #4, #11; D-047); installer and Tauri spike not started (owner approvals) |
-| R4 Desktop/TUI core parity | Worktrees/workflows/worker/registry/diagnostics through shared services. | Acceptance suite against both interfaces. | P1 — next: slice A (isolated tasks and workflows in the desktop app) proposed |
+| R3 Native desktop shell | Compatibility audit; Tauri spike; managed Python core; app lifecycle; approvals/review; packaging prototype. | Installed launch with no manual browser/server; reconnect after UI restart. | P1 — in progress: slice A (background core, attach, reconnect, idle stop/Quit, readiness screen) built and tested on Windows (D-047); installer and Tauri spike not started |
+| R4 Desktop/TUI core parity | Worktrees/workflows/worker/registry/diagnostics through shared services. | Acceptance suite against both interfaces. | P1 |
 | R5 Companion alpha | In-window 3D avatar synced to session/task state. | Avatar cannot trigger tools; low resource use. | P2 |
 | R6 Local voice alpha | Local STT/TTS; push-to-talk; editable transcript; approval association. | Offline end to end; explicit dispatch. | P2 |
 | R7 Foundry foundation | Discovery/import; hash/licence/provenance; registry; hardware profiler. | Model installed, verified and safely selected. | P1/P2 |
