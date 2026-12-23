@@ -1,5 +1,35 @@
 # Task state
 
+## Repository consolidation (2026-12-23, owner approved; local `main`, not pushed)
+- **One repository, one worktree.** `main` is the integration branch. `hygiene-1` is merged into it and kept only as the branch for the pull request; every other local branch was already in `main` and was deleted. Dropped stashes are kept as `refs/archive/2026-12-23/*`.
+- **Commits:** `38effb2` containment, `e6d072e` audit 1-3, `eb2dff9` audit 4-9, `2769ea6` Linux permissions, `20e7e07` CI, `70cb489` legacy and dependencies, `185921d` docs, merge `c6b714d`. The full Windows suite passed on each of the first six and on the merge.
+- **Merged `main`, Windows:** 755 passed/30 skipped (25 of them need Linux), package built, packaged app 23 of 23 live checks, CLI, UI type check, real Anthropic SDK against a local server 2 of 2.
+- **Merged `main`, Kali (`f0bc1f3`):** 769 passed/16 skipped, UI type check, package built, CLI, desktop app in browser mode, packaged app 27 of 27 live checks (`qwen3.5:4b`), `git fsck` clean. The one clone there is on `main` with a clean tree; its earlier uncommitted files were all already in history. The old test folders are kept for audit in one labelled folder outside the repository (owner decision).
+- **Folder tidy:** dated reports are in `docs/history/` with an index in [README.md](README.md); unused `workspace/` and a duplicate skill guide removed. Old builds and the legacy modules' leftover data moved out of the project folder to the owner's archive.
+- **Pull requests:** #14 (this work) is open; the 13 earlier ones are merged. Their listed follow-ups are done except the native Linux window, the SIGILL at exit (not reproducible), and seeing the crash message of a killed core by eye.
+- **CI:** runs on #14.
+- **Next (owner direction, plan waiting for approval):** isolated tasks and commands back on, and the native desktop application (R3).
+- **Still open:** A1-A6 are switched off, not fixed; approval ownership (finding 5); no OS sandbox.
+
+
+## Containment (2026-12-22, owner approved; merged locally 2026-12-23)
+- **Done:** commands, tests, git and isolated tasks are off (`agent/containment.py`, D-048); environment allowlist; project folder re-checked for queued and running tasks. Windows: 654 passed/6 skipped; Kali: 646 passed/14 skipped on identical content. CI not run.
+- **Audit findings 1-12 and three containment texts (owner approved, merged locally 2026-12-23):**
+  - 1-3: remote endpoint check, stoppable searches, damaged history (`tests/test_audit_1_to_3.py`).
+  - 4-9: audit entry size, settings file, tool-call limit, Claude client, backups, chat retries (`tests/test_audit_4_to_9.py`).
+  - 10-12: release workflow, legacy code removed (D-049), dependencies (`tests/test_product_boundary.py`).
+  - Results on identical content: Windows 751 passed/8 skipped, Kali 743 passed/16 skipped (Python 3.12). Live runs with a local model from source and from the packaged app on both systems: 23 of 23 checks each. On Kali that needs a 4B model (`qwen3.5:4b`); `qwen3:1.7b` did not finish the coding task in 280 s (21 of 23). The Claude client was tested with the real SDK against a local server, not against the Claude API.
+  - **Linux file permissions fixed (23 Dec, owner approved):** files OMNI edited or created became 0600. Now an edited file keeps its permissions and a new one follows the umask; settings and undo copies stay 0600 (`_atomic_write` in `agent/tools.py`, `tests/test_file_permissions.py`). With it: Windows 755 passed/30 skipped, Kali 769 passed/16 skipped, packaged app on Kali 27 of 27 live checks. CI not run.
+  - **Not done:** CI (needs a push), a real remote provider, a release, Python 3.11.
+- **Waiting for the owner:** the architecture proposal: trusted integration (private control repository), the sandbox (AppContainer, bubblewrap), and approval ownership. Each part of containment is lifted only when its replacement passes its tests on Windows, Kali and CI.
+
+## Hygiene before R4 (2026-12-22, owner chose "hygiene first"; branch `hygiene-1`)
+- **Done (on the branch):** `requirements.txt` regenerated from `uv.lock` (audit 9); `omni.spec` was already untracked and git-ignored (audit 10, nothing to do); task list marks kept own copies (`kept_copy`), terminal app lists show `[copy kept]` before the title (a review found a mark at the end was cut off); flaky undo test waits up to 30 s. PR #13 (docs) merged as `4052851`.
+- **Phase 0 (execution directive), same branch:** baseline report written (owner copy). **Critical fix:** git through `run_command` could stage and commit in Auto mode, and a merge then carried OMNI's undo backups and unreviewed files into the user's folder. Now git changes are asked even in Auto mode, refused in managed worktrees at the execution boundary, and a merge carries only the tool-edited files (`tests/test_git_shell_safety.py`, 41 tests). The undo test's failures traced to a ~2 s refused connection to Ollama at each task start on Windows plus a 4 s wait. Also fixed: CLI option prefixes, diagnostics model, kept copies in diagnostics, merge messages, git < 2.31. Committed locally as `39902b3`, not pushed.
+- **Small fixes from the security plan (22 Dec, same branch, second commit, not pushed; Windows 609 passed/6 skipped, Kali 602 passed/13 skipped):** protected folders at any depth and case, `-z` file names, git ≥ 2.17 check, `LC_ALL=C` for OMNI's git, jail moved into `agent/`, 0.5 s memory-warning timeout, diagnostics ignore running copies (`tests/test_security_small_fixes.py`). Python 3.11 vs 3.12 left for the owner. Then findings 4 and 6 of the second audit (project folder containing OMNI's config folder, later extended to folders inside it such as `locks`; Windows name aliases like `.omni./x`) and clearer git-version errors (`tests/test_workspace_config_protection.py`). Approval ownership (finding 5) stopped: cannot be made safe in the current architecture; owner decision needed. Trusted integration, clone per task and approval binding await architecture approval.
+- **Waiting for the owner:** delete merged remote branches and Kali leftovers; the D-037 legacy delete is done (D-049).
+- **Next:** R4 slice A (plan waiting for approval).
+
 ## R3 slice A done; R4 slice A proposed (2026-12-22, `main` at `c626c04`)
 - **Done and verified since R0** (all merged into `main` with CI green on Ubuntu and Windows):
   - **R1 shared contracts** (PR #3, `4e71445`): one event envelope and one task state list in the core, cross-client tests ([CONTRACTS.md](CONTRACTS.md)).
@@ -30,7 +60,7 @@
   - Verifier in the TUI.
   - Ctrl+C cancels the model request.
   - Executable launchers.
-  - Evidence: 340 passed and 1 skipped on Windows at `d30a0de`; live Kali run passed (see [ACTIVITY_2026-12-10.md](ACTIVITY_2026-12-10.md)).
+  - Evidence: 340 passed and 1 skipped on Windows at `d30a0de`; live Kali run passed (see [ACTIVITY_2026-12-10.md](history/ACTIVITY_2026-12-10.md)).
 - **Kali VM:**
   - CPU=host with AVX2; Ollama has `bonsai4b`, `bonsai8b`, `qwen2.5-coder:1.5b` and `qwen3:1.7b`.
   - herdr 0.9.5 and llama.cpp b13132 installed (D-042).
@@ -167,17 +197,17 @@ Then run, in this order:
 
 ## SEC-01: source-run API auth (2026-12-05, branch `sec-01-source-run-auth`, `af5cb0d`)
 - The source run serves only the token-protected agent API (`agent/app.py`); the older `dashboard.app` routes are no longer served by it. Auth fails closed (no token configured → 503).
-- Report: `docs/SECURITY_REMEDIATION_REPORT.md`.
+- Report: `docs/history/SECURITY_REMEDIATION_REPORT.md`.
 
 ## SEC-02 (R-1): UI proxy sessions (2026-12-05, branch `sec-02-proxy-session`, `7442199`)
 - Single-use launch code → HttpOnly, SameSite=Strict session cookie; writes need `X-OMNI-Request: 1`; proxies check the exact host:port. Local programs can no longer borrow the backend token through the UI.
-- Report: `docs/SEC02_PROXY_SECURITY_REPORT.md`.
+- Report: `docs/history/SEC02_PROXY_SECURITY_REPORT.md`.
 
 ## D-038 and audit fixes 1–2 (2026-12-05, branch `d038-approval-safeguards`, `daf3a50`)
 - The model is lent out while a task waits for approval, guarded by file pre-image binding, single-use approval ids and a per-folder write lease (parent/child folders included). Still one model call at a time.
 - Audit fix 1: a failed `op_started` journal save blocks the action. Audit fix 2: Undo keeps files changed after the task and reports them.
 - **Checks:** full suite 252 passed, 1 skipped, three runs in a row (real Python on PATH); live source-run check passed. Not re-run after the commit.
-- Report: `docs/D038_APPROVAL_SAFEGUARDS_REPORT.md`. Record and retrospective: `docs/PROJECT_RECORD_AND_RETROSPECTIVE.md`.
+- Report: `docs/history/D038_APPROVAL_SAFEGUARDS_REPORT.md`. Record and retrospective: `docs/history/PROJECT_RECORD_AND_RETROSPECTIVE.md`.
 
 ## Owner decision (2026-12-06)
 - **Pi is not used** (D-039). Claude Code does the work directly. The Pi role in `OMNI_MASTER_EXECUTION_BLUEPRINT.md` is superseded but that file is not edited.
@@ -210,4 +240,4 @@ Then run, in this order:
 - `key_env` is the environment variable's name only. The endpoint never reads a key value.
 - Tests: `tests/test_dir02_registry_api.py`.
 
-- **Review status:** Claude reports 77 focused tests passing; OMNI-DIR-02 is paused awaiting independent Codex review. See [next-phase delivery plan](NEXT_PHASES_2026-12-06.md).
+- **Review status:** Claude reports 77 focused tests passing; OMNI-DIR-02 is paused awaiting independent Codex review. See [next-phase delivery plan](history/NEXT_PHASES_2026-12-06.md).

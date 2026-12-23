@@ -200,6 +200,7 @@ def test_a_task_in_another_folder_runs_while_the_first_waits(mgr, tmp_path) -> N
 
 
 # ------------------------------------------------------------------ (3) per-folder write lease
+@pytest.mark.usefixtures("uncontained")
 def test_a_second_writing_task_in_the_same_folder_waits_for_the_first(mgr, tmp_path) -> None:
     folder = tmp_path / "p"
     a = mgr.start("write a.py", _settings(folder))

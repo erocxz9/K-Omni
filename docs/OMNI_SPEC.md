@@ -241,7 +241,7 @@ Steering from feedback (LM-05) and the evaluation gate (LM-08) apply on top of a
 ### 5.6 Security
 | ID | Requirement | Status |
 |---|---|---|
-| SR-01 | All agent and MCP file access is jailed to the chosen folder (`core/workspace/jail.py`); drive roots and the home folder are refused as project folders | ✅ |
+| SR-01 | All agent and MCP file access is jailed to the chosen folder (`resolve_inside` in `agent/tools.py`); drive roots and the home folder are refused as project folders | ✅ |
 | SR-02 | Commands never run through a shell; chaining, pipes and redirects are rejected | ✅ |
 | SR-03 | Denied in Read-only, Ask and Auto modes: shells, deletion, network tools, package installs/fetches, `git push/reset/clean/rebase/remote/config/gc` (lifted only in Full access, SR-12) | ✅ |
 | SR-04 | Language test runners are allowed only in their network-free forms (FR-13); builds need approval | ✅ |
@@ -394,7 +394,7 @@ cannot fit in 4 GB VRAM).
 `GET|POST /sessions` · `GET /sessions/{id}` · `GET /sessions/{id}/events?after=N` (SSE) · `POST /sessions/{id}/approval {yes|no|always}` ·
 `POST /sessions/{id}/stop` · `POST /sessions/{id}/undo`. Event kinds: info, assistant, tool_call, tool_result, approval, approval_result, warn, error, final, end.
 
-**Other modules (legacy, kept).** `core/gateway` (LiteLLM roles) · `core/orchestrator` (LangGraph Docker-tool pipeline, plan/approve/SSE API, self-builder) ·
+**Other modules (removed 22 Dec 2026, D-049; listed for history).** `core/gateway` (LiteLLM roles) · `core/orchestrator` (LangGraph Docker-tool pipeline, plan/approve/SSE API, self-builder) ·
 `mcp_servers/` filesystem, kali_shell (restricted), git_ops, desktop_ops · `learning/` traces, DPO distiller, RLHF bundle, promotion checks ·
 `evolution/registry` model store and DeploymentGate.
 
@@ -487,7 +487,7 @@ free, Ollama returned "memory layout cannot be allocated". 155 passed, 1 skipped
   - 340 passed, 1 skipped (Windows, `d30a0de`).
   - Kali: `qwen2.5-coder:1.5b` fixed `calc.py`, with tests checked: done in 228 s.
   - Bonsai 1-bit benchmarks: 4B writes 6.1 tokens/s, 8B writes 4.1 tokens/s.
-  - Details in [ACTIVITY_2026-12-10.md](ACTIVITY_2026-12-10.md).
+  - Details in [ACTIVITY_2026-12-10.md](history/ACTIVITY_2026-12-10.md).
 - **Worktrees and the workflow engine:** ⬜ Proposed (`WORKFLOW_ENGINE.md`).
 
 **Not verified.** Remote providers with real keys. Linux/WSL2 on a real machine (the Linux package is built in CI but not run on a desktop). The exe is not code-signed, so Windows SmartScreen warns on first run. Packaged app on a clean machine.
@@ -500,8 +500,8 @@ The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 
 ## 8. Development plan
 ### 8.1 Next step
-**2026-12-05:** the owner's Master Product Requirements v1.0 was audited ([AUDIT_2026-12-05.md](AUDIT_2026-12-05.md)). Proposed next milestone v0.5a Foundations; awaiting decisions B1–B3 ([TASK_STATE.md](TASK_STATE.md)).
-Review of v0.3.4 (limitations, frontier comparison, enhancements E1–E12, release plan v0.4–v0.7, SDLC verification): [REVIEW_2026-12-05.md](REVIEW_2026-12-05.md). Proposed next release v0.4 = E1, E2, E3, E7, E10, awaiting owner approval.
+**2026-12-05:** the owner's Master Product Requirements v1.0 was audited ([AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md)). Proposed next milestone v0.5a Foundations; awaiting decisions B1–B3 ([TASK_STATE.md](TASK_STATE.md)).
+Review of v0.3.4 (limitations, frontier comparison, enhancements E1–E12, release plan v0.4–v0.7, SDLC verification): [REVIEW_2026-12-05.md](history/REVIEW_2026-12-05.md). Proposed next release v0.4 = E1, E2, E3, E7, E10, awaiting owner approval.
 **Waiting on the owner:** approve Phase 2 (+ Phase 3 outline) and pull `qwen3.5:4b` (and `qwen3.5:2b`). Then start **step 2.1**.
 
 ### 8.2 Phase 2 — Model Behaviour & Neural Controls, Accuracy Dashboard, Learning Methods (status: drafted, awaiting approval)

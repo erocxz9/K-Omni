@@ -115,8 +115,8 @@ class CoreBackend:
         return self._models or [self.model]
 
     def settings(self):
-        from agent.settings import Settings
-        return Settings(model=self.model, workspace=self.workspace, mode=self.mode, num_ctx=self.num_ctx,
+        from agent.settings import Settings, load
+        return Settings(allow_remote=load().allow_remote, model=self.model, workspace=self.workspace, mode=self.mode, num_ctx=self.num_ctx,
                         max_steps=self.max_steps, provider=self.provider, base_url=self.base_url,
                         tool_mode=self.tool_mode)
 
@@ -156,7 +156,8 @@ class CoreBackend:
 
     def sessions(self, limit: int = 50) -> list[dict]:
         """Past and current tasks and saved chats, newest first (same history database as the GUI)."""
-        items = [{"kind": "task", "id": r["id"], "title": r.get("title") or r["task"], "status": r["status"], "created": r["created"]}
+        items = [{"kind": "task", "id": r["id"], "status": r["status"], "created": r["created"],
+                  "title": ("[copy kept] " if r.get("kept_copy") else "") + (r.get("title") or r["task"])}   # first: lists cut titles at 40
                  for r in self.manager.listing(limit)]
         st = self.manager.store
         if st is not None:
@@ -259,7 +260,7 @@ class CoreBackend:
 
     def diagnostics(self) -> dict:
         from agent.diagnostics import report
-        return report(self.manager)
+        return report(self.manager, active_model=self.model)
 
     def registry(self) -> list[dict]:
         from dataclasses import asdict

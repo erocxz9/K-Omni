@@ -83,9 +83,16 @@ class _FakeSDK:
         self.responses, self.calls = responses, []
         self.messages = self
 
-    def create(self, **kw):
+    def stream(self, **kw):
         self.calls.append(kw)
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+
+        class Stream:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def __iter__(self): return iter(())
+            def get_final_message(self): return response
+        return Stream()
 
 
 def _resp(content, stop="end_turn"):

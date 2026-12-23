@@ -72,6 +72,51 @@ def audit_hash(prev: str, time_: float, session_id: str, kind: str, tool: str, d
     return hashlib.sha256((prev + "\n" + body).encode("utf-8")).hexdigest()
 
 
+# Audit details: text up to TEXT_LIMIT characters is kept whole (every normal command and path). Longer text keeps its
+# start, its length and its SHA-256, so an entry still proves exactly what was requested; the full text is in the task's
+# own events. An entry never exceeds DETAIL_LIMIT characters.
+TEXT_LIMIT, DETAIL_LIMIT, KEEP = 2000, 16_000, 500
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
+
+
+def _shorten(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _shorten(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_shorten(v) for v in value]
+    if isinstance(value, str):
+        if len(value) > TEXT_LIMIT:
+            value = f"{value[:KEEP]}… [shortened: {len(value)} characters in all, SHA-256 {_digest(value)}]"
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    return value
+
+
+def audit_detail(detail: dict | None) -> str:
+    """The detail as valid JSON of limited size. Never fails: an entry that cannot be stored as it is says so."""
+    try:
+        text = json.dumps(_shorten(detail or {}), default=str, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):   # not plain data, or it contains itself
+        text = None
+    if text is None or len(text) > DETAIL_LIMIT:
+        whole = text if text is not None else repr(detail)
+        start = whole[:TEXT_LIMIT].encode("utf-8", "backslashreplace").decode("utf-8")
+        text = json.dumps({"incomplete": True, "characters": len(whole), "sha256": _digest(whole), "text": start})
+    return text
+
+
+def read_detail(text: str | None) -> dict[str, Any]:
+    """Older versions cut details at 2,000 characters, which left broken JSON: such entries are shown as text."""
+    try:
+        detail = json.loads(text or "{}")
+        json.dumps(detail, ensure_ascii=False, allow_nan=False).encode("utf-8")   # what the API will have to do
+        return detail
+    except (ValueError, RecursionError):
+        return {"incomplete": True, "text": text}
+
+
 def _migrate_conversations(db: sqlite3.Connection) -> None:
     """v4: chat conversations and their messages; tasks can link to the chat they came from (OMNI-CHAT-003/004)."""
     db.execute("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, title TEXT, created REAL, updated REAL, "
@@ -163,6 +208,13 @@ class Store:
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self.backup_path: Path | None = None
+        try:
+            problem = self._db.execute("PRAGMA quick_check(1)").fetchone()[0]
+            if problem != "ok":
+                raise sqlite3.DatabaseError(problem)
+        except sqlite3.Error:
+            self._db.close()   # leave the file as it is, and free
+            raise
         self._migrate()
 
     def schema_version(self) -> int:
@@ -318,7 +370,7 @@ class Store:
 
     # ---- audit log (append-only; OMNI-SEC-010)
     def audit(self, session_id: str, kind: str, tool: str = "", decision: str = "", detail: dict | None = None) -> None:
-        now, detail_json = time.time(), json.dumps(detail or {}, default=str)[:2000]
+        now, detail_json = time.time(), audit_detail(detail)
         with self._lock:  # read the chain head and append in one step, also across processes sharing this file:
             # BEGIN IMMEDIATE takes SQLite's write lock before the read (waits up to the connection's busy timeout)
             self._db.commit()   # end any implicit transaction left open on this connection
@@ -355,7 +407,7 @@ class Store:
         else:
             rows = self._all("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))
         for r in rows:
-            r["detail"] = json.loads(r.pop("detail_json") or "{}")
+            r["detail"] = read_detail(r.pop("detail_json"))
         return rows
 
     def close(self) -> None:

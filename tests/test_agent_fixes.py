@@ -1,4 +1,5 @@
 """Fixes from the qwen3:4b baseline: step cap, thinking switch, timeout retry, test verification before 'done'."""
+import pytest
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -91,7 +92,7 @@ def test_unparsable_tool_call_from_ollama_is_retried_not_fatal(tmp_path: Path) -
     from agent.llm import LLMBadOutput
     body = b'{"error":"XML syntax error on line 5: element <function> closed by </parameter>"}'
     err = urllib.error.HTTPError("http://x/api/chat", 500, "Internal Server Error", {}, io.BytesIO(body))
-    with patch("urllib.request.urlopen", side_effect=err):
+    with patch("agent.llm.open_url", side_effect=err):
         try:
             OllamaClient(model="m").chat([{"role": "user", "content": "x"}], [])
             raise AssertionError("expected LLMBadOutput")
@@ -106,6 +107,7 @@ def test_unparsable_tool_call_from_ollama_is_retried_not_fatal(tmp_path: Path) -
     assert Agent(llm, Toolbox(tmp_path), mode="auto").run("t").status == "done"
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_repeating_a_passing_test_run_is_told_to_finish(tmp_path: Path) -> None:
     # Kali live run, qwen3.5:4b: the model re-ran passing tests 6 times before summarising (4 wasted CPU steps)
     (tmp_path / "test_a.py").write_text("def test_a():\n    assert True\n", encoding="utf-8")

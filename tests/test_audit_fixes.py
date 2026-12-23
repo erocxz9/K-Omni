@@ -1,11 +1,12 @@
 """Audit 2026-12-05 findings 1 and 2: the operation journal cannot be skipped in the real app, and Undo never
 overwrites changes made after the task."""
+import time
 from pathlib import Path
 
 from agent import settings as settings_store
 from agent.llm import ChatReply, ToolCall
 from agent.service import SessionManager
-from agent.store import Store
+from agent.store import UNFINISHED, Store
 from agent.tools import Toolbox
 
 
@@ -28,10 +29,9 @@ class Edit:
 
 def _run(m: SessionManager, folder: Path):
     s = m.start("edit a.txt", settings_store.Settings(model="m", workspace=str(folder), mode="auto"))
-    for _ in range(200):
-        if m.get(s.id).status not in ("queued", "running", "waiting"):
-            break
-        __import__("time").sleep(0.02)
+    deadline = time.monotonic() + 30  # the slow Windows CI runner needed more than the old 4 s
+    while m.get(s.id).status in UNFINISHED and time.monotonic() < deadline:
+        time.sleep(0.02)
     return m.get(s.id)
 
 

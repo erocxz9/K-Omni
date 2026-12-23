@@ -5,18 +5,50 @@
 - **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **Settings → Quit OMNI**.
 - **History actions:** archive, restore, delete and rename for chats and tasks, in the desktop app and the terminal app (`/archive`, `/archived`, `/restore`, `/delete`, `/rename`). Delete asks first and the audit log keeps a record.
 - **Event envelope** for clients: `GET /sessions/{id}/events?format=envelope` (R1).
+- **Kept own copies are visible:** the task list marks stopped tasks whose own worktree was never merged or discarded (`kept_copy`); the terminal app's session lists start such a task's title with `[copy kept]`.
 
 ### Changed
+- Running OMNI needs nine fewer packages: `pytest`, `httpx`, `pyyaml` and what they brought along are no longer installed with it. `uv sync` still installs the test tools; `uv sync --no-dev` does not.
 - The window closes after Quit, and shows a message if the core crashes.
 - "Waiting for the model" is shown only when another task really holds the model.
 - The task list appears at once even when Ollama is off.
 - Next.js telemetry is off for every UI build and dev run.
+- `requirements.txt` regenerated from `uv.lock`: only the product's own dependencies (the legacy extras had stayed in it).
+
+### Security
+- **Commands, tests and git are turned off for now** (`agent/containment.py`, no setting turns them back on). A command a task runs could read OMNI's attach key, change your repository and use the network, and git could run programs named in a repository's own config, even in Read-only mode. Tasks can still read, search and edit files. Isolated tasks and their review, merge and discard are off too; existing task copies are kept. Because tests cannot run, a task in a project with tests now ends as "needs review", never "done" (`omni-agent run` then exits with 1). Benchmarks with a real model are refused.
+- A project folder replaced by a link while its task was queued or running is refused; it could lead the file tools into OMNI's own settings folder.
+- Programs OMNI starts no longer inherit its API token or provider keys, and on Windows are never taken from the current folder.
+- **Remote models off now means this computer only:** the server address is checked, not the provider's name. An LM Studio or Ollama address on another computer (also through `OLLAMA_API_BASE`) is refused until "Allow remote models" is on; a saved one is cleared on load. The classic terminal app skipped the check completely, for online providers too. Both terminal apps now follow the saved setting. Requests to a server on this computer no longer go through a system proxy or follow redirects.
+- **Release downloads:** the release workflow uses only actions pinned to a commit, runs read-only except for the publishing step, publishes with GitHub's own CLI, and builds without shared caches.
+- **Removed code:** the earlier modules (`core/`, `dashboard/`, `learning/`, `evolution/`, `mcp_servers/`, `omni_app.py`), including a command server and a git server without today's protections. The app did not use them. The `legacy` extra is gone.
+- **Searches cannot freeze OMNI:** a search pattern from the model could block the whole app for hours. Searches now run in their own process with a 30 s limit, and Stop ends them.
+- **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- On Linux, a file OMNI edits keeps its permissions (an executable script stays executable) and a new file gets the usual ones; both used to become readable by you only.
+- The audit log can be read again after a tool used more than 2,000 characters. Long text is shortened with its length and SHA-256.
+- One wrong value in `settings.json` no longer stops the app or resets the other settings. The file is replaced in one step, the version before is kept, and Diagnostics says what is wrong.
+- When a model asks for more than four tools at once, OMNI runs four and tells it so. Before, the next request to an OpenAI-style service was invalid.
+- Claude: Stop and the time limit end a request at once, and an answer cut off at the length limit is no longer taken as finished. Chat marks cut-off answers from any model.
+- OMNI's undo copies (`.omni/backups`) no longer appear in `git status` or `git add -A`.
+- Sending a chat message again after a failure no longer stores it twice.
+- A damaged history file (`omni.db`) no longer breaks every page. OMNI runs without history, says why, and leaves the file unchanged.
+- While tests are turned off, workflow stages no longer tell the model to run them, a task's access panel lists only usable tools, and `/isolate on` says why it stays off.
+- A merge blocked by an untracked file in your folder now names the file instead of saying "conflicts"; other merge failures show git's reason.
+- `omni-agent` no longer accepts shortened options: `--mode readonly` used to be read as `--model readonly`, leaving read-only mode off.
+- The terminal app's diagnostics show the model in use, not the saved one; diagnostics list kept task copies.
+- Isolated tasks no longer need git 2.31 or newer, and are refused with a clear message on git older than 2.17.
+- File tools refuse `.git` and `.omni` at any depth and in any letter case: a nested repository's hooks and `.OMNI` on Windows could be written. On Windows, `.omni.`, `.omni ` and `.omni::$INDEX_ALLOCATION` are refused too.
+- A project folder that is, contains or lies inside OMNI's own settings folder (for example `~/.config`, `AppData\Roaming` or `OMNI\locks`; a task's own copy is still allowed) is refused: a task could rewrite OMNI's settings (provider, remote access), database or attach key with ordinary file tools. A saved project folder that is now refused is cleared on load; the other settings are kept.
+- Clear messages when git is missing or its version cannot be read.
+- The review lists non-ASCII file names as they are; OMNI's git messages are read in English whatever the system language.
+- Diagnostics no longer count a running task's copy as kept; the memory warning waits at most 0.5 s for Ollama (a refused connection cost about 2 s per task on Windows).
 - Opening a second OMNI app no longer marks the first one's running tasks as interrupted.
 - `grep` and `list_files` no longer follow symlinks out of the project folder; `read_file` and `grep` refuse `.git/` and `.omni/`.
 - The core can no longer crash when a task is added while it checks the task list, or on a Windows lock-file race when a task ends.
 - "Ask about this task" works for tasks that ended as needs review.
+- A test that waited only 4 s for a task failed on the slow Windows CI runner; it now waits up to 30 s.
 
 ## Terminal app (branch `omni-tui`, merged in PR #1)
 ### Added

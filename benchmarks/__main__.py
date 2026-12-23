@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 
+from agent import containment
 from benchmarks.fake import ScriptedLLM
 from benchmarks.harness import load_tasks, run_benchmark
 
@@ -31,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if not args.fake and not args.model:
         ap.error("give --model NAME or --fake")
+    if containment.ACTIVE and not args.fake:
+        print(containment.BENCHMARKS, file=sys.stderr)
+        return 2
 
     tasks = load_tasks(task_set=args.task_set, languages=args.lang)
     if args.fake:
@@ -38,10 +42,9 @@ def main(argv: list[str] | None = None) -> int:
         factory = lambda task: ScriptedLLM(task.reference)  # noqa: E731
     else:
         from agent.llm import LLMError
-        from agent.providers import PRESETS, make_client
-        preset = PRESETS.get(args.provider)
-        if preset and preset.remote and not args.yes_remote:
-            ap.error(f"'{args.provider}' is a remote, billed API: the benchmark tasks are sent to it. "
+        from agent.providers import PRESETS, is_remote, make_client
+        if args.provider in PRESETS and is_remote(args.provider, args.base_url) and not args.yes_remote:
+            ap.error(f"'{args.provider}' is a remote server or billed API: the benchmark tasks are sent to it. "
                      f"Re-run with --yes-remote to confirm.")
         model = f"{args.provider}:{args.model}" if args.provider != "ollama" else args.model
         try:

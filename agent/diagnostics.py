@@ -1,30 +1,37 @@
 """Health checks shared by the GUI (/api/agent/diagnostics) and the terminal app (/diag)."""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from agent import ollama_admin, settings
 
 
-def report(manager) -> dict[str, Any]:
-    """One screen of health checks for the user (v0.6). Contains no keys, tokens or file contents."""
+def report(manager, active_model: str | None = None) -> dict[str, Any]:
+    """One screen of health checks for the user (v0.6). Contains no keys, tokens or file contents. `active_model`: the
+    model a running client actually uses (the terminal app may differ from the saved settings)."""
     import platform
     import sys
     from pathlib import Path
-    s = settings.load()
-    checks: list[dict[str, Any]] = []
+    s, problem = settings.read()
+    checks: list[dict[str, Any]] = [{"name": "settings", "status": "warn" if problem else "ok",
+                                     "detail": problem or "settings file is fine"}]
+    st = manager.store
+    try:
+        chain = st.verify_audit() if st else {}
+    except sqlite3.DatabaseError as exc:
+        manager.history_failed(exc)
+        st = None
     hist = manager.history_status()
     checks.append({"name": "history", "status": "ok" if hist["ok"] else "error",
                    "detail": "saved history is working" if hist["ok"] else hist["error"],
                    "can_restore": bool(hist.get("backup"))})
-    st = manager.store
     if st is None:
         checks.append({"name": "audit log", "status": "error", "detail": "history is not available"})
     else:
-        v = st.verify_audit()
-        checks.append({"name": "audit log", "status": "ok" if v.get("ok") else "error",
-                       "detail": f"chain intact ({v.get('rows', 0)} entries)" if v.get("ok")
-                       else f"chain broken at entry {v.get('first_bad_id')}"})
+        checks.append({"name": "audit log", "status": "ok" if chain.get("ok") else "error",
+                       "detail": f"chain intact ({chain.get('rows', 0)} entries)" if chain.get("ok")
+                       else f"chain broken at entry {chain.get('first_bad_id')}"})
     if s.provider == "ollama":
         h = ollama_admin.health()
         checks.append({"name": "model source", "status": "ok" if h.get("ok") else "error",
@@ -32,10 +39,22 @@ def report(manager) -> dict[str, Any]:
     else:
         checks.append({"name": "model source", "status": "ok" if s.base_url or s.provider else "warn",
                        "detail": f"{s.provider}" + (" (remote allowed)" if s.allow_remote else "")})
-    checks.append({"name": "model", "status": "ok" if s.model else "warn", "detail": s.model or "no model chosen"})
+    model = active_model or s.model
+    note = f" (saved: {s.model})" if active_model and s.model and active_model != s.model else ""
+    checks.append({"name": "model", "status": "ok" if model else "warn", "detail": (model or "no model chosen") + note})
     ws = Path(s.workspace) if s.workspace else None
     checks.append({"name": "project folder", "status": "ok" if ws and ws.is_dir() else "warn",
                    "detail": "set and found" if ws and ws.is_dir() else ("not found" if ws else "not set")})
+    from agent import containment, worktrees
+    checks.append({"name": "safety limits", "status": "warn" if containment.ACTIVE else "ok",
+                   "detail": containment.COMMANDS if containment.ACTIVE else "none"})
+    root = worktrees.root()
+    from agent.store import UNFINISHED
+    running = {sid for sid, x in list(manager.sessions.items()) if x.status in UNFINISHED}
+    kept = sorted(p.name for p in root.iterdir() if p.name not in running and worktrees.owns(p)) if root.is_dir() else []
+    checks.append({"name": "task copies", "status": "warn" if kept else "ok",
+                   "detail": f"{len(kept)} kept, never merged or discarded: {', '.join(kept[:5])}"
+                   if kept else "none kept"})
     return {"checks": checks,
             "system": {"os": f"{platform.system()} {platform.release()}", "python": platform.python_version(),
                        "packaged": bool(getattr(sys, "frozen", False))}}

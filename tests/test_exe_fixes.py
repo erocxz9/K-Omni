@@ -56,9 +56,10 @@ def test_stop_applies_to_a_queued_task_at_once(tmp_path: Path) -> None:
             return {"role": "tool", "content": o}
 
     m = SessionManager(client_factory=Fake)
+    (tmp_path / "proj").mkdir()               # not tmp_path itself: the test config folder lives inside it (finding 4)
     m._lock.acquire()                         # another task holds the model
     try:
-        s = m.start("queued", settings_store.Settings(model="m", workspace=str(tmp_path), mode="auto"))
+        s = m.start("queued", settings_store.Settings(model="m", workspace=str(tmp_path / "proj"), mode="auto"))
         time.sleep(0.3)
         assert m.get(s.id).status == "queued"
         m.stop(s.id)

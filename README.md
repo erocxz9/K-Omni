@@ -1,7 +1,9 @@
 # OMNI
 
 A coding agent that runs on your own computer with local models through [Ollama](https://ollama.com).
-You describe a task, OMNI reads your project, proposes edits as diffs, runs the tests, and you approve or undo each change.
+You describe a task, OMNI reads your project, proposes edits as diffs, and you approve or undo each change.
+
+> **Current limit:** running commands, tests and git from OMNI is turned off until tasks run in a sandbox ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The sections below that mention tests, git or real-model benchmarks describe what returns after that.
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
 Status: early release (latest published: v0.5.1; v0.6.0-beta in preparation). See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -110,9 +112,8 @@ See [docs/DEMO.md](docs/DEMO.md).
 | `benchmarks/` | Benchmark runner and tasks |
 | `scripts/` | Install, diagnose, start and build scripts for Windows and Linux |
 | `tests/` | Test suite |
-| `skills/`, `mcp_servers/` | Skill guides and MCP tool servers (filesystem, git, diagnostics) |
-| `core/`, `dashboard/`, `learning/`, `evolution/` | Earlier Docker-tool generator and learning modules; still tested, not part of the desktop app |
-| `docs/` | Project Bible and agent quick start ([OMNI_PROJECT_BIBLE.md](docs/OMNI_PROJECT_BIBLE.md), [AGENT_QUICK_START.md](docs/AGENT_QUICK_START.md)), specification and plan ([OMNI_SPEC.md](docs/OMNI_SPEC.md)), project history ([PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md)), engineering directive, benchmark results |
+| `skills/` | Skill guides (not used by the app) |
+| `docs/` | Index in [docs/README.md](docs/README.md); Project Bible and agent quick start ([OMNI_PROJECT_BIBLE.md](docs/OMNI_PROJECT_BIBLE.md), [AGENT_QUICK_START.md](docs/AGENT_QUICK_START.md)), specification and plan ([OMNI_SPEC.md](docs/OMNI_SPEC.md)), project history ([PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md)), engineering directive, benchmark results |
 
 ## Releasing
 

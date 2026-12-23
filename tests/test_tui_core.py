@@ -64,6 +64,7 @@ def run_answering(backend, answer):
     return seen
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_approved_edit_runs_through_core_and_is_audited(core):
     backend, proj, store = core
     Scripted.script = edit_script()

@@ -2,10 +2,15 @@
 import json
 import os
 import sys
+import threading
+import time
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from agent.policy import MODES
+
+
+_saving = threading.RLock()   # reads wait for a save in this process; _raw() retries for other processes
 
 
 def config_dir() -> Path:
@@ -39,17 +44,41 @@ class Settings:
     companion_enabled: bool = False  # read-only status companion (OMNI-V06-COMP-02); off by default
 
 
+def is_within(child: Path, parent: Path) -> bool:
+    """True if resolved `child` is `parent` or inside it, comparing names the way this OS does (Windows ignores case)."""
+    c, p = os.path.normcase(str(child)), os.path.normcase(str(parent))
+    return c == p or c.startswith(p.rstrip("\\/") + os.sep)
+
+
 def validate_workspace(path: str) -> Path:
-    """A project folder must exist, be a directory and not be a drive/filesystem root or the home folder."""
+    """A project folder must exist, be a directory and not be a drive/filesystem root, the home folder, or a folder
+    holding or inside OMNI's own settings folder (file tools could then rewrite settings.json, omni.db or
+    locks/core.key). The one exception is a task's own copy, worktrees/<id>."""
     p = Path(path).expanduser().resolve()
     if not p.is_dir():
         raise ValueError(f"folder does not exist: {p}")
     if p == Path(p.anchor) or p == Path.home().resolve():
         raise ValueError("choose a project folder, not a drive root or your whole home folder")
+    cfg = config_dir().expanduser().resolve()
+    if is_within(cfg, p):
+        raise ValueError(f"choose a project folder that does not contain OMNI's own settings folder ({cfg})")
+    if is_within(p, cfg):
+        from agent.worktrees import owns
+        if not owns(p):
+            raise ValueError(f"choose a project folder outside OMNI's own settings folder ({cfg})")
     return p
 
 
+TYPE_NAMES = {str: "text", bool: "true or false", int: "a whole number", float: "a number"}
+
+
 def validate(s: Settings) -> Settings:
+    for f in fields(Settings):
+        value, want = getattr(s, f.name), type(f.default)
+        if want is int and type(value) is float and value.is_integer() or want is float and type(value) is int:
+            setattr(s, f.name, want(value))   # 4096.0 and 0 in JSON mean the same number
+        elif type(value) is not want:
+            raise ValueError(f"{f.name} must be {TYPE_NAMES[want]}")
     if s.mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     if s.tool_mode not in ("auto", "native", "json"):
@@ -72,11 +101,14 @@ def validate(s: Settings) -> Settings:
     if PRESETS[s.provider].remote and not s.allow_remote:
         raise ValueError("this provider sends your code to a remote service; turn on 'Allow remote models' first")
     if s.base_url:
-        from agent.llm import LLMError, http_url
+        from agent.llm import LLMError, http_url, is_local
         try:
             s.base_url = http_url(s.base_url)
         except LLMError as exc:
             raise ValueError(str(exc)) from exc
+        if not s.allow_remote and not is_local(s.base_url):
+            raise ValueError("this server address is not on this computer, so your code would leave it; turn on "
+                             "'Allow remote models' first")
     if len(s.output_language) > 80:
         raise ValueError("output_language must be at most 80 characters")
     if s.workspace:
@@ -88,22 +120,84 @@ def _path() -> Path:
     return config_dir() / "settings.json"
 
 
-def load() -> Settings:
+def _raw(path: Path) -> tuple[dict, str]:
+    """(content, state). State: "" readable, "missing", "damaged" (not a JSON object) or "locked" (cannot be opened)."""
+    for _ in range(20):
+        try:
+            with _saving:
+                content = path.read_bytes()
+            data = json.loads(content)
+            return (data, "") if isinstance(data, dict) else ({}, "damaged")
+        except FileNotFoundError:
+            return {}, "missing"
+        except (ValueError, RecursionError):
+            return {}, "damaged"
+        except OSError:   # Windows: it is being replaced at this moment
+            time.sleep(0.025)
+    return {}, "locked"
+
+
+def _usable(raw: dict) -> tuple[Settings, list[str]]:
+    """The settings in `raw`, and the names of fields that had to go back to their default. One bad field never costs
+    the others. Unknown fields (a newer version's) are ignored here and kept by save()."""
+    known = {f.name: raw[f.name] for f in fields(Settings) if f.name in raw}
     try:
-        raw = json.loads(_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return Settings()
-    known = {f.name for f in fields(Settings)}
-    s = Settings(**{k: v for k, v in raw.items() if k in known})
-    try:
-        return validate(s)
+        return validate(Settings(**known)), []
     except ValueError:
-        return Settings(model=s.model if s.provider == "ollama" else "")
+        pass
+    good, bad = {}, []
+    first = ["allow_remote", "provider"]   # the others are checked against these
+    for name in [n for n in first if n in known] + [n for n in known if n not in first]:
+        try:
+            validate(Settings(**good, **{name: known[name]}))
+            good[name] = known[name]
+        except ValueError:
+            bad.append(name)
+    if "provider" in bad:   # the model and address belonged to the provider that was refused
+        good.pop("base_url", None)
+        if known.get("provider") != "ollama":
+            good.pop("model", None)
+    return validate(Settings(**good)), bad
+
+
+def read() -> tuple[Settings, str]:
+    """The settings to use and, if something is wrong with the file, a sentence for the user (no values: they can hold
+    secrets). Changes nothing on disk."""
+    path = _path()
+    raw, state = _raw(path)
+    if state == "missing":
+        return Settings(), ""
+    if state:
+        why = f"the settings file is {'damaged' if state == 'damaged' else 'locked by another program'} ({path})"
+        copy, copy_state = _raw(path.with_name(path.name + ".bak"))
+        if not copy_state:
+            return _usable(copy)[0], f"{why}; OMNI uses the copy from before the last change. Save Settings to repair it"
+        return Settings(), f"{why}; OMNI uses default settings. The file is kept"
+    s, bad = _usable(raw)
+    return s, f"these settings are not valid and use their default: {', '.join(bad)}. Check Settings" if bad else ""
+
+
+def load() -> Settings:
+    return read()[0]
 
 
 def save(s: Settings) -> Settings:
+    """Validate and write. The file is replaced in one step, the version before it is kept as settings.json.bak, and a
+    damaged file is kept as settings.json.damaged-<time>."""
+    from agent.tools import _atomic_write
     s = validate(s)
     path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(s), indent=2), encoding="utf-8")
+    with _saving:
+        try:
+            raw, state = _raw(path)
+            if state == "locked":
+                raise OSError("the file cannot be opened")
+            if state != "missing":
+                kept = f".damaged-{time.time_ns()}" if state else ".bak"
+                _atomic_write(path.with_name(path.name + kept), path.read_bytes())
+            newer = {k: v for k, v in raw.items() if k not in asdict(s)}
+            _atomic_write(path, json.dumps({**asdict(s), **newer}, indent=2).encode("utf-8"))
+        except OSError as exc:
+            raise ValueError(f"settings could not be saved ({exc.strerror or exc}); your previous settings are "
+                             "unchanged") from exc
     return s

@@ -9,9 +9,10 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
+from agent import containment
 from agent.commands import DENY_EXECUTABLES, DENY_GIT
 from agent.policy import decide
-from agent.providers import PRESETS
+from agent.providers import is_remote, server_address
 from agent.settings import Settings
 from agent.tools import TOOL_SPECS
 
@@ -39,13 +40,14 @@ def rules(mode: str) -> dict[str, str]:
 
 def access_summary(settings: Settings, workspace: str) -> dict[str, Any]:
     mode = settings.mode
-    preset = PRESETS.get(settings.provider)
     tools: dict[str, list[str]] = {"read": [], "write": [], "command": []}
     for spec in TOOL_SPECS:
+        if containment.ACTIVE and spec["name"] in containment.BLOCKED_TOOLS:
+            continue
         tools[spec["kind"]].append(spec["name"])
     return {"workspace": workspace, "provider": settings.provider, "model": settings.model,
-            "remote": bool(preset and preset.remote),
-            "endpoint": _endpoint(settings.base_url or (preset.base_url if preset else "")),
+            "remote": is_remote(settings.provider, settings.base_url),
+            "endpoint": _endpoint(server_address(settings.provider, settings.base_url)),
             "mode": mode, "max_steps": settings.max_steps, "max_minutes": settings.max_minutes,
             "tools": tools, "rules": rules(mode),
             "always_denied": {"programs": sorted(DENY_EXECUTABLES), "git": sorted(DENY_GIT)}}

@@ -22,7 +22,7 @@ Recorded 2026-12-05 by the main orchestrator (Claude, desktop-app session). Gate
 | v0.5b part 1 (released as v0.5.1) | Implemented | `tests/test_v051_speed.py`; CHANGELOG v0.5.1 |
 | v0.5b part 2 (real-model benchmark) | Partially implemented | qwen3:4b `--set full` run in progress (6/12 at baseline time); held-out set not run |
 | v0.5c Reliability | Partially implemented | See [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) |
-| v0.6–v1.0 | Not implemented | Audit: `docs/AUDIT_2026-12-05.md` |
+| v0.6–v1.0 | Not implemented | Audit: `docs/history/AUDIT_2026-12-05.md` |
 
 The blueprint's planning note says "the owner reports v0.5b completed". The repository shows part 2 (the measurement) is
 still running. It is recorded as **partially implemented** until the benchmark result is in.

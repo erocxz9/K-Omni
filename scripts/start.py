@@ -36,7 +36,7 @@ def wait_port(port: int, proc: subprocess.Popen, timeout: float) -> bool:
 
 
 def backend_cmd(port: int) -> list[str]:
-    # agent.app serves only the token-protected agent API (SEC-01); the legacy control plane is not started
+    # agent.app serves only the token-protected agent API (SEC-01)
     uv = which("uv")
     if (ROOT / ".venv").exists() and uv:
         return [uv, "run", "--frozen", "--python", PYTHON_VERSION, "python", "-m", "uvicorn", "agent.app:app",

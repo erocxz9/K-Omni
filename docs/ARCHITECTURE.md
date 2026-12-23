@@ -1,6 +1,6 @@
 # Architecture
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
+> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
 ## Current (v0.6.x, branch `omni-tui`, verified 2026-12-10): three front ends, one core
 All three front ends use the same `agent/` core. None of them adds permissions of its own.
@@ -39,7 +39,7 @@ omni.exe ── one Python process (omni_desktop.py)
   └─ local API /api/* → /api/agent/* (agent/api.py), loopback + per-launch token + Host/Origin checks
        ├─ SessionManager (agent/service.py): one model run at a time; session threads; approvals; persistence
        │    └─ Agent loop (agent/loop.py): model call → tool call → policy (agent/policy.py) → approval → tool (agent/tools.py)
-       │          ├─ jail: core/workspace/jail.py resolve_inside      ├─ commands: agent/commands.py (argv, deny-list)
+       │          ├─ jail: agent/tools.py resolve_inside             ├─ commands: agent/commands.py (argv, deny-list)
        │          └─ verifier: re-run project tests before "done"     └─ metrics events per step
        ├─ providers (agent/providers.py, agent/llm.py): Ollama, OpenAI-compatible local/remote, Claude SDK
        ├─ store (agent/store.py): SQLite sessions, events, bench_runs, bench_results
@@ -51,8 +51,7 @@ Data flow for a task:
 3. Events go to memory, and on to the UI over SSE.
 4. At the end, the session and its events are saved to SQLite.
 
-Legacy modules (`core/orchestrator`, `core/gateway`, `dashboard/`, `learning/`, `evolution/`, `mcp_servers/`) are tested
-but not used by the app.
+The earlier modules (`core/`, `dashboard/`, `learning/`, `evolution/`, `mcp_servers/`, `omni_app.py`) were removed on 22 Dec 2026 (D-049). Nothing in the product used them; they are in the git history.
 
 ## Proposed target (dependency order)
 ```

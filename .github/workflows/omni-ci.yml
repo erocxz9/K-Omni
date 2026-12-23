@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
 
+# Every job may only read; `release` alone may write, and only to publish. Actions are pinned to a commit: a tag such as
+# v4 can be moved to other code by its owner. To update one, look up the new tag's commit and change both.
+permissions:
+  contents: read
+
 jobs:
   backend:
     strategy:
@@ -15,15 +20,15 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
       - name: Install dependencies
         # tui: the Textual terminal app; its tests importorskip textual, so without it they are silently skipped.
-        # legacy: tests/test_security.py is skipped as a whole without it, and it also holds two app-wide checks
-        # (no hard-coded secrets or paid endpoints; model server must be http/https). Drop it when that file is split.
-        run: uv sync --frozen --python 3.12 --extra tui --extra legacy
+        run: uv sync --frozen --python 3.12 --extra tui
       - name: Textual app imports (its tests must run, not skip)
         run: uv run --python 3.12 python -c "import textual, agent.tui_app.app"
       - name: Run test suite
@@ -43,8 +48,10 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -61,20 +68,21 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+          enable-cache: false   # what users download is built without shared caches
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
       - name: Install dependencies
-        run: uv sync --frozen --python 3.12
+        run: uv sync --frozen --no-dev --python 3.12
       - name: Build desktop app (UI export + PyInstaller + self-check)
-        run: uv run --frozen --python 3.12 python scripts/build_app.py --console
-      - uses: actions/upload-artifact@v4
+        run: uv run --frozen --no-dev --python 3.12 python scripts/build_app.py --console
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: omni-${{ runner.os }}
           path: |
@@ -88,7 +96,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
       - name: Add stable file names for the README download links
@@ -96,24 +104,30 @@ jobs:
           cp artifacts/omni-Windows/*-windows-x64.zip omni-windows-x64.zip
           cp artifacts/omni-Linux/*-linux-*.tar.gz omni-linux-x64.tar.gz
           ls -l omni-*
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            omni-windows-x64.zip
-            omni-linux-x64.tar.gz
-            artifacts/omni-Windows/*.zip
-            artifacts/omni-Linux/*.tar.gz
-          generate_release_notes: true
-          body: |
-            ## Download the app
+      - name: Publish the release
+        # GitHub's own CLI, already on the runner. Running it again for the same tag replaces the files, as before.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          files=(omni-windows-x64.zip omni-linux-x64.tar.gz artifacts/omni-Windows/*.zip artifacts/omni-Linux/*.tar.gz)
+          ls -l "${files[@]}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --verify-tag --title "$TAG" --generate-notes --notes-file - <<'NOTES'
+          ## Download the app
 
-            | System | File |
-            |---|---|
-            | **Windows 10/11** | **omni-windows-x64.zip**: unzip, open the `omni` folder, run `omni.exe` |
-            | **Linux** | **omni-linux-x64.tar.gz**: extract, run `./install.sh` (per-user, no sudo) |
+          | System | File |
+          |---|---|
+          | **Windows 10/11** | **omni-windows-x64.zip**: unzip, open the `omni` folder, run `omni.exe` |
+          | **Linux** | **omni-linux-x64.tar.gz**: extract, run `./install.sh` (per-user, no sudo) |
 
-            Needs [Ollama](https://ollama.com) with a model pulled, e.g. `ollama pull qwen3:4b`.
-            The files named *omni-0.x.y-…* are the same builds with the version in the name.
-            "Source code (zip / tar.gz)" are added by GitHub automatically and contain only the source, not the app.
+          Needs [Ollama](https://ollama.com) with a model pulled, e.g. `ollama pull qwen3:4b`.
+          The files named *omni-0.x.y-…* are the same builds with the version in the name.
+          "Source code (zip / tar.gz)" are added by GitHub automatically and contain only the source, not the app.
 
-            Windows may warn "Windows protected your PC" because the app is not code-signed yet: choose **More info → Run anyway**.
+          Windows may warn "Windows protected your PC" because the app is not code-signed yet: choose **More info → Run anyway**.
+          NOTES
+          fi

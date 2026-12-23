@@ -137,7 +137,7 @@ def launch_url(port: int) -> str:
 
 
 def agent_api():
-    """Only the agent API (/api/agent/*). The legacy control plane (dashboard.app, litellm) is not part of the app."""
+    """Only the agent API (/api/agent/*)."""
     from agent.app import create_app  # imported after the token is set; same app as the source run (SEC-01)
     return create_app()
 
@@ -520,4 +520,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()   # packaged app: a search process starts omni again (agent/search.py)
     sys.exit(main())

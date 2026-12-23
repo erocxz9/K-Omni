@@ -4,6 +4,7 @@
   and the session ended `done`. Such a reply is empty, not an answer.
 - Ask mode: a run that edits nothing and was never checked by the project tests must not claim `done`.
 """
+import pytest
 from agent.demo import create_demo_project
 from agent.languages import detect
 from agent.llm import ChatReply
@@ -47,6 +48,7 @@ def test_prose_that_mentions_json_is_kept():
     assert clean_answer(text) == text
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_ask_mode_unedited_unverified_claim_is_needs_review(tmp_path):
     create_demo_project(tmp_path)  # failing tests
     box = Toolbox(tmp_path)

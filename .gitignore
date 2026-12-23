@@ -7,12 +7,4 @@ __pycache__/
 build/
 dist/
 *.spec
-memory/sqlite/*.db
-memory/sqlite/*.db-shm
-memory/sqlite/*.db-wal
-workspace/*
-!workspace/.gitkeep
-learning/racd/dpo_pairs.jsonl
-learning/rlhf/bundle/*
-!learning/rlhf/bundle/.gitkeep
 .omni/

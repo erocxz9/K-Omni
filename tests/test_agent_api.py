@@ -103,6 +103,7 @@ def test_session_needs_model_and_workspace(env):
     assert r.status_code == 400 and "model" in r.json()["detail"]
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_session_edit_with_approval_then_undo(env):
     client, project, manager = env
     ScriptedLLM.script = [
@@ -166,6 +167,7 @@ def test_readonly_mode_blocks_writes_without_asking(env):
     assert not (project / "new.txt").exists()
 
 
+@pytest.mark.usefixtures("uncontained")
 def test_tools_cannot_escape_workspace(env):
     client, project, manager = env
     outside = project.parent / "outside.txt"

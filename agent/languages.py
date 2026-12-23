@@ -67,8 +67,11 @@ def toolchain_available(lang: Language) -> bool:
         return True
     if lang.toolchain not in _probe_cache:
         import subprocess
+
+        from agent.containment import clean_env
         try:
-            out = subprocess.run([exe, *probe[1:]], capture_output=True, text=True, timeout=20, shell=False)
+            out = subprocess.run([exe, *probe[1:]], capture_output=True, text=True, timeout=20, shell=False,
+                                 env=clean_env())
             _probe_cache[lang.toolchain] = out.returncode == 0 and bool(out.stdout.strip())
         except (OSError, subprocess.SubprocessError):
             _probe_cache[lang.toolchain] = False
