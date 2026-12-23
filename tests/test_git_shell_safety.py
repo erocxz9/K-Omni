@@ -83,6 +83,8 @@ def test_auto_mode_asks_before_a_git_change_and_no_means_it_does_not_run(tmp_pat
 @pytest.mark.usefixtures("uncontained")
 def test_auto_mode_runs_an_approved_git_change(tmp_path):
     r = repo(tmp_path)
+    for k in ("user.name", "user.email"):   # the command runs as typed, and a CI machine has no git identity
+        git(r, "config", k, "t@t")
     (r / "a.py").write_text("x = 2\n", encoding="utf-8")
     head = git(r, "rev-parse", "HEAD")
     asked, _ = run(r, ["git commit -am approved"], answer=True)
