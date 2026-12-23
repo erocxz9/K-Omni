@@ -1,33 +1,36 @@
 # Task state
 
-## v0.6: native window, mandatory own copies, installer and AppImage (2026-12-23, owner directive; branch `native-qt`, from `main` at `1b9150c`)
+## v0.6: native window, mandatory own copies, installer and AppImage (2026-12-23, owner directive; merged as pull request 17, `f5fb3fd`)
 - **Baseline:** pull request 16 merged as `1b9150c` with every check green; it contained pull request 15, which closed with it.
 - **Native window (R3, D-055):** Qt 6 widgets on Windows and Linux (`agent/qt_app/`), one more client of the background core. No web view, no browser fallback. The web page stays in source (`--web`) until the owner accepts the native window.
 - **Own copies (D-056):** the core gives every desktop task that may write its own copy, uncommitted changes included, with or without git. Merge takes the ticked files; a merge can be undone.
 - **Sandbox in the task path (D-056):** `Toolbox._exec` has no other way to start a program. Commands stay off (`containment.ACTIVE`). Wiring it in found a fault the stand-alone tests could not: the project's Python was not recognised.
 - **Packages:** Windows setup program and zip; Linux AppImage and tar.gz. None needs Node.js.
 - **Review before the pull request:** four faults found by reading the code and fixed: unchanged copies stayed on disk, two starts at the same moment opened two windows, copies were readable by other accounts on Linux, packages were built but never installed or started on a clean machine.
-- **Evidence:** Windows, final code: 912 passed/42 skipped/0 failed; app installed from the setup program and driven from outside 20 of 20. Kali, before those four fixes: 922/25/0, AppImage driven from outside 19 of 19, one real task with `qwen3.5:4b` 4 of 4. Linux with the final code: CI, see the pull request.
+- **Evidence:** Windows, final code: 912 passed/42 skipped/0 failed; app installed from the setup program and driven from outside 20 of 20. Kali, the same code: 929/25/0, AppImage driven from outside 19 of 19, one real task with `qwen3.5:4b` 4 of 4. CI is green on the pull request and on `main` after the merge, packages included.
 - **A failed driven run, explained:** once the driver did not find the task after reopening. A dump of the process showed the app healthy; the driver had taken hold of the "Starting OMNI" window, which had the same title. It has its own title now, and closing it cancels the start.
+- **Open: the test process crashes now and then on one Windows machine.** On 23 Dec, in a run of documents-only changes, two of seven parallel test groups ended with a memory fault inside Python (access violation, guard page violation), both in worker threads during API tests. Rerun, both groups passed: 912 passed/42 skipped in all. The two tests involved then passed 12 of 12 repeats under load. Cause unknown; little memory was free. Not seen on CI or Kali.
 - **Not tested:** Wayland, a person with a screen reader, a real model in the Windows app (too little free memory), a real online provider.
 - **Known limits, classified:** [SECURITY_MODEL.md](SECURITY_MODEL.md). None blocks v0.6 while commands are off.
-- **Waiting for the owner:** review and merge of the pull request; removing the old web window; turning commands on; whether `omni-agent run` and the classic terminal app should use own copies too; code signing.
+- **Published downloads are older:** v0.5.1 and v0.6.0-beta have none of the work of 22 and 23 December. Their release pages and the README warn about it until the next release.
+- **Next (proposed, not approved):** release v0.6 after the owner's trial; limits for memory, disk and CPU in the sandbox, with commands still off.
+- **Waiting for the owner:** trying the app; the version number; removing the old web window; turning commands on; whether `omni-agent run` and the classic terminal app should use own copies too; code signing.
 
-## Native window on Linux, real app runs on both systems (2026-12-23, owner request; on `native-desktop`, not pushed)
+## Native window on Linux, real app runs on both systems (2026-12-23, owner request; merged as pull request 16, `1b9150c`)
 - **Linux window (D-054):** the packaged app opens its own GTK/WebKit window; same code as on Windows. Checked on Kali (XFCE, X11): icon, folder dialog, attention flag, close, reopen in place, minimised and maximised, two windows on one core, message after a killed core, fallback without a display. A real task with a local model (`qwen3.5:4b`): own copy, approval, review, merge.
 - **Found by using it:** WebKit on Linux held back the end of a burst of events, so an approval could show 15 s late. The core now sends five quick keep-alives after a burst: 40 of 40 approvals within 0.33 s (before: 2 of 4 stalled; with one keep-alive 2 of 12). Also: window taller than a small screen, buttons offered after a merge, a stream that could close before the last event.
 - **Evidence, same code:** Windows 864 passed/41 skipped, Kali 880 passed/25 skipped. Click-through of the installed app: Windows 25 of 25, Kali 15 of 15, both with a stand-in for Ollama (too little free memory on the Windows machine for a real model).
 - **Open:** once, on Windows, the test process itself crashed (access violation in Python's asyncio, in `test_audit_4_to_9.py`) with little memory free. It did not happen again in 4 runs of that group and 12 of that file (6 on the code before these changes). Cause unknown.
 - **Not tested:** other distributions, Wayland, CI. **R3 left:** AppImage, Tauri trial, code signing.
 
-## Unusual use: 27 faults found and fixed (2026-12-23, owner request; on `native-desktop`, not pushed)
+## Unusual use: 27 faults found and fixed (2026-12-23, owner request; merged as pull request 16, `1b9150c`)
 - **How:** every feature tried the way careless or unlucky use goes: a crash mid-task, files held open, odd file names, double presses, moved folders, two windows. Each fault has a test that failed first (`tests/test_unusual_use.py`); the five in the web UI were found by reading the code and their fixes checked in the running UI, without an automated test.
 - **Most serious:** after a crash or an error a task said it had changed nothing, so its own copy looked safe to discard; an approval showed only the first 15 lines of a new file; text could disguise itself in a review (direction overrides, terminal codes); a second Enter started a second task; a merge into a moved project recreated the old folder; a deleted chat could keep its answer.
-- **CI:** the Windows failure on pull request 15 (`420a9ce`) is one of them: renaming in the instant a task ends. The fix is here, not yet on that branch.
+- **CI:** the Windows failure on pull request 15 (`420a9ce`) is one of them: renaming in the instant a task ends. The fix came with pull request 16.
 - **Evidence:** Windows 858 passed/34 skipped, then the affected tests again after two later edits (595 passed); Kali 867 passed/25 skipped with one wrong assertion in a new test, corrected and rerun there (24 passed; the same 24 fail on the old code). UI type check on both. Packages built, installed and updated on both in scratch folders.
 - **Owner decision:** a task with **Own copy** started in a folder inside a repository sees the whole repository. It now says so; limiting it to the chosen folder would be a design change.
 
-## Native desktop, slice B (2026-12-23, owner: "move with development of the native desktop and UI"; branch `native-desktop`, not pushed)
+## Native desktop, slice B (2026-12-23, owner: "move with development of the native desktop and UI"; merged as pull request 16, `1b9150c`)
 - **Native (R3):** per-user install, update and uninstall on Windows (D-053), OMNI's own icon, remembered window, taskbar flash.
 - **UI:** changes view for every task, task search, keyboard shortcuts, light theme, folder switch in the top bar, "review" mark on tasks whose copy is not merged, Settings opens at once, no more text saying that OMNI runs tests.
 - **Tried in the packaged app on Windows:** install, open, move, reopen, maximise, refused uninstall while open, uninstall. UI clicked through with a scripted model in both themes.
