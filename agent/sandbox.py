@@ -137,6 +137,28 @@ def _linux(argv: list[str], work: Path, tmp: Path, out, why_stop) -> tuple[int |
 
 
 # ---------------------------------------------------------------- Windows
+# Runs at the start of every Python in the sandbox.
+#  * Mode 0o700 on Windows means "only this user", which leaves out the sandbox's own identity: tempfile would make
+#    folders it cannot open. They are inside the task's copy, so ordinary permissions are right.
+#  * Some Windows versions (Server images) do not let a container open the null device, which pytest and subprocess use.
+#    shortcut: the stand-in file keeps what is written to it, fine until a program relies on reading nothing back.
+SITECUSTOMIZE = """import os
+_mkdir = os.mkdir
+
+
+def mkdir(path, mode=0o777, *, dir_fd=None):
+    _mkdir(path)
+
+
+os.mkdir = mkdir
+try:
+    os.close(os.open(os.devnull, os.O_RDWR))
+except OSError:
+    os.devnull = os.path.join(os.environ["TEMP"], "null")
+    os.close(os.open(os.devnull, os.O_RDWR | os.O_CREAT))
+"""
+
+
 def _windows(argv: list[str], work: Path, tmp: Path, out, why_stop) -> tuple[int | None, str]:
     from agent.sandbox_windows import launch
     root = os.environ.get("SYSTEMROOT", r"C:\Windows")
@@ -173,11 +195,7 @@ def _windows_python() -> Path:
         for p in packages:
             if not p.is_relative_to(base):
                 shutil.copytree(p, part / "Lib" / "site-packages", dirs_exist_ok=True)
-        # mode 0o700 on Windows means "only this user", which leaves out the sandbox's own identity: tempfile would make
-        # folders it cannot open. They are inside the task's copy, so ordinary permissions are right.
-        (part / "Lib" / "site-packages" / "sitecustomize.py").write_text(
-            "import os\n_mkdir = os.mkdir\n\n\ndef mkdir(path, mode=0o777, *, dir_fd=None):\n    _mkdir(path)\n\n\nos.mkdir = mkdir\n",
-            encoding="utf-8")
+        (part / "Lib" / "site-packages" / "sitecustomize.py").write_text(SITECUSTOMIZE, encoding="utf-8")
         # sandboxed programs cannot store compiled files there, and compiling on every start takes a minute
         subprocess.run([str(part / "python.exe"), "-I", "-m", "compileall", "-q", "-j", "4", str(part / "Lib")],
                        capture_output=True, timeout=300, env=containment.clean_env())

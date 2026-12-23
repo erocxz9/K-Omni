@@ -220,6 +220,17 @@ def test_what_the_program_leaves_behind_cannot_trick_the_review(tmp_path, repo, 
     assert (outside / "b.txt").read_text(encoding="utf-8") == "SECRET"   # discard removes the link, not what it names
 
 
+def test_python_works_where_the_null_device_is_closed_to_containers(tmp_path):
+    """Seen on CI's Windows Server image; pytest could not start."""
+    code = ("import os\nreal = os.open\n"
+            "def closed(p, *a, **k):\n    if p == 'nul': raise PermissionError(13, 'denied', p)\n    return real(p, *a, **k)\n"
+            "os.open, os.devnull = closed, 'nul'\n" + sandbox.SITECUSTOMIZE +
+            "import subprocess, sys\nassert open(os.devnull).read() == ''\n"
+            "subprocess.run([sys.executable, '-c', '1'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)\nprint('ok')")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, "TEMP": str(tmp_path)})
+    assert r.stdout.strip() == "ok", r.stderr
+
+
 # ---------------------------------------------------------------- it never runs anything unprotected
 def test_only_a_tasks_own_copy_can_be_used(tmp_path, repo):  # noqa: F811
     for folder in (repo, tmp_path, config_dir()):
