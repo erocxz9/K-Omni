@@ -1,9 +1,13 @@
 # OMNI
 
-A coding agent that runs on your own computer with local models through [Ollama](https://ollama.com).
-You describe a task, OMNI reads your project, proposes edits as diffs, and you approve or undo each change.
+**OMNI is a general-purpose, adaptive, autonomous AI operating environment** that brings together intelligence, memory, development,
+execution, multi-agent work, learning and automation on your own computer. It is being built step by step:
+[what it is meant to become, and the state of each part](docs/PRODUCT_VISION.md).
 
-> **Current limit:** in the current source, running commands, tests and git from OMNI is turned off ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The sections below that mention tests, git or real-model benchmarks describe what is switched off. The published downloads are older and still run them, see [Download](#download).
+**What works today** is its software engineering part. OMNI runs with local models through [Ollama](https://ollama.com). You describe a
+task, OMNI reads your project and proposes edits as diffs. How much it may do without asking is your setting, and you can undo each change.
+
+> **Current limit:** in the current source, running commands, tests and git from OMNI is turned off ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The published downloads are older and still run them, see [Download](#download).
 
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
@@ -37,16 +41,16 @@ Click **More info → Run anyway**.
 1. Follow the setup, or open **File > Settings**: choose the project folder (**Browse…** opens the folder dialog), the model and how much the agent may
    do on its own. Settings also shows whether your context size fits in GPU memory and recommends one.
    Approvals:
-   - **Ask first**: every edit and command waits for your approval; running the project's tests is approved once per task.
-   - **Auto**: allowed actions run; dangerous ones stay blocked.
-   - **Read-only**: questions only; reads files and git history, never runs commands or tests.
-2. Type a task, e.g. "fix the failing test in tests/test_math.py".
+   - **Ask first**: every edit waits for your approval.
+   - **Automatic**: the task works without questions, still only in its own copy.
+   - **Read-only**: questions only; reads files and changes nothing.
+2. Type a task, e.g. "make total() return 0 for an empty list".
 3. Review each proposed edit and approve or deny it. The task works in its own copy of your project: your folder changes only
    when you choose **Review and merge** and tick the files you want. **Undo changes** takes a merge back.
 
 What the agent can and cannot do:
-- It can list, read and search files, edit them, run tests, and use `git status`, `diff` and `commit`.
-- It cannot leave the project folder, run a shell, delete files, use the network, install packages, or `git push`/`reset`/`clean`.
+- It can list, read and search files, and edit them.
+- It cannot leave the project folder, run commands, tests or Git, delete files, use the network or install packages.
 - Every file a merge replaces is kept, so the merge can be undone.
 - The app listens only on `127.0.0.1` and uses a fresh random token each launch, so websites can't control it. The window is not a web page.
 
@@ -114,15 +118,15 @@ See [docs/DEMO.md](docs/DEMO.md).
 
 | Folder | Contents |
 |---|---|
-| `agent/` | The agent: loop, tools, safety policy, model clients, settings, history |
-| `agent/qt_app/` | The desktop window (Qt 6) |
+| `agent/` | The core: agent loop, tools, safety policy, model clients, settings, history ([which module does what](docs/ARCHITECTURE.md)) |
+| `agent/qt_app/`, `agent/tui_app/` | The desktop window (Qt 6) and the full-screen terminal app |
 | `omni_desktop.py` | Entry point of the desktop app: window and background core |
-| `ui/` | The earlier web page (Next.js), for source runs with `--web`; the app's icons |
-| `benchmarks/` | Benchmark runner and tasks |
+| `ui/` | Legacy: the earlier web page (Next.js), for source runs with `--web`; the app's icons |
+| `benchmarks/` | Measures how well a model solves small tasks |
 | `scripts/` | Install, diagnose, start and build scripts for Windows and Linux |
 | `tests/` | Test suite |
-| `skills/` | Skill guides (not used by the app) |
-| `docs/` | Index in [docs/README.md](docs/README.md); Project Bible and agent quick start ([OMNI_PROJECT_BIBLE.md](docs/OMNI_PROJECT_BIBLE.md), [AGENT_QUICK_START.md](docs/AGENT_QUICK_START.md)), specification and plan ([OMNI_SPEC.md](docs/OMNI_SPEC.md)), project history ([PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md)), engineering directive, benchmark results |
+| `skills/` | Guides for later skills; the app does not read them yet |
+| `docs/` | Start with [docs/README.md](docs/README.md). Product and engineering pages; `design/`: one page per feature; `history/`: old records |
 
 ## Releasing
 

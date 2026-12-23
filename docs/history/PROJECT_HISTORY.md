@@ -1,5 +1,7 @@
 # OMNI: Project Documentation and History (v0.2 → v0.4.0)
 
+> A record up to v0.4.0 (5 December 2026). Today's state: [TASK_STATE.md](../TASK_STATE.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 This document records everything built, fixed, measured and decided in OMNI from the first audit to the v0.4.0 release.
 It is written for anyone joining the project: users, contributors and reviewers.
 
@@ -7,10 +9,10 @@ It is written for anyone joining the project: users, contributors and reviewers.
 |---|---|
 | Repository | https://github.com/erocxz9/K-Omni |
 | Latest release | https://github.com/erocxz9/K-Omni/releases/latest |
-| Requirements, status, plan, decisions | [OMNI_SPEC.md](OMNI_SPEC.md) |
-| Engineering rules | [MASTER_ENGINEERING_DIRECTIVE.md](MASTER_ENGINEERING_DIRECTIVE.md) |
-| Release notes | [../CHANGELOG.md](../CHANGELOG.md) |
-| v0.3.4 review | [REVIEW_2026-12-05.md](history/REVIEW_2026-12-05.md) |
+| Requirements, status, plan, decisions | [OMNI_SPEC.md](../OMNI_SPEC.md) |
+| Engineering rules | [MASTER_ENGINEERING_DIRECTIVE.md](../MASTER_ENGINEERING_DIRECTIVE.md) |
+| Release notes | [../CHANGELOG.md](../../CHANGELOG.md) |
+| v0.3.4 review | [REVIEW_2026-12-05.md](REVIEW_2026-12-05.md) |
 
 ---
 
@@ -74,7 +76,7 @@ v0.2 delivered the desktop app:
 - a local API protected by a per-launch token and loopback-only checks.
 
 ### 3.2 Planning consolidation
-All plans were merged into one working document, [OMNI_SPEC.md](OMNI_SPEC.md) (decision D-011). The owner then added these features to the spec:
+All plans were merged into one working document, [OMNI_SPEC.md](../OMNI_SPEC.md) (decision D-011). The owner then added these features to the spec:
 - multi-language support,
 - neural controls,
 - several model runtimes,
@@ -141,7 +143,7 @@ The first runs with qwen3:4b exposed these problems:
   - The `v0.3.2` tag did not start a release run because it was pushed together with `main`. Tags are now pushed on their own.
 
 ### 3.8 Review (v0.3.4)
-[REVIEW_2026-12-05.md](history/REVIEW_2026-12-05.md) assessed:
+[REVIEW_2026-12-05.md](REVIEW_2026-12-05.md) assessed:
 - where the app still depends on a browser,
 - limits on models, connectors, skills and folders,
 - memory and run-time controls,
@@ -230,7 +232,7 @@ What the runs showed:
 - With thinking off, qwen3 took 141 s and gave no answer. With thinking on, it took 122 s and gave the correct fix.
 - The cap-doubling change and qwen3:8b have not been measured yet.
 
-Raw results: [benchmarks/qwen3-4b/](benchmarks/qwen3-4b/).
+Raw results: [benchmarks/qwen3-4b/](../benchmarks/qwen3-4b/).
 
 ---
 
@@ -276,7 +278,7 @@ uv run --python 3.12 pytest -q
 ---
 
 ## 9. Decisions (summary)
-The full log is in [OMNI_SPEC.md §9](OMNI_SPEC.md). The ones that shaped the current app:
+The full log is in [OMNI_SPEC.md §9](../OMNI_SPEC.md). The ones that shaped the current app:
 - **D-002, D-021:** web interface in a native window; a single Python process when packaged.
 - **D-005:** per-launch token and loopback checks.
 - **D-011:** one working document for all planning.

@@ -1,10 +1,10 @@
 # Companion design
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** a read-only status service exists and is off; there is no companion on the screen yet (R5). Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
-Status: **Partly implemented (backend only, unreleased).** Everything below "Current" is still Proposed.
+Everything below "Current" is still Proposed. The small text pet in the terminal app (`agent/tui_app/pet.py`) is separate from this.
 
-## Current (OMNI-V06-COMP-02, branch `omni-v06-comp-02`, uncommitted)
+## Current (OMNI-V06-COMP-02)
 
 - **Contract:** `agent/companion.py` (OMNI-DIR-01, `917c293`) maps task status through `store.LIFECYCLE` to an activity:
 

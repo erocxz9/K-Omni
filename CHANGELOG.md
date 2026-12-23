@@ -6,6 +6,7 @@
 - **Windows installer** in one file (`…-setup.exe`) and a **Linux AppImage**. Neither needs Node.js, WebView2 or WebKit.
 - **Merge only the files you tick.** The rest stays in the task's copy for later.
 - A task that changes nothing leaves no copy behind.
+- **Documentation reorganised:** one definition of what OMNI is and becomes, with the state of every capability; a map of the modules; feature designs in `docs/design/`, old records in `docs/history/`. No change to the app.
 - **For developers: user test cases for the installed app** (`tests/app`), one list for Windows (40) and one for Linux (42) ([how](docs/TEST_STRATEGY.md)).
 - **Undo a merge**, also after OMNI was closed. Files you changed since then are left alone.
 - **Export a diagnostics report** (Help > Diagnostics). If the background core stops unexpectedly, the window offers to start it again.

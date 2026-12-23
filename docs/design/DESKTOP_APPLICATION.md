@@ -1,6 +1,6 @@
 # Desktop application
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** built, on Windows and Linux. Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
 ## Current: the native window (v0.6, D-055)
 - **Entry:** `omni_desktop.py`. It starts or finds the background core and opens the window in `agent/qt_app/` (Qt 6 widgets through PySide6), on Windows and Linux alike. There is no web view, and OMNI never opens a browser instead: if the window cannot start, it says why and ends.

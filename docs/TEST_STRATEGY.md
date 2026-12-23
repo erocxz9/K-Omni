@@ -1,14 +1,13 @@
 # Test strategy
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** in use. Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
 ## Current
-- **pytest:** 138 passed, 1 skipped (2026-12-05), offline, with fakes for models and Docker. Runs in CI on Ubuntu and Windows.
+- **pytest:** offline, with scripted models. Runs in CI on Ubuntu and Windows. At `2ff47c3`: Windows 929 passed/43 skipped, Linux 943 passed/29 skipped; the skipped ones belong to the other system.
 - **Native window:** `tests/test_qt_app.py` drives real Qt widgets without a display against a real core over its real API; only the model is scripted. The packaged app is driven from outside by the test cases below.
 - **Earlier web page:** `npm run build` (type check) in CI.
 - **Benchmark:** a scripted fake model in CI (harness check). Real-model runs by hand (qwen3:4b, four runs recorded).
 - **Packaging:** exe/tar.gz built and `--check` self-test in CI; the downloaded release is checked by hand.
-- **In-app:** native-window check by hand for v0.4.0.
 - **Security scans:** pip-audit, npm audit, bandit and a secret scan, run by hand for v0.3.4.
 
 ## The installed app: test cases for Windows, test cases for Linux

@@ -1,35 +1,53 @@
 # Architecture
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **Current** describes `main` at `2ff47c3` (24 December 2026). **Historical** and **Proposed** sections say so. What OMNI is meant to become: [PRODUCT_VISION.md](PRODUCT_VISION.md). Decisions: [DECISIONS.md](DECISIONS.md) and the [Bible](OMNI_PROJECT_BIBLE.md).
 
-## Current (v0.6.x, branch `omni-tui`, verified 2026-12-10): three front ends, one core
-All three front ends use the same `agent/` core. None of them adds permissions of its own.
+## Current: one core, several clients
 ```
-GUI   omni_desktop.py ── pywebview window ── Next.js UI ── FastAPI agent/api.py ── agent/service.py (sessions, store, approvals)
-CLI   python -m agent.cli check|run|demo ─────────────────────────────────────────┐
-TUI   python -m agent.cli  (no command; agent/tui.py Session) ───────────────────┤
-                                                                                  ▼
-        providers.make_client (Ollama, LM Studio, llama.cpp, OpenAI-compatible) ── Agent (agent/loop.py)
-            Agent ── Toolbox (agent/tools.py, workspace jail) ── policy.decide + commands.py (deny/ask/allow)
-            Agent ── project_verifier (agent/service.py): runs the project's tests before accepting "done"
-            result.status: done | needs_review | max_steps | error | time_limit
+Clients   desktop window (omni_desktop.py, agent/qt_app)      terminal apps and omni-agent run (agent/tui_app, tui.py, cli.py)
+               │ loopback HTTP, signed in                          │ in their own process
+               ▼                                                   │
+Core      background core, one per user: agent/api.py              │
+               └──────────────► agent/service.py ◄─────────────────┘   history, audit log and locks are shared
+                                      ▼
+Agent     loop.py ──► policy.py ──► your approval ──► tools.py ──► the task's own copy ──► review ──► merge (worktrees.py)
+             └──► llm.py, providers.py: the model
 ```
-- **TUI.**
-  - `agent/tui.py` is a standard-library-only REPL:
-    - a welcome box, the `❯` prompt and a spinner
-    - one plain line per action, with inline approvals (y / n / always)
-    - slash commands (`/help` lists them); `/verbose` shows the internal steps
-  - Ctrl+C sets `client.cancel`, which closes the HTTP request so the model server stops generating (P-4).
-  - Scripts and the TUI's tests stand in for input and output through the `Session(read=, write=)` hooks.
-- **Chat versus task.**
-  - In the TUI, `/chat` calls the model with **no tools**: it cannot edit files or run commands (B.3).
-  - Task mode uses the session's approval mode: ask, auto or readonly.
-- **Honest status (D-041).** If the last test run failed, the result is `needs_review`, not `done`. That covers the model's own run and the verifier's. pytest exit 5 ("no tests collected") is not a failure (`loop.tests_ok`).
-- **Launchers.**
-  - `scripts/omni-agent.sh` / `.cmd` set `OMNI_CWD`, so the TUI works in the folder it was started from.
-  - The `.sh` scripts are executable in git.
+- **Clients hold no rights of their own.** Policy, approvals, audit and task state live in the core modules. Every client goes through `service.py`.
+- **A task from the desktop works in its own copy** (D-056). Your folder changes only when you merge the files you reviewed. The full-screen terminal app does the same; `omni-agent run` and the first terminal app (`tui.py`) still edit the folder itself.
+- **Programs:** a task can start one only through `sandbox.py`, and that is switched off (D-048).
+- **One model run at a time** across all OMNI processes; a task that waits for you lends the model to others (D-038).
 
-The section below is **historical** (v0.4.0) and kept for reference.
+## Current: which module belongs where
+Folders and boundaries are the ones in the source today. Nothing is moved or created for areas that have no code yet.
+
+| Area | Modules | State |
+|---|---|---|
+| Intelligence and reasoning | `loop.py`, `schema.py`, `chat.py` | ✅ one agent; no plans or reflection of its own |
+| Memory, context, knowledge | `store.py` (history, events, audit), `languages.py` | 🟡 history only; no project memory or retrieval |
+| Agent runtime, orchestration | `service.py`, `events.py`, `proclock.py`, `app.py`, `api.py`, `desktop_bridge.py` | ✅ for one agent; ⬜ several agents |
+| Models and providers | `llm.py`, `providers.py`, `ollama_admin.py`, `gpu.py`, `registry.py` | ✅ use of models; ⬜ registry with origin and checks |
+| Workflow engine | `workflows.py` | 🟡 two built-in workflows |
+| Execution | `sandbox.py`, `sandbox_windows.py`, `commands.py`, `containment.py`, `worktrees.py` | 🔒 programs off; ✅ task copies, merge, undo |
+| Tools and extensibility | `tools.py`, `search.py`; `skills/` (guides, not read by the app) | ✅ file tools; ⬜ skills, MCP, connectors |
+| Learning, evaluation, model lifecycle | `benchmarks/` | 🟡 measuring only; ⬜ feedback, RACD, training |
+| Native desktop | `omni_desktop.py`, `qt_app/` (`app`, `window`, `dialogs`, `widgets`, `client`, `work`) | ✅ |
+| Terminal | `cli.py`, `__main__.py`, `demo.py`, `tui_app/` (`app`, `service`, `events`, `models`, `prefs`, `review`, `settings_screen`, `pet`, `fake`), `tui.py` | ✅; `tui.py` is legacy |
+| Companion and voice | `companion.py` | 🟡 status service only, off; ⬜ voice |
+| Security, permissions, policy | `policy.py`, `access.py`, `session_auth.py`, `containment.py`; path checks in `tools.py` | ✅, see [SECURITY_MODEL.md](SECURITY_MODEL.md) |
+| Configuration, diagnostics | `settings.py`, `diagnostics.py` | ✅ |
+| Testing | `tests/`, `tests/app/` (installed app, one list per system) | ✅, see [TEST_STRATEGY.md](TEST_STRATEGY.md) |
+| Packaging, distribution | `scripts/build_app.py`, `scripts/windows_setup.py`, `windows_install.py`, `.github/workflows/` | ✅, unsigned |
+| Earlier web window (legacy) | `ui/`, the `--web` part of `omni_desktop.py` and of `scripts/start.py` | Goes when the owner has accepted the native window (D-055) |
+
+Paths without a folder are in `agent/`.
+
+**Rules for new code**
+- A new area gets a folder when its first working module arrives, not before.
+- New clients use the contracts in [CONTRACTS.md](CONTRACTS.md); no second task state, approval path or audit log.
+- Capability, availability, permission and security boundary stay separate ([PRODUCT_VISION.md](PRODUCT_VISION.md#autonomy)).
+
+The sections below are **historical** or **proposed**.
 
 ## Historical (v0.4.0)
 ```
@@ -68,4 +86,4 @@ Rules:
 - The policy and approval path stays the only route to side effects.
 - The model router sits above `make_client`.
 
-Milestones: [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
+Milestones: [IMPLEMENTATION_ROADMAP.md](history/IMPLEMENTATION_ROADMAP.md).

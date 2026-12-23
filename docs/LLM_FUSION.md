@@ -1,6 +1,6 @@
 # Model orchestration ("LLM fusion")
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** adapters to 16 model sources are built; strategies with several models are not (R7 to R9). Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
 **Definition.** In OMNI, "fusion" means orchestration: choosing, sequencing and combining calls to different models. It is
 **not** merging neural-network weights. A weight-level merge would need its own design, evaluation and decision record.
@@ -13,7 +13,7 @@
 - **Remote providers** need opt-in and a key from an environment variable.
 - **One model per task**, chosen in Settings.
 
-## Proposed (v0.8)
+## Proposed
 - **Model registry:**
   - provider, model ID, capabilities (tools, JSON, thinking), context limit, locality, measured speed, benchmark pass rate, status
   - capabilities are tested per endpoint, not assumed

@@ -1,11 +1,11 @@
 # RACD architecture
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** not built (R11). Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
 **RACD = Retrieval-Augmented Context Distillation.** It retrieves relevant prior knowledge and compresses it into a short,
 traceable context for a task. It does not change model weights and is not reinforcement learning.
 
-Status: **Proposed** (v0.9; methodology #2, LM-02). Raw material exists today: session events in SQLite, including tool
+Methodology 2 (LM-02). Raw material exists today: session events in SQLite, including tool
 calls, approvals, undo and test results.
 
 ## Layers

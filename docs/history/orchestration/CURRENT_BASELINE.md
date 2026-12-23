@@ -1,6 +1,6 @@
 # Current baseline
 
-> **Superseded (2026-12-06):** all Pi CLI / Pi coding-agent instructions here are superseded by [DECISIONS.md](../DECISIONS.md) D-039 and must not be followed. Claude Code does the work directly.
+> **Superseded (2026-12-06):** all Pi CLI / Pi coding-agent instructions here are superseded by [DECISIONS.md](../../DECISIONS.md) D-039 and must not be followed. Claude Code does the work directly.
 
 Recorded 2026-12-05 by the main orchestrator (Claude, desktop-app session). Gate **G0** of the Master Execution Blueprint.
 

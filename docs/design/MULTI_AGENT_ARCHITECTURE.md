@@ -1,8 +1,6 @@
 # Multi-agent architecture
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
-
-Status: **Proposed** (v0.8). Today there is one agent per task, and one model run at a time across the app.
+> **State:** not built (R9). Today one agent works on a task, and one model runs at a time. Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
 ## Roles (logical; may share one model)
 | Role | Does | Outputs |

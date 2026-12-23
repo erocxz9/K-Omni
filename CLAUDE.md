@@ -1,16 +1,18 @@
 # OMNI — Project Instructions (concise)
 
-Portable, hybrid AI coding and orchestration platform. Version target: 1.0 Foundation.
+General-purpose, adaptive, autonomous AI operating environment (definition, capability states and autonomy model:
+`docs/PRODUCT_VISION.md`; module map: `docs/ARCHITECTURE.md`). Version target: 1.0 Foundation.
 
 **Authoritative spec:** `docs/MASTER_ENGINEERING_DIRECTIVE.md` (complete, unabridged). It governs all
 details not stated here. Read the relevant section before starting any phase, routing, security,
 RACD, feedback or platform work. If this file and the directive ever disagree, the directive wins.
-**Requirements, status, plan and decisions:** `docs/OMNI_SPEC.md` (status §7, decisions D-001..D-024). Read its §7–§8 at the start of each session and update it when project state changes.
+**Status and next step:** `docs/TASK_STATE.md`. Read it at the start of each session and update it when project state changes.
+**Requirement IDs and decisions D-001..D-024:** `docs/OMNI_SPEC.md` (its §6–§8 are a record, not the current state).
 **Project Bible (2026-12-11, current product reference):** `docs/OMNI_PROJECT_BIBLE.md` (roadmap R0–R12, contracts, ADRs);
 agents start with `docs/AGENT_QUICK_START.md`. The repository is public: never commit personal or machine details.
 **Product target (2026-12-05):** owner's *Master Product Requirements & Technical Architecture* v1.0. Audit, traceability
-matrix and plan: `docs/history/AUDIT_2026-12-05.md`. Current step and open decisions: `docs/TASK_STATE.md`. Focused docs (architecture,
-security model, workflows, methodologies, roadmap, decisions D-025+): `docs/*.md`. Mark anything not built as *Proposed*.
+matrix and plan: `docs/history/AUDIT_2026-12-05.md`. Focused docs (architecture,
+security model, methodologies, decisions D-025+): `docs/*.md`; feature designs: `docs/design/*.md`; old reports: `docs/history/`. Mark anything not built as *Proposed*.
 The ten methodologies in OMNI_SPEC §5.4 are authoritative; never rename them.
 
 ## Identity and roles

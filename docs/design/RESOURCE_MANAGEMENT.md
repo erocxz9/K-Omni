@@ -1,9 +1,9 @@
 # Resource management
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** one model at a time, memory planning and limits are built; the tiers are a plan. Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
 ## Current
-- **One model run at a time** across the app (`SessionManager._lock`).
+- **One model run at a time** across all OMNI processes (`agent/proclock.py`). A task that waits for you lends the model to others (D-038).
 - **GPU planner** (`agent/gpu.py`):
   - NVIDIA VRAM from nvidia-smi
   - estimate = model file + KV cache (layers × KV heads × head dim × 4 bytes per token) + 0.35 GB
@@ -16,7 +16,7 @@
 - **Budgets:**
   - steps (25)
   - tokens per step (4096, doubling to 16384 after a cut-off)
-  - request timeout (600 s, one retry)
+  - request timeout (600 s, one retry; the retry works with Ollama only)
   - context compaction at about 70% of context
 - **Measured** (qwen3:4b, 4096): 30–33 tok/s; 3/6 tasks in 58 min.
 
@@ -46,7 +46,7 @@ Task: fix `add()` in a two-file Python project and run the tests (auto mode, scr
 - What remains: a model that thinks less per step, or a GPU with room for the whole model and context.
 
 ## Proposed
-- **More detection (OMNI-RES-001):** RAM and disk; AMD and Intel GPUs where possible.
-- **Wall-clock budgets** per task and per stage.
+- **More detection (OMNI-RES-001):** AMD and Intel GPUs where possible.
+- **Time limits** for each stage of a workflow; today there is one for the whole task.
 - **Model handling:** explicit unload/swap when changing models, and the download size shown before a pull.
 - **Graceful degradation:** shorter context or a smaller model under memory pressure; the companion pauses animation.

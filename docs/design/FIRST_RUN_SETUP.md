@@ -1,12 +1,6 @@
 # First-run setup
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
-
-## Current
-- On first launch, if no model or folder is set, Settings opens automatically. The empty screen shows a checklist: Ollama running, model chosen, folder set.
-- **Ollama:** connection status, installed models, and "Pull" (download only on click; progress shown).
-- **Provider:** model source picker. Remote providers are locked until "Allow remote models" is on, and Settings shows whether the key variable is set.
-- **Hardware:** GPU name and VRAM (NVIDIA), with a recommended context for the chosen model.
+> **State:** the setup wizard is built; the last section is a proposal. Checked against `main` at `2ff47c3` (24 December 2026). **Proposed** means not built. Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
 ## Current: first-run wizard (v0.6; native since D-055, `agent/qt_app/dialogs.py`)
 - **When it shows:** on start, if `setup_done` is false and no model and folder are set yet (`GET /api/agent/setup` → `needed`). Users who already set a model and folder never see it.

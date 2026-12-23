@@ -1,24 +1,26 @@
 # Chat and workspace
 
-> **Since 22 Dec 2026 (D-048):** commands, tests and git are turned off for tasks; see [SECURITY_MODEL.md](SECURITY_MODEL.md). What this page says about them describes the switched-off code. Isolated tasks are on again since 23 Dec 2026 (D-050).
+> **Since 22 Dec 2026 (D-048):** commands, tests and git are turned off for tasks; see [SECURITY_MODEL.md](../SECURITY_MODEL.md). What this page says about them describes the switched-off code.
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> **State:** built. Checked against `main` at `2ff47c3` (24 December 2026). Requirement IDs: [AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md).
 
 ## Current
-- Only **task sessions** exist. Each one runs the agent in the chosen folder under the selected approval mode.
-- "Read-only" mode is the nearest thing to chat: it can read files and run tests, but never edit.
-- Sessions are listed in the sidebar, including earlier runs from history (read-only). Since v0.5.0 every status change and event is
-  saved as it happens; a task that was running when OMNI closed shows as *Interrupted* and is never resumed automatically.
-- **Archive, restore, delete (2026-12-18):** the **×** on a finished task or a chat archives it (hidden from the list,
-  history schema v5 adds `sessions.archived`). **Archived tasks / Archived chats** at the foot of each list shows them,
-  with **↺ Restore** and **🗑 Delete**. Delete asks first and removes the record and transcript (task: record, events and
+- **Chats** (OMNI-CHAT-001 to 004): the model answers without any tools, so a chat cannot read or change files. Chats are saved, named,
+  searched, archived and deleted. **Turn into task** builds a request from the chat; you edit it, and nothing starts before you confirm.
+  The task keeps a link to its chat.
+- **Ask about a finished task** (OMNI-CHAT-006): a chat that gets the record of that task as data, and no tools.
+- **Tasks** (OMNI-TASK-001, 002): one agent works on one request, in *Ask first*, *Automatic* or *Read-only*. Every status change and event is
+  saved as it happens. A task that was running when OMNI closed shows as *Interrupted* and is never resumed or repeated by itself.
+  The list of states is in [CONTRACTS.md](../CONTRACTS.md).
+- **Archive, restore, delete (2026-12-18):** **Task or chat > Archive** hides a finished task or a chat from the list. **Show archived** at the
+  foot of each list shows them, with **Restore from archive** and **Delete** in the same menu. Delete asks first and removes the record and transcript (task: record, events and
   state history; chat: messages; tasks started from a deleted chat stay). It never touches project files, and the
-  append-only audit log keeps its entries and records each delete (`history_delete`). Running tasks, tasks still writing
-  their last events, and tasks that still have their own copy (merge or discard it first) cannot be archived or
-  deleted. API: `GET /sessions?archived=true`, `POST /sessions/{id}/archive?archived=`, `POST /sessions/{id}/delete`,
+  append-only audit log keeps its entries and records each delete (`history_delete`). Running tasks and tasks still writing
+  their last events cannot be archived or deleted. A task that still has its own copy can be archived, but not deleted:
+  merge or discard the copy first. API: `GET /sessions?archived=true`, `POST /sessions/{id}/archive?archived=`, `POST /sessions/{id}/delete`,
   `POST /conversations/{id}/delete`. The terminal app has the same: `/archive` (the open chat or task), `/archived`,
   `/restore <id>` (an id prefix is enough) and `/delete` (asks first).
-- **Rename tasks (2026-12-18):** a finished task can be renamed like a chat: **✎** next to it in the GUI list, or
+- **Rename tasks (2026-12-18):** a finished task can be renamed like a chat: **Task or chat > Rename** (F2) in the desktop app, or
   `/rename <title>` in the terminal app with the task open. The title is only a label (history schema v6 adds
   `sessions.title`); the request itself is kept, and "Run again" and "Ask about this task" still use it. An empty title
   shows the request again. Running tasks cannot be renamed. API: `POST /sessions/{id}/rename` with `{"title": ...}`.
@@ -40,7 +42,7 @@
 - **Workflows in the desktop app:** the picker next to the mode; `GET /workflows` lists them.
 - **Approvals belong to the window that started the task (D-051).** Another window can take over only once that one is gone.
 
-### Access summary for a running task (OMNI-CHAT-005, branch `omni-v06-comp-02`, uncommitted)
+### Access summary for a running task (OMNI-CHAT-005)
 - **What it shows:** under the task request, a collapsed "What this task can access" panel. It lists:
   - the project folder;
   - the model, the provider, and whether it runs on this PC or online;
@@ -61,27 +63,6 @@
 - **Limit:** the summary is kept in memory only. Tasks from earlier runs (history) show "not recorded"; storing it would need a database migration.
 - **API:** `access` is included in `GET /api/agent/sessions` and `GET /api/agent/sessions/{id}`, and is `null` for tasks from history.
 
-## Proposed (OMNI-CHAT-001..007, OMNI-TASK-001/002)
-- **Conversations:**
-  - a separate service and table
-  - a chat calls the model with **no tools**, so it cannot read or modify files
-  - named, searchable, archivable and deletable
-- **Promote to task:**
-  - turns a conversation into a reviewable task brief: workspace, goal, methodology, permissions, completion criteria
-  - the user edits and confirms it, and a link back to the conversation is kept
-- **Task workbench:** approvals, diffs, test results, undo and the speed bar stay here.
-- **Asking about a finished task:** a read-only chat with the task's summary and diffs as context, and no tools.
-- **Persisted lifecycle:**
-
-  | State | Meaning |
-  |---|---|
-  | Draft | Task intent being formed |
-  | Planned | Plan proposed, awaiting review |
-  | Running | Approved work in progress |
-  | Awaiting approval | A gated action needs review |
-  | Blocked | A dependency, policy or error prevents progress |
-  | Completed | Completion criteria evaluated |
-  | Cancelled | Stopped by the user or system |
-
-  Every transition is stored. After a restart, running tasks become Blocked ("interrupted") and are never replayed
-  automatically.
+## Proposed
+- A state before the start, in which a plan is shown and approved.
+- The changes of a finished task as context for a chat about it.

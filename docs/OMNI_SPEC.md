@@ -1,7 +1,7 @@
 # OMNI — Requirements & Development Plan
 
-**The single working document for OMNI.** Read this first in every new session.
-Last updated: 2026-12-04 · App version: v0.2 · Branch: `main`
+> **What this page is for (24 December 2026):** the register of requirement IDs (§5) and the decisions D-001 to D-024 (§9). Both are in force.
+> **§6, §7, §8 and §10 are a record** of v0.2 to v0.6.x and are not kept up to date. Today: [ARCHITECTURE.md](ARCHITECTURE.md), [TASK_STATE.md](TASK_STATE.md), and the roadmap in the [Bible](OMNI_PROJECT_BIBLE.md).
 
 | Companion file | Role |
 |---|---|
@@ -22,9 +22,9 @@ files. They remain in git history (commit `62573f7` and earlier).
 4. Environment and constraints
 5. Requirements (functional, model behaviour, accuracy & calibration dashboard, methodologies, non-functional, security, runtimes,
    frontier-class capabilities, sub-agents, output languages, connectors/skills/plugins, speed and time optimisation)
-6. Current architecture
-7. Current status and verification
-8. Development plan (Phase 2 in detail, Phase 3 capability parity and extensibility, later phases)
+6. Architecture (record)
+7. Status and verification (record)
+8. Development plan (record) (Phase 2 in detail, Phase 3 capability parity and extensibility, later phases)
 9. Decision log
 10. Risks and open issues
 11. How to run, test and contribute
@@ -33,15 +33,17 @@ files. They remain in git history (commit `62573f7` and earlier).
 ---
 
 ## 1. How to use this document
-- **Starting a session:** read §7 (status) and §8 (the next step), then the requirements that step touches.
+- **Starting a session:** read [AGENT_QUICK_START.md](AGENT_QUICK_START.md) and [TASK_STATE.md](TASK_STATE.md), then the requirements in §5 that the work touches.
 - **Requirement IDs** (`FR-…`, `MB-…`, `AC-…`, `LM-…`, `NFR-…`, `SR-…`, `PR-…`, `FC-…`, `SA-…`, `OL-…`, `PL-…`, `PF-…`) are stable. Refer to them in commits and tests.
 - **Status values:** ✅ Done (verified) · 🟡 Partial · ⬜ Planned · ⛔ Out of scope.
-- **Updating:** when a step finishes, update its requirement statuses, §7 and §8, and add a §9 entry for any decision. Keep the CHANGELOG
-  for release notes. Don't create new planning files; extend this one.
+- **Updating:** when a step finishes, update its requirement statuses here, and [TASK_STATE.md](TASK_STATE.md). New decisions go to [DECISIONS.md](DECISIONS.md).
+  Keep the CHANGELOG for release notes.
 - **Precedence:** owner instructions in chat > this document (product scope) > master directive (engineering process) > older plan documents
   (`OMNI_Project_Plan_v2.docx`, the handoff .docx), which are historical input only.
 
 ## 2. Product vision and scope
+> The product definition is [PRODUCT_VISION.md](PRODUCT_VISION.md) (D-058). This section describes its software engineering part.
+
 **Vision.** A local coding agent for Windows and Linux in the style of Codex or Claude Code. It works inside a real project:
 it reads, searches, edits, runs tests, fixes failures and asks before risky actions. It runs on the model the user chooses
 from their own machine, with no paid APIs, and lets users tune, measure and improve that model.
@@ -370,7 +372,7 @@ first token under 5 s on a warm model.
 `OLLAMA_KV_CACHE_TYPE=q8_0`, then restart Ollama; use a 4096 context; prefer `qwen3:4b` over `qwen3:8b` on this GPU (8B Q4 is 5.2 GB and
 cannot fit in 4 GB VRAM).
 
-## 6. Current architecture
+## 6. Architecture (record of v0.2)
 ```
  pywebview window / browser
         │ same-origin, no token
@@ -402,7 +404,7 @@ cannot fit in 4 GB VRAM).
 (agent, ui, core, dashboard, mcp_servers, learning, evolution, scripts, skills, tests, workspace). Config env vars: `OMNI_UI_PORT`,
 `OMNI_BACKEND_PORT`, `OLLAMA_API_BASE`, `OMNI_CONFIG_DIR`, `OMNI_WORKSPACE`, `OMNI_ENABLE_DOCKER`, `OMNI_API_TOKEN` (set by the launcher).
 
-## 7. Current status and verification
+## 7. Status and verification (record, v0.2 to v0.6.x)
 **Done (2026-12-04, Windows 11).**
 - Phase 0 audit, repository repair, v0.2 desktop app. Commits: `3045c78` (baseline import) → `2646ce9` (v0.2) → docs commits.
 - `uv run --python 3.12 pytest -q` → **99 passed, 1 skipped**. `npm run build` OK. `scripts/doctor.ps1` → ready.
@@ -498,7 +500,7 @@ model run yet) · 3 MCP 🟡 (servers hardened; Claude Code ↔ MCP worker not w
 5 restricted execution 🟡 (jail/deny/undo; no OS-level sandbox) · 6 memory ⬜ · 7 RACD ⬜ · 8 feedback/evaluation ⬜ · 9 advanced/GPU ⬜.
 The app's Phase 2 (§8) covers directive phases 6–9 for the app.
 
-## 8. Development plan
+## 8. Development plan (record; the Bible's roadmap replaced it, D-046)
 ### 8.1 Next step
 **2026-12-05:** the owner's Master Product Requirements v1.0 was audited ([AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md)). Proposed next milestone v0.5a Foundations; awaiting decisions B1–B3 ([TASK_STATE.md](TASK_STATE.md)).
 Review of v0.3.4 (limitations, frontier comparison, enhancements E1–E12, release plan v0.4–v0.7, SDLC verification): [REVIEW_2026-12-05.md](history/REVIEW_2026-12-05.md). Proposed next release v0.4 = E1, E2, E3, E7, E10, awaiting owner approval.
@@ -569,7 +571,7 @@ same task types run with a frontier agent (run manually by the owner). Measured,
 | D-024 | 2026-12-05 | v0.4 reads remote API keys from environment variables only; OS keychain storage waits for the owner's decision (review §11) | Settings shows whether the key variable is set, never the key |
 | D-011 | 2026-12-04 | All planning consolidated into this document (owner) | Replaces TASK_STATE, DECISIONS, HANDOVER, PHASE0_AUDIT, PHASE2_PLAN, DESKTOP_APP, ROADMAP. This deliberately departs from the directive §12 file list; directive file kept verbatim |
 
-## 10. Risks and open issues
+## 10. Risks and open issues (record)
 **Risks**
 - Small models score low, especially on Rust, Java and C++. Per-language results keep this visible.
 - Steering, RoPE scaling and fine-tunes can quietly lower quality. Every one is A/B-measured and gated.
