@@ -3,19 +3,23 @@
 A coding agent that runs on your own computer with local models through [Ollama](https://ollama.com).
 You describe a task, OMNI reads your project, proposes edits as diffs, and you approve or undo each change.
 
-> **Current limit:** running commands, tests and git from OMNI is turned off ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The sections below that mention tests, git or real-model benchmarks describe what is switched off.
+> **Current limit:** in the current source, running commands, tests and git from OMNI is turned off ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The sections below that mention tests, git or real-model benchmarks describe what is switched off. The published downloads are older and still run them, see [Download](#download).
+
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
-Status: early release (latest published: v0.5.1; v0.6.0-beta in preparation). See [CHANGELOG.md](CHANGELOG.md) for what changed.
+Status: early release. Published: v0.5.1 and the pre-release v0.6.0-beta, both older than this page. The next version is in preparation. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Download
+
+> [!WARNING]
+> **The published versions are old and have known security limits.** Commands that a task starts run directly on your computer, without a sandbox, and in **Auto** mode OMNI does not ask first. If you use one, open only projects you trust and do not use Auto mode. A safer version is in preparation.
 
 | System | File | How to run |
 |---|---|---|
 | Windows 10/11 | **[omni-windows-x64.zip](https://github.com/erocxz9/K-Omni/releases/latest/download/omni-windows-x64.zip)** | Unzip, open the `omni` folder, double-click `omni.exe` |
 | Linux | **[omni-linux-x64.tar.gz](https://github.com/erocxz9/K-Omni/releases/latest/download/omni-linux-x64.tar.gz)** | Extract, run `./install.sh` (installs for your user only, no sudo) |
 
-From v0.6 on there is also a Windows installer (`omni-windows-x64-setup.exe`) and a Linux AppImage (`omni-linux-x64.AppImage`),
+From the next version on there is also a Windows installer (`omni-windows-x64-setup.exe`) and a Linux AppImage (`omni-linux-x64.AppImage`),
 and OMNI opens in a native window on both systems.
 
 These are the app itself. On the [Releases page](https://github.com/erocxz9/K-Omni/releases/latest), GitHub also lists
@@ -123,7 +127,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 ## Releasing
 
 Set `VERSION` in `scripts/build_app.py`, add a CHANGELOG entry, then commit and push `main`. After that, push a tag on its own:
-`git tag -a v0.6.0-beta -m "OMNI v0.6.0-beta"` and `git push origin v0.6.0-beta`. GitHub Actions tests the code, builds the packages and publishes the release.
+`git tag -a vX.Y.Z -m "OMNI vX.Y.Z"` and `git push origin vX.Y.Z`. GitHub Actions tests the code, builds the packages and publishes the release.
 
 ## License
 

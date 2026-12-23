@@ -26,6 +26,7 @@
 - `requirements.txt` regenerated from `uv.lock`: only the product's own dependencies (the legacy extras had stayed in it).
 
 ### Security
+- **The README and the release pages warn about the old downloads:** v0.6.0-beta and earlier run a task's commands without a sandbox.
 - **Isolated tasks share nothing with your repository.** The earlier design used linked worktrees: code in a task could move your branches, and programs it planted ran during OMNI's own review. Copies made by older versions are kept, but OMNI no longer reviews or merges them.
 - **Approvals belong to the window that started the task.** Another program that signs in to OMNI cannot approve its actions, even with the right id.
 - **A task can start a program only inside a sandbox** (AppContainer on Windows, bubblewrap on Linux): there is no other code path left, and without a sandbox nothing starts. Commands themselves stay off.
@@ -95,7 +96,7 @@
 - **Ctrl+C** in the terminal app now stops the model on the server too, so the next task no longer waits behind it.
 - **Linux launchers** (`scripts/*.sh`) are executable again.
 
-## v0.6.0-beta — chat, first-run setup, security hardening (candidate, not yet released)
+## v0.6.0-beta — chat, first-run setup, security hardening (pre-release, published 2026-12-09)
 ### Security
 - **Source run serves only the token-protected agent API** (SEC-01). The older `dashboard` routes are no longer reachable
   from `scripts/start.py`, and API auth fails closed: no token configured → 503, wrong or missing token → 401.
