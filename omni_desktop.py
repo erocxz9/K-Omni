@@ -1,16 +1,16 @@
-"""OMNI desktop launcher: one process serves the static UI and the agent API on loopback, then opens the app window.
+"""OMNI desktop launcher: starts or finds the background core, then opens the native window (agent/qt_app, D-055).
 
-This is the entry point for packaged builds (Windows .exe, Linux bundle). It needs no Node.js at runtime:
-the UI is the static export in ui/out (`OMNI_EXPORT=1 npm run build`).
+This is the entry point for source runs and packaged builds. The core is a separate process, one per user, so tasks outlive
+the window. The window talks to it over loopback:
+* a fresh random token is created for each core and kept inside its process;
+* a client calls /api/<path>; the core checks the request is loopback and same-origin, then forwards it to /api/agent/<path>
+  with the token added. The token itself never reaches the client.
 
-Security matches the development setup (scripts/start.py + the Next proxy):
-* a fresh random token is created for each launch and kept inside this process;
-* the browser calls /api/<path>; this server checks the request is loopback and same-origin, then forwards it
-  to /api/agent/<path> with the token added. The token itself never reaches the page.
+Usage: omni [--port 0] [--check] [--core] [--install | --uninstall]
 
-Usage: omni [--port 0] [--no-window] [--check] [--core] [--install | --uninstall]
-
-`--core` (R3): run only the core (UI + agent API) with no window, one per user, so tasks outlive the window.
+`--web` opens the earlier window, a web page in WebView2 or WebKitGTK, and `--no-window` that page in a browser. Both are for
+source runs only (they need `ui/out` and the `web` extra) and go once the native window has been accepted. OMNI never falls
+back to them on its own.
 """
 import argparse
 import os
@@ -99,6 +99,8 @@ class DesktopApp:
             target = target.with_suffix(".html")
         if not target.is_file():
             target = root / "404.html" if (root / "404.html").exists() else root / "index.html"
+        if not target.is_file():   # the packaged app has no web page
+            return await _json(send, 404, "not found")
         import mimetypes
         ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
@@ -336,10 +338,18 @@ def attach_url(info: dict) -> str:
 CORE_COMMAND: list[str] | None = None   # Linux: set in the window's process, which runs in the system's Python
 
 
+def in_appimage() -> bool:
+    here = os.environ.get("APPDIR", "")
+    return bool(getattr(sys, "frozen", False) and here and os.environ.get("APPIMAGE")
+                and Path(sys.executable).resolve().is_relative_to(Path(here).resolve()))
+
+
 def own_command() -> list[str]:
     """How to start this program again."""
     if CORE_COMMAND:
         return CORE_COMMAND
+    if in_appimage():   # the core gets a mount of its own: this window's goes away when the window closes
+        return [os.environ["APPIMAGE"]]
     return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
 
 
@@ -405,8 +415,8 @@ def start_core_process(env: dict | None = None):
               else {"start_new_session": True})
     config_dir().mkdir(parents=True, exist_ok=True)
     with open(config_dir() / "core.log", "ab") as log:
-        return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True,
-                                cwd=str(Path(__file__).resolve().parent), **detach)
+        return subprocess.Popen(cmd, env=env or (outside_env() if in_appimage() else None), stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=log, close_fds=True, cwd=str(config_dir()), **detach)   # never keeps the app's folder in use
 
 
 def core_url(env: dict | None = None, timeout: float = 60.0) -> str:
@@ -602,24 +612,72 @@ def run_setup(remove: bool, quiet: bool) -> int:
         return 1
     try:
         if running_core() is not None or windows_open():
-            raise RuntimeError("OMNI is running. Close it with Settings > Quit OMNI, then try again.")
+            raise RuntimeError("OMNI is running. Close it with File > Quit OMNI, then try again.")
         if remove:
             windows_install.uninstall()
             box("OMNI was removed. Your settings and history are kept.", 0x40)
         else:
             exe = windows_install.install(Path(sys.executable).parent, (bundle_root() / "VERSION").read_text(encoding="utf-8"))
-            box(f"OMNI is installed. Open it from the Start menu.\n\n{exe}", 0x40)
+            if not quiet and box(f"OMNI is installed, with an entry in the Start menu.\n\n{exe}\n\nOpen it now?", 0x4 | 0x40) == 6:
+                import subprocess
+                subprocess.Popen([str(exe)], cwd=str(exe.parent), env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, close_fds=True)
         return 0
     except Exception as exc:   # a full disk, a file in use, OMNI still running: say so and leave things as they are
         box(f"Not {'removed' if remove else 'installed'}: {exc}", 0x30)
         return 1
 
 
+def version() -> str:
+    try:
+        return (bundle_root() / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        import tomllib
+        return tomllib.loads((bundle_root() / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def app_icon() -> Path:
+    return next(p for p in (bundle_root() / "favicon.ico", bundle_root() / "ui/app/favicon.ico") if p.exists())
+
+
+def native_window() -> int:
+    """The app. If it cannot open, it says why; it never opens a web page instead."""
+    try:
+        from agent.qt_app import app
+    except ImportError as exc:
+        print(f"[ERR] OMNI's window cannot start: {exc}", file=sys.stderr, flush=True)
+        return 1
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        print("[ERR] OMNI's window needs a graphical desktop; in a terminal use: omni-agent tui --textual", file=sys.stderr, flush=True)
+        return 1
+
+    def attach() -> tuple[str, int | None]:
+        return core_url(), (running_core() or {}).get("pid")
+    presence = hold_window_lock()   # tells the core a window is open
+    try:
+        return app.run(version(), app_icon(), attach, follow_core)
+    finally:
+        presence.release()
+
+
+def self_check(port: int) -> int:
+    """The core answers and the real window, drawn without a display, loads from it."""
+    import json
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from agent.qt_app import app
+    server, _ = serve(port, secrets.token_urlsafe(32))
+    from agent import ollama_admin
+    ok = app.check(launch_url(port), app_icon())
+    print(json.dumps({"ok": ok, "ollama": ollama_admin.health()}, default=str), flush=True)
+    server.should_exit = True
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="omni", description="OMNI local coding agent")
     ap.add_argument("--port", type=int, default=int(os.environ.get("OMNI_PORT", "0")), help="0 = pick a free port")
-    ap.add_argument("--no-window", action="store_true", help="open in the default browser instead of an app window")
-    ap.add_argument("--check", action="store_true", help="start, verify the UI and API answer, then exit")
+    ap.add_argument("--no-window", action="store_true", help="source runs: the earlier web page, in the default browser")
+    ap.add_argument("--web", action="store_true", help="source runs: the earlier window, which shows a web page")
+    ap.add_argument("--check", action="store_true", help="start, verify that the core and the window work, then exit")
     ap.add_argument("--core", action="store_true", help="run only the core (no window), one per user")
     ap.add_argument("--install", action="store_true", help="Windows app: install for this user, with a Start menu entry")
     ap.add_argument("--uninstall", action="store_true", help="Windows app: remove the installed app; settings and history stay")
@@ -635,25 +693,18 @@ def main(argv: list[str] | None = None) -> int:
         return run_setup(args.uninstall, args.quiet)
     if args.core:
         return run_core(args.port)
+    if args.check:
+        return self_check(args.port or free_port())
+    if not (args.web or args.no_window):
+        return native_window()
+    return web_window(args, argv)
+
+
+def web_window(args: argparse.Namespace, argv: list[str] | None) -> int:
+    """The earlier desktop window (D-054), kept until the native one has been accepted."""
     if not (ui_dir() / "index.html").exists():
         print(f"[ERR] UI files missing at {ui_dir()}; build them with: OMNI_EXPORT=1 npm run build", file=sys.stderr)
         return 1
-    if args.check:
-        port = args.port or free_port()
-        server, _ = serve(port, secrets.token_urlsafe(32))
-        url = f"http://127.0.0.1:{port}"
-        import json
-        import urllib.request
-        page = urllib.request.urlopen(url + "/", timeout=10).read()
-        code = launch_url(port).rsplit("=", 1)[1]
-        start = urllib.request.Request(url + "/api/session/start", data=json.dumps({"code": code}).encode(),
-                                       headers={"content-type": "application/json", "x-omni-request": "1"})
-        cookie = urllib.request.urlopen(start, timeout=10).headers["set-cookie"].split(";", 1)[0]
-        req = urllib.request.Request(url + "/api/health", headers={"cookie": cookie})
-        health = json.loads(urllib.request.urlopen(req, timeout=30).read())
-        print(json.dumps({"ok": b"<html" in page.lower(), "ollama": health.get("ollama")}, default=str))
-        server.should_exit = True
-        return 0
     no_window = ""
     if sys.platform.startswith("linux") and not args.no_window and CORE_COMMAND is None:
         no_window = window_in_system_python(sys.argv[1:] if argv is None else argv)   # does not return if it works
@@ -688,8 +739,7 @@ def main(argv: list[str] | None = None) -> int:
             if pid:   # Quit (from any window) closes this window too; a crash says so instead of a dead page
                 threading.Thread(target=follow_core, args=(pid, window.destroy,
                                                            lambda: window.load_html(CRASHED_HTML)), daemon=True).start()
-        icon = next(p for p in (bundle_root() / "favicon.ico", bundle_root() / "ui/app/favicon.ico") if p.exists())
-        webview.start(load, icon=str(icon))
+        webview.start(load, icon=str(app_icon()))
         desktop_bridge.set_folder_picker(None)
     except Exception as exc:  # no pywebview / no GUI backend: use the browser
         if not args.no_window:

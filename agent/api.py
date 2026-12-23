@@ -91,12 +91,12 @@ class SettingsIn(BaseModel):
 class TaskIn(BaseModel):
     task: str = Field(..., min_length=1, max_length=20000)
     conversation_id: str = Field("", max_length=40)
-    isolated: bool = False                       # work in an own copy; the user's folder changes only on merge (D-050)
     workflow: str = Field("", max_length=80)     # built-in workflow id; "" = the default flow
 
 
 class MergeIn(BaseModel):
     review: str = Field(..., min_length=1, max_length=64)   # what GET .../worktree returned with the diff the user saw
+    files: list[int] | None = Field(None, max_length=100_000)   # positions in its `changes`; None = all of them
 
 
 class ConversationIn(BaseModel):
@@ -537,8 +537,11 @@ def delete_session(sid: str) -> dict[str, bool]:
 
 @router.post("/sessions")
 def start_session(body: TaskIn, request: Request) -> dict[str, Any]:
+    settings = settings_store.load()
+    # a task that may write always gets its own copy, and no client can ask otherwise; a read-only one sees the folder (D-056)
+    isolated = settings.mode != "readonly"
     try:
-        return manager.start(body.task, settings_store.load(), body.conversation_id, isolated=body.isolated,
+        return manager.start(body.task, settings, body.conversation_id, isolated=isolated,
                              workflow=body.workflow, owner=_window(request)).summary()
     except KeyError as exc:
         raise HTTPException(404, "no such conversation") from exc
@@ -586,7 +589,7 @@ def worktree_review(sid: str) -> dict[str, Any]:
 
 @router.post("/sessions/{sid}/worktree/merge")
 def worktree_merge(sid: str, body: MergeIn) -> dict[str, Any]:
-    return {"merged": _worktree_action(sid, lambda: manager.worktree_merge(sid, body.review))}
+    return {"merged": _worktree_action(sid, lambda: manager.worktree_merge(sid, body.review, body.files))}
 
 
 @router.post("/sessions/{sid}/worktree/discard")
@@ -608,7 +611,7 @@ def get_session(sid: str) -> dict[str, Any]:
     s = _session(sid)
     from agent import worktrees
     return {**s.summary(), "events": s.events, "kept_copy": bool(s.workspace) and worktrees.owns(s.workspace),
-            "folder_gone": not Path(s.workspace).is_dir()}
+            "folder_gone": not Path(s.workspace).is_dir(), "can_undo": manager.can_undo(s)}
 
 
 @router.get("/sessions/{sid}/events")

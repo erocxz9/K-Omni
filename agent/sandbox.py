@@ -1,5 +1,5 @@
-"""OS sandbox for programs a task starts (D-052). Built and tested on its own; no task uses it yet: commands stay off
-(agent/containment.py) until the owner turns them on.
+"""OS sandbox for programs a task starts (D-052). Toolbox._exec, the one place a task can start a program, has no other
+way to do it (D-056). Commands themselves stay off (agent/containment.py) until the owner turns them on.
 
 A program in here can change one folder, the task's own copy. It cannot read the user's files or OMNI's settings, reach
 any network (this computer's own ports included), or open other processes, and nothing it starts outlives run().
@@ -15,6 +15,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -30,6 +31,13 @@ MAX_MEMORY = 4 * 1024 ** 3
 
 class SandboxUnavailable(RuntimeError):
     pass
+
+
+def problem() -> str:
+    """Why there can be no sandbox on this computer; "" if nothing is known to be in the way."""
+    if os.name == "nt":
+        return ""
+    return _bwrap_problem() if sys.platform == "linux" else "there is no sandbox for this system"
 
 
 @dataclass
@@ -72,6 +80,12 @@ def _watch(timeout: float, cancel: threading.Event | None, log: Path):
     return why_stop
 
 
+def _is_python(name: str) -> bool:
+    """The Python for project code, by name or as the full path that agent.commands.parse_command puts there."""
+    from agent.commands import python_executable
+    return name in ("python", "python3") or name == python_executable()
+
+
 def _python() -> tuple[Path, Path, list[Path]]:
     """(interpreter, its installation, its package folders) of the Python that runs project tests."""
     from agent.commands import python_executable
@@ -100,12 +114,11 @@ def _bwrap_problem() -> str:
 
 
 def _linux(argv: list[str], work: Path, tmp: Path, out, why_stop) -> tuple[int | None, str]:
-    problem = _bwrap_problem()
-    if problem:
-        raise SandboxUnavailable(problem)
+    if problem():
+        raise SandboxUnavailable(problem())
     see: list[Path] = []
     env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": "/tmp", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
-    if argv[0] in ("python", "python3"):
+    if _is_python(argv[0]):
         exe, base, packages = _python()
         argv = [str(exe.resolve()), *argv[1:]]
         see = [base, *packages]
@@ -166,7 +179,7 @@ def _windows(argv: list[str], work: Path, tmp: Path, out, why_stop) -> tuple[int
            "COMSPEC": rf"{root}\System32\cmd.exe", "PATH": rf"{root}\System32;{root}", "TEMP": str(tmp), "TMP": str(tmp),
            "USERPROFILE": str(work), "HOME": str(work), "APPDATA": str(tmp), "LOCALAPPDATA": str(tmp),
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "NoDefaultCurrentDirectoryInExePath": "1"}
-    if argv[0] in ("python", "python3"):
+    if _is_python(argv[0]):
         argv = [str(_windows_python()), *argv[1:]]
     else:
         found = shutil.which(argv[0])

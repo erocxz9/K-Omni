@@ -3,7 +3,7 @@
 A coding agent that runs on your own computer with local models through [Ollama](https://ollama.com).
 You describe a task, OMNI reads your project, proposes edits as diffs, and you approve or undo each change.
 
-> **Current limit:** running commands, tests and git from OMNI is turned off until tasks run in a sandbox ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The sections below that mention tests, git or real-model benchmarks describe what returns after that.
+> **Current limit:** running commands, tests and git from OMNI is turned off ([why](docs/SECURITY_MODEL.md)). Run your project's tests yourself after a task. The sections below that mention tests, git or real-model benchmarks describe what is switched off.
 No cloud account or paid API is needed. Windows 10/11 and Linux.
 
 Status: early release (latest published: v0.5.1; v0.6.0-beta in preparation). See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -14,6 +14,9 @@ Status: early release (latest published: v0.5.1; v0.6.0-beta in preparation). Se
 |---|---|---|
 | Windows 10/11 | **[omni-windows-x64.zip](https://github.com/erocxz9/K-Omni/releases/latest/download/omni-windows-x64.zip)** | Unzip, open the `omni` folder, double-click `omni.exe` |
 | Linux | **[omni-linux-x64.tar.gz](https://github.com/erocxz9/K-Omni/releases/latest/download/omni-linux-x64.tar.gz)** | Extract, run `./install.sh` (installs for your user only, no sudo) |
+
+From v0.6 on there is also a Windows installer (`omni-windows-x64-setup.exe`) and a Linux AppImage (`omni-linux-x64.AppImage`),
+and OMNI opens in a native window on both systems.
 
 These are the app itself. On the [Releases page](https://github.com/erocxz9/K-Omni/releases/latest), GitHub also lists
 "Source code (zip)" and "Source code (tar.gz)": those contain only the source files, not the app.
@@ -27,20 +30,21 @@ Click **More info → Run anyway**.
 
 ## Using it
 
-1. Open **Settings**: choose the project folder (**Choose…** opens the folder dialog), the model and how much the agent may
+1. Follow the setup, or open **File > Settings**: choose the project folder (**Browse…** opens the folder dialog), the model and how much the agent may
    do on its own. Settings also shows whether your context size fits in GPU memory and recommends one.
    Approvals:
    - **Ask first**: every edit and command waits for your approval; running the project's tests is approved once per task.
    - **Auto**: allowed actions run; dangerous ones stay blocked.
    - **Read-only**: questions only; reads files and git history, never runs commands or tests.
 2. Type a task, e.g. "fix the failing test in tests/test_math.py".
-3. Review each proposed edit, approve or deny it, and use **Undo** to restore every file the run changed.
+3. Review each proposed edit and approve or deny it. The task works in its own copy of your project: your folder changes only
+   when you choose **Review and merge** and tick the files you want. **Undo changes** takes a merge back.
 
 What the agent can and cannot do:
 - It can list, read and search files, edit them, run tests, and use `git status`, `diff` and `commit`.
 - It cannot leave the project folder, run a shell, delete files, use the network, install packages, or `git push`/`reset`/`clean`.
-- Every changed file is backed up under `.omni/backups/` in the project.
-- The app listens only on `127.0.0.1` and uses a fresh random token each launch, so websites can't control it.
+- Every file a merge replaces is kept, so the merge can be undone.
+- The app listens only on `127.0.0.1` and uses a fresh random token each launch, so websites can't control it. The window is not a web page.
 
 **Online models (optional).** Under *Model source*, pick OpenAI, Gemini, Claude, Mistral, Groq, OpenRouter or DeepSeek,
 turn on **Allow remote models**, and set your API key as an environment variable (for example `OPENAI_API_KEY`) before
@@ -48,7 +52,7 @@ starting OMNI. Your task and project files are then sent to that provider, and u
 ChatGPT Plus or Claude Pro subscriptions cannot be used; you need an API key. Local servers (LM Studio, llama.cpp, vLLM,
 Jan…) work without a key.
 
-**Speed bar.** While a task runs, the bar above the task box shows tokens per second, step time, context use and how much of
+**Speed.** While a task runs, the bar at the bottom of the window shows tokens per second, step time, context use and how much of
 the model sits on the GPU.
 
 Settings are saved in `%APPDATA%\OMNI\settings.json` on Windows and `~/.config/omni/` on Linux.
@@ -66,12 +70,12 @@ Full results and settings are in [docs/OMNI_SPEC.md](docs/OMNI_SPEC.md) §7.
 
 ## Run from source (developers)
 
-Needs [uv](https://docs.astral.sh/uv/), Node.js 20+ and Ollama.
+Needs [uv](https://docs.astral.sh/uv/) and Ollama.
 
 ```powershell
 git clone https://github.com/erocxz9/K-Omni.git
 cd K-Omni
-.\scripts\bootstrap.ps1     # once: Python environment and UI build
+.\scripts\bootstrap.ps1     # once: Python environment
 .\scripts\doctor.ps1        # checks what is missing
 .\scripts\start.ps1         # starts OMNI
 ```
@@ -107,8 +111,9 @@ See [docs/DEMO.md](docs/DEMO.md).
 | Folder | Contents |
 |---|---|
 | `agent/` | The agent: loop, tools, safety policy, model clients, settings, history |
-| `ui/` | Desktop interface (Next.js) |
-| `omni_desktop.py` | Entry point of the packaged app |
+| `agent/qt_app/` | The desktop window (Qt 6) |
+| `omni_desktop.py` | Entry point of the desktop app: window and background core |
+| `ui/` | The earlier web page (Next.js), for source runs with `--web`; the app's icons |
 | `benchmarks/` | Benchmark runner and tasks |
 | `scripts/` | Install, diagnose, start and build scripts for Windows and Linux |
 | `tests/` | Test suite |
@@ -118,7 +123,7 @@ See [docs/DEMO.md](docs/DEMO.md).
 ## Releasing
 
 Set `VERSION` in `scripts/build_app.py`, add a CHANGELOG entry, then commit and push `main`. After that, push a tag on its own:
-`git tag -a v0.6.0-beta -m "OMNI v0.6.0-beta"` and `git push origin v0.6.0-beta`. GitHub Actions tests the code, builds both packages and publishes the release.
+`git tag -a v0.6.0-beta -m "OMNI v0.6.0-beta"` and `git push origin v0.6.0-beta`. GitHub Actions tests the code, builds the packages and publishes the release.
 
 ## License
 

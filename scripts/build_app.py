@@ -1,25 +1,28 @@
 """Build the OMNI desktop app for the current OS (FR-16).
 
-Windows -> dist/omni/omni.exe + dist/omni-<version>-windows-x64.zip
-Linux   -> dist/omni/omni     + dist/omni-<version>-linux-x64.tar.gz (contains install.sh: per-user install, no sudo)
+Windows -> dist/omni/omni.exe + dist/omni-<version>-windows-x64-setup.exe (the installer) + dist/omni-<version>-windows-x64.zip
+Linux   -> dist/omni/omni     + dist/omni-<version>-linux-x64.AppImage + dist/omni-<version>-linux-x64.tar.gz (with install.sh)
 
-Steps: static UI export (Next.js) -> PyInstaller one-folder bundle -> archive. PyInstaller is fetched into a temporary
-uv environment for the build only; it is not added to the project. Node.js is needed to build, not to run.
+Steps: PyInstaller one-folder bundle with the native window -> self-check -> packages. PyInstaller is fetched into a
+temporary uv environment for the build only; it is not added to the project. The AppImage needs `mksquashfs` (package
+squashfs-tools) and AppImage's small start program, which is downloaded once at a fixed version and checked against its hash.
 
-Usage: python scripts/build_app.py [--skip-ui] [--console]
+Usage: python scripts/build_app.py [--console]
 """
 import argparse
+import hashlib
 import os
 import platform
 import shutil
 import subprocess
 import sys
 import tarfile
+import urllib.request
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _common import PYTHON_VERSION, ROOT, UI_DIR, say, which  # noqa: E402
+from _common import PYTHON_VERSION, ROOT, say, which  # noqa: E402
 
 VERSION = "0.6.0-beta"
 SEP = ";" if os.name == "nt" else ":"
@@ -30,59 +33,29 @@ def run(cmd: list[str], cwd: Path, env: dict | None = None) -> None:
     subprocess.run(cmd, cwd=str(cwd), env=env, check=True, shell=False)
 
 
-def build_ui() -> None:
-    npm = which("npm")
-    if not npm:
-        raise SystemExit("npm not found: install Node.js 20+ to build the UI")
-    if not (UI_DIR / "node_modules").exists():
-        run([npm, "ci"], UI_DIR)
-    env = dict(os.environ, OMNI_EXPORT="1", NEXT_TELEMETRY_DISABLED="1")
-    shutil.rmtree(UI_DIR / "out", ignore_errors=True)
-    run([npm, "run", "build"], UI_DIR, env)
-    if not (UI_DIR / "out" / "index.html").exists():
-        raise SystemExit("UI export failed: ui/out/index.html missing")
-
-
-def window_sources(uv: str) -> None:
-    """The window runs in the system's Python on Linux (omni_desktop.window_in_system_python), which cannot read the
-    packaged modules: it gets the plain files of the parts it uses."""
-    found = subprocess.run([uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "python", "-c",
-                            "import webview, proxy_tools, bottle, typing_extensions as t\n"
-                            "print(webview.__path__[0], proxy_tools.__path__[0], bottle.__file__, t.__file__, sep='\\n')"],
-                           cwd=str(ROOT), capture_output=True, text=True, check=True).stdout.split("\n")[:4]
-    dest = ROOT / "build" / "window"
-    shutil.rmtree(dest, ignore_errors=True)
-    dest.mkdir(parents=True)
-    for src in [ROOT / "omni_desktop.py", ROOT / "agent", *map(Path, found)]:
-        if src.is_dir():
-            shutil.copytree(src, dest / src.name, ignore=shutil.ignore_patterns("__pycache__", "lib"))
-        else:
-            shutil.copy(src, dest)
-
-
-def build_bundle(console: bool) -> Path:
+def pyinstaller(*args: str) -> None:
     uv = which("uv")
     if not uv:
         raise SystemExit("uv not found: run scripts/bootstrap first")
+    run([uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller", "--noconfirm",
+         "--clean", "--icon", "ui/app/favicon.ico", *args], ROOT)
+
+
+def build_bundle(console: bool) -> Path:
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT / "build" / "VERSION").write_text(VERSION, encoding="utf-8")
-    data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks"), ("build/VERSION", "."), ("ui/app/icon.svg", "."),
-            ("ui/app/favicon.ico", ".")]
-    cmd = [uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller",
-           "--noconfirm", "--clean", "--onedir", "--name", "omni", "--icon", "ui/app/favicon.ico",
+    data = [("benchmarks/tasks", "benchmarks/tasks"), ("build/VERSION", "."), ("ui/app/icon.svg", "."), ("ui/app/favicon.ico", "."),
+            ("LICENSE", "."), ("docs/licenses", "licenses")]
+    cmd = ["--onedir", "--name", "omni",
            "--collect-submodules", "uvicorn", "--collect-submodules", "agent", "--collect-submodules", "benchmarks",
-           "--collect-submodules", "webview",
+           "--copy-metadata", "pyside6-essentials", "--exclude-module", "webview",
            "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "_pytest"]
     if not console:
         cmd.append("--windowed")
-    if platform.system() == "Linux":
-        window_sources(uv)
-        data.append(("build/window", "."))
     for src, dst in data:
         if (ROOT / src).exists():
             cmd += ["--add-data", f"{src}{SEP}{dst}"]
-    cmd.append("omni_desktop.py")
-    run(cmd, ROOT)
+    pyinstaller(*cmd, "omni_desktop.py")
     out = ROOT / "dist" / "omni"
     if not out.exists():
         raise SystemExit("PyInstaller did not produce dist/omni")
@@ -103,7 +76,7 @@ BIN="$HOME/.local/bin"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 for p in /proc/[0-9]*/exe; do
   if [ "$(readlink "$p" 2>/dev/null)" = "$(readlink -f "$DEST")/app/omni" ]; then
-    echo "OMNI is running. Close it with Settings > Quit OMNI, then try again." >&2
+    echo "OMNI is running. Close it with File > Quit OMNI, then try again." >&2
     exit 1
   fi
 done
@@ -132,6 +105,53 @@ echo "Uninstall: rm -rf \\"$DEST\\" \\"$BIN/omni\\" \\"$APPS/omni.desktop\\""
 """
 
 
+def windows_setup(bundle: Path) -> Path:
+    name = f"omni-{VERSION}-windows-x64-setup"
+    pyinstaller("--onefile", "--windowed", "--name", name, "--add-data", f"{bundle}{SEP}omni", "scripts/windows_setup.py")
+    return bundle.parent / f"{name}.exe"
+
+
+APPIMAGE_RUNTIME = ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+                    "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d")
+DESKTOP_ENTRY = """[Desktop Entry]
+Type=Application
+Name=OMNI
+Comment=Local AI coding agent
+Exec=omni
+Icon=omni
+Terminal=false
+StartupWMClass=omni
+Categories=Development;
+"""
+
+
+def appimage(bundle: Path) -> Path:
+    """One file that runs on its own: AppImage's start program followed by a compressed image of the app."""
+    url, digest = APPIMAGE_RUNTIME
+    runtime = ROOT / "build" / f"appimage-runtime-{digest[:12]}"
+    if not runtime.exists():
+        data = urllib.request.urlopen(url, timeout=60).read()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise SystemExit("the AppImage start program is not the expected one: nothing was built from it")
+        runtime.write_bytes(data)
+    top = ROOT / "build" / "AppDir"
+    shutil.rmtree(top, ignore_errors=True)
+    shutil.copytree(bundle, top / "usr" / "lib" / "omni", symlinks=True)
+    icons, apps = top / "usr/share/icons/hicolor/scalable/apps", top / "usr/share/applications"
+    for folder in (icons, apps):
+        folder.mkdir(parents=True)
+    for icon in (icons / "omni.svg", top / "omni.svg", top / ".DirIcon"):
+        shutil.copy(ROOT / "ui" / "app" / "icon.svg", icon)
+    for entry in (apps / "omni.desktop", top / "omni.desktop"):
+        entry.write_text(DESKTOP_ENTRY, encoding="utf-8")
+    (top / "AppRun").symlink_to("usr/lib/omni/omni")
+    image, out = ROOT / "build" / "omni.squashfs", bundle.parent / f"omni-{VERSION}-linux-x64.AppImage"
+    run(["mksquashfs", str(top), str(image), "-root-owned", "-noappend", "-comp", "zstd", "-quiet", "-no-progress"], ROOT)
+    out.write_bytes(runtime.read_bytes() + image.read_bytes())
+    out.chmod(0o755)
+    return out
+
+
 def archive(bundle: Path) -> Path:
     dist = bundle.parent
     if os.name == "nt":
@@ -154,17 +174,15 @@ def archive(bundle: Path) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build the OMNI desktop app")
-    ap.add_argument("--skip-ui", action="store_true", help="reuse an existing ui/out export")
     ap.add_argument("--console", action="store_true", help="keep a console window (debugging)")
     args = ap.parse_args()
-    if not args.skip_ui:
-        build_ui()
     bundle = build_bundle(args.console)
     exe = bundle / ("omni.exe" if os.name == "nt" else "omni")
     say("INFO", f"self-check: {exe} --check")
-    subprocess.run([str(exe), "--check", "--no-window"], check=True, timeout=180, shell=False)
-    out = archive(bundle)
-    say("OK", f"built {out} ({out.stat().st_size / 1e6:.0f} MB)")
+    subprocess.run([str(exe), "--check"], check=True, timeout=180, shell=False)
+    for make in (archive, windows_setup if os.name == "nt" else appimage):
+        out = make(bundle)
+        say("OK", f"built {out} ({out.stat().st_size / 1e6:.0f} MB)")
     return 0
 
 

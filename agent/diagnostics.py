@@ -45,9 +45,13 @@ def report(manager, active_model: str | None = None) -> dict[str, Any]:
     ws = Path(s.workspace) if s.workspace else None
     checks.append({"name": "project folder", "status": "ok" if ws and ws.is_dir() else "warn",
                    "detail": "set and found" if ws and ws.is_dir() else ("not found" if ws else "not set")})
-    from agent import containment, worktrees
+    from agent import containment, sandbox, worktrees
     checks.append({"name": "safety limits", "status": "warn" if containment.ACTIVE else "ok",
                    "detail": containment.COMMANDS if containment.ACTIVE else "none"})
+    why = sandbox.problem()
+    checks.append({"name": "sandbox", "status": "warn" if why else "ok",
+                   "detail": f"{why}. Tasks could not run programs here" if why else "available; not needed while commands are off"
+                   if containment.ACTIVE else "available"})
     from agent.store import UNFINISHED
     running = {sid for sid, x in list(manager.sessions.items()) if x.status in UNFINISHED}
     kept = [sid for sid in worktrees.kept() if sid not in running]

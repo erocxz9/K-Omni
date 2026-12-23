@@ -8,14 +8,8 @@ anyio==4.16.0
     # via
     #   fastapi
     #   starlette
-bottle==0.13.5
-    # via pywebview
-cffi==2.1.1 ; sys_platform == 'win32'
-    # via clr-loader
 click==8.5.1
     # via uvicorn
-clr-loader==0.3.1 ; sys_platform == 'win32'
-    # via pythonnet
 fastapi==0.165.1
     # via omni
 h11==0.16.0
@@ -24,47 +18,16 @@ idna==3.20
     # via anyio
 opentelemetry-api==1.45.3
     # via fastapi
-packaging==26.4 ; sys_platform == 'openbsd6'
-    # via qtpy
-proxy-tools==0.1.0
-    # via pywebview
-pycparser==3.12 ; implementation_name != 'PyPy' and sys_platform == 'win32'
-    # via cffi
 pydantic==2.14.4
     # via
     #   fastapi
     #   omni
 pydantic-core==2.50.5
     # via pydantic
-pyobjc-core==13.1 ; sys_platform == 'darwin'
-    # via
-    #   pyobjc-framework-cocoa
-    #   pyobjc-framework-quartz
-    #   pyobjc-framework-security
-    #   pyobjc-framework-uniformtypeidentifiers
-    #   pyobjc-framework-webkit
-    #   pywebview
-pyobjc-framework-cocoa==13.1 ; sys_platform == 'darwin'
-    # via
-    #   pyobjc-framework-quartz
-    #   pyobjc-framework-security
-    #   pyobjc-framework-uniformtypeidentifiers
-    #   pyobjc-framework-webkit
-    #   pywebview
-pyobjc-framework-quartz==13.1 ; sys_platform == 'darwin'
-    # via pywebview
-pyobjc-framework-security==13.1 ; sys_platform == 'darwin'
-    # via pywebview
-pyobjc-framework-uniformtypeidentifiers==13.1 ; sys_platform == 'darwin'
-    # via pywebview
-pyobjc-framework-webkit==13.1 ; sys_platform == 'darwin'
-    # via pywebview
-pythonnet==3.2.1 ; sys_platform == 'win32'
-    # via pywebview
-pywebview==6.2.1
+pyside6-essentials==6.12.1
     # via omni
-qtpy==2.4.3 ; sys_platform == 'openbsd6'
-    # via pywebview
+shiboken6==6.12.1
+    # via pyside6-essentials
 starlette==1.10.0
     # via fastapi
 typing-extensions==4.16.0
@@ -74,7 +37,6 @@ typing-extensions==4.16.0
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
-    #   pywebview
     #   starlette
     #   typing-inspection
 typing-inspection==0.4.5

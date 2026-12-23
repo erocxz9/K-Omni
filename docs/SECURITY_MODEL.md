@@ -16,18 +16,21 @@ Until the owner turns commands on again, `agent/containment.py` keeps these off.
 - **Still open:** in a task that is not isolated, commands would act on the user's own folder, so the sandbox accepts task copies only. A program already running as the user, outside OMNI, can still read `locks/core.key` and sign in as a window (D-047). A link swapped in between the check and the file operation is not covered.
 - Tests: `test_containment.py` runs OMNI as shipped. Tests of the switched-off code opt out one by one with the `uncontained` fixture.
 
-## Isolated tasks (23 Dec 2026, D-050)
-- **Own clone:** `tasks/<id>/work` is a separate clone of the last commit: no shared objects, hard links, remote or `.git`. What the task's work is compared with (`base.git`, `task.json`) lies beside it, out of the file tools' reach.
-- **OMNI's git:** one hardened call reads the user's repository, once, when the task starts (`worktrees._git`: no hooks, no user or system configuration, no network protocols). Nothing OMNI runs afterwards touches the user's repository with git, and git never runs in the task's copy, so configuration, hooks, filters or attributes in either place start nothing.
+## Isolated tasks (23 Dec 2026, D-050, D-056)
+- **Not optional in the desktop app:** the core gives every task that may write its own copy, whatever the client asks for (`agent/api.py`). Read-only tasks read the folder itself. `omni-agent run` and the classic terminal app still edit the folder, asking first by default.
+- **Own copy:** `tasks/<id>/work` is a separate clone of the last commit (no shared objects, hard links, remote or `.git`) with the user's uncommitted and untracked files on top; ignored files, links and `.git`/`.omni` are left out. A folder without git is copied file by file. What the task's work is compared with (`base.git`, `found/`, `task.json`) lies beside it, out of the file tools' reach.
+- **OMNI's git:** hardened calls read the user's repository twice, to copy the commit and to list files, when the task starts (`worktrees._git`: no hooks, no user or system configuration, no network protocols). Nothing OMNI runs afterwards touches the user's repository with git, and git never runs in the task's copy, so configuration, hooks, filters or attributes in either place start nothing.
 - **Review:** the files the task's tools edited, compared as bytes, with a `review` id over exactly those bytes. Files that git, CI or an editor act on are flagged.
-- **Merge:** needs that id. It writes the reviewed bytes as ordinary uncommitted changes, only over files that are still as in the starting commit, refuses links on either side, and puts everything back if one write fails. It makes no commit.
+- **Merge:** needs that id. It writes the reviewed bytes as ordinary uncommitted changes, only for the files the user ticked, only over files that are still as they were when the task started, refuses links on either side, and puts everything back if one write fails. It makes no commit.
+- **Undo a merge:** the replaced files are kept in `merged/<id>/`, outside the project. Undo restores a file only if it is still exactly what the merge wrote; it is audited, and works after a restart.
+- **What stays on disk:** a copy is readable by this user only, and one in which the task changed nothing is removed when the task ends.
 - Tests: `test_task_copies.py` (A1-A6 against the copy, a hostile user repository, links, forged file lists, changes after the review).
 
 ## Who may approve (23 Dec 2026, D-051)
 A task belongs to the signed-in window that started it. Another window, or a front end inside the core, is refused even with the right approval id (HTTP 403, audited as `approval_refused`). A new window can take over only when the first one has been silent for two minutes or signed out; that is audited first (`approval_owner`) and the user is asked. Any window may stop a task. **Limit:** a program outside the sandbox that runs as the user can sign in as a new window and wait for that. Tests: `test_approval_owner.py`.
 
-## Sandbox for programs (23 Dec 2026, D-052): built and tested, not used yet
-`agent/sandbox.py` runs one program in a task copy. No task calls it: commands stay off until the owner decides.
+## Sandbox for programs (23 Dec 2026, D-052, D-056): the only way in, behind a closed door
+`agent/sandbox.py` runs one program in a task copy. `Toolbox._exec`, the one place where a task can start a program, first refuses (containment, D-048) and has nothing but the sandbox behind that: no sandbox, or a task without its own copy, and nothing starts. Commands stay off until the owner decides. `test_task_sandbox.py` lifts containment in the test only and runs a hostile test suite through a whole task.
 | | Windows (`sandbox_windows.py`) | Linux |
 |---|---|---|
 | Identity and files | AppContainer per task copy, and a token on which the user's own account no longer counts: only Windows, Program Files, a readable copy of Python and the task copy open | bubblewrap, all namespaces: only `/usr`, the language runtime (read-only) and the task copy exist |
@@ -37,6 +40,16 @@ A task belongs to the signed-in window that started it. Another window, or a fro
 
 The second lock on Windows is needed: an AppContainer alone could read the user's registry, including environment variables that may hold API keys (found by the escape test). `tests/data/escape_probe.py` tries the ways out once without the sandbox, where they work, and once inside, where all must fail (`test_sandbox.py`).
 **Limits:** no CPU or disk quota, and no memory limit on Linux; a kernel flaw is not covered; the program can change anything in its own copy, which is why the review compares with OMNI's private base.
+
+## Known limits at v0.6 and what they mean
+| Limit | Class | Why |
+|---|---|---|
+| Sandbox: no memory limit on Linux, no CPU or disk quota on either system | Documented limitation; must be solved before commands are turned on | No task can start a program in v0.6, so nothing reaches the sandbox |
+| A program that already runs as the user, outside OMNI, can read `locks/core.key`, sign in as a new window and take over a task's approvals once the starting window has been gone for two minutes. The question before a take-over is asked by the window, so such a program would not ask | Documented limitation (accepted with D-047, D-051) | It could change the user's files directly anyway; every sign-in and take-over is audited. Task code cannot do it: it cannot run |
+| `omni-agent run` and the classic terminal app edit the project folder itself, asking first by default | Documented limitation; owner decision | Not part of the packaged desktop app; they have no merge step |
+| Packages are not code-signed | Owner decision; needs a certificate | Windows warns about an unknown publisher; it does not affect what the app can do |
+| Not checked by a person with a screen reader | After v0.6 | Names, focus order and contrast are tested automatically |
+| Linux beyond the distributions CI starts the AppImage on; Wayland | After v0.6 | Stated in the release notes |
 
 The rows below about commands and git describe code that containment currently switches off.
 

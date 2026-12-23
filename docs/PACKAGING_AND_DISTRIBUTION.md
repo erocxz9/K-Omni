@@ -2,36 +2,19 @@
 
 > Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
-## Current
-- `scripts/build_app.py` runs four steps:
-  1. UI export (`OMNI_EXPORT=1 npm run build`),
-  2. PyInstaller onedir build,
-  3. `--check` self-test,
-  4. zip (Windows) or tar.gz with a per-user `install.sh`, no sudo (Linux).
-- **CI** (`.github/workflows/omni-ci.yml`) runs on every push:
-  - tests (Ubuntu, Windows)
-  - UI build
-  - fake benchmark
-  - packaging for both OSes
-- **On a `v*` tag**, CI also publishes a GitHub Release with stable names: `omni-windows-x64.zip` and
-  `omni-linux-x64.tar.gz`. Push the tag on its own; a tag pushed together with `main` did not trigger a run.
-- **Runtime dependencies:**
+## Current (v0.6, D-055)
+`scripts/build_app.py` makes a PyInstaller one-folder bundle, runs its `--check`, then packs it:
 
-  | Dependency | Notes |
-  |---|---|
-  | WebView2 (Windows) | Checked at start |
-  | GTK 3, WebKit2GTK and `python3-gi` of the distribution (Linux) | Checked at start; without them OMNI opens in the browser and prints the hint |
-  | Ollama or another model server | Checked in Settings |
-  | NVIDIA driver | Optional, only for GPU detection |
-- **Not done:**
-  - code signing (Windows warns about an unknown publisher on first start)
-  - AppImage/deb
-  - clean-VM testing
-  - macOS
+| System | File | What it does |
+|---|---|---|
+| Windows | `omni-<version>-windows-x64-setup.exe` | One file. Installs for this user, no administrator rights: Start menu entry, icon, entry in Windows' list of apps. Run a newer one to update; uninstall in Windows Settings. `--quiet` shows no messages |
+| Windows | `omni-<version>-windows-x64.zip` | The same app to run from a folder, with `Install OMNI.cmd` |
+| Linux | `omni-<version>-linux-x64.AppImage` | One file that runs on its own, with desktop entry and icon |
+| Linux | `omni-<version>-linux-x64.tar.gz` | The same app with `install.sh` (per user, menu entry) |
 
-## Proposed (OMNI-DESK-007/008)
-- **Windows:** the per-user install exists (`Install OMNI.cmd`, D-053). A single-file installer with the WebView2
-  bootstrapper would need a tool such as Inno Setup. Code signing depends on owner decision N11.
-- **Linux:** an AppImage first, then .deb, with the tar.gz kept.
-- **Every release:** a clean-VM checklist covering install, first run, a task, undo, upgrade and uninstall.
-- **Release artefacts:** SHA-256 checksums published.
+- **Inside:** OMNI, its own Python 3.12 and Qt 6. No Node.js, web view or browser. Licence texts of Qt/PySide6 (LGPL 3) are in `licenses/`; its libraries are separate files that can be replaced.
+- **Install, update, uninstall (D-053):** refused while OMNI runs; the old version stays until the new copy is complete; settings and history are kept.
+- **AppImage:** the core runs on a mount of its own, so it outlives the window. Its start program is AppImage's `type2-runtime`, release 20251108, checked against a fixed SHA-256. Needs FUSE (`fusermount3`), or start it with `--appimage-extract-and-run`. Building needs `mksquashfs`.
+- **From the system on Linux:** glibc at least as new as on the build machine, X11 or Wayland, OpenGL/EGL and the usual desktop libraries; `bubblewrap` for the sandbox once commands are turned on.
+- **CI** tests both systems and builds all four files on every push, installs, starts and removes the Windows app on a clean machine, and starts the AppImage on Ubuntu 22.04 and 24.04, Debian 12, Kali, Fedora and Arch (its self-check, on a virtual display). It is built on Ubuntu 22.04; a `v*` tag publishes them with stable names. Push the tag on its own.
+- **Not done:** code signing (Windows warns about an unknown publisher), .deb, macOS.

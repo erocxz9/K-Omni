@@ -808,6 +808,7 @@ def main(args=None) -> int:
     model = args.model if args.provider != "ollama" else resolve_model(args.model)
     backend = CoreBackend(model, str(Path(args.workspace).resolve()), mode, args.provider, args.base_url or "",
                           args.num_ctx, args.max_steps)
+    backend.isolated = True   # this app can review and merge; /isolate off works in the folder itself (D-056)
     OmniApp(backend, demo=False, persist=True).run()
     return 0
 

@@ -1,7 +1,8 @@
 """The OS sandbox (D-052) against hostile code. tests/data/escape_probe.py runs once without the sandbox, where the attacks
-work, and once inside, where every one of them must fail. No task uses the sandbox yet: commands stay off."""
+work, and once inside, where every one of them must fail. How tasks use it: tests/test_task_sandbox.py."""
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -274,8 +275,10 @@ def test_a_windows_sandbox_that_cannot_be_set_up_runs_nothing(copy, monkeypatch,
     assert not (copy / "ran").exists()
 
 
-def test_no_task_uses_it_yet():
-    """Commands stay off until the owner turns them on; the sandbox existing changes nothing for a task."""
+def test_a_task_has_no_other_way_to_start_a_program():
+    """The files that carry out a task's requests start nothing themselves, and commands stay off."""
     assert containment.ACTIVE
-    for f in ("tools.py", "service.py", "loop.py", "policy.py", "commands.py"):
-        assert "sandbox.run" not in (Path(sandbox.__file__).parent / f).read_text(encoding="utf-8")
+    for f in ("tools.py", "service.py", "loop.py", "policy.py", "commands.py", "workflows.py"):
+        text = (Path(sandbox.__file__).parent / f).read_text(encoding="utf-8")
+        assert not re.search(r"\b(subprocess|pty|system|popen|spawn\w*|exec[lv]\w*)\(|import subprocess", text), f
+        assert text.count("sandbox.run(") == (f == "tools.py"), f

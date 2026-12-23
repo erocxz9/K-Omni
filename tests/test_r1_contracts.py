@@ -212,7 +212,7 @@ def test_api_and_tui_see_and_drive_the_same_task(shared):
     api_view = sse(client.get(f"/api/agent/sessions/{sid}/events?format=envelope").text)
     tui_view = [e.to_dict() for e in tui.open({"kind": "task", "id": sid})[1:]]            # [0] is the task text
     assert api_view == tui_view
-    assert (project / "app.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert (Path(manager.get(sid).workspace) / "app.py").read_text(encoding="utf-8") == "x = 2\n"   # its own copy (D-056)
 
 
 def test_after_a_restart_both_clients_see_an_unfinished_task_as_interrupted_and_nothing_replays(shared):

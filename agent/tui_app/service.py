@@ -101,7 +101,7 @@ class CoreBackend:
         self.tool_mode, self.result = tool_mode, None
         self.manager = manager or SessionManager(store=Store)   # same history/audit database as the GUI
         self.chat, self.last_status, self.sid, self.conversation = False, "none yet", "", ""
-        self.isolated = False   # next task works in its own copy of the project (D-050)
+        self.isolated = False   # the next task works in its own copy of the project (D-050)
         self.workflow = ""      # built-in workflow id for the next task (Phase 6b); "" = default flow
         self._models: list[str] | None = None
 
@@ -125,8 +125,9 @@ class CoreBackend:
         if self.chat:
             return self._chat(text, emit)
         try:
-            s = self.manager.start(text, self.settings(), isolated=self.isolated, workflow=self.workflow)
-        except (ValueError, KeyError) as exc:
+            s = self.manager.start(text, self.settings(), isolated=self.isolated and self.mode != "readonly",
+                                   workflow=self.workflow)
+        except (ValueError, KeyError, RuntimeError, OSError) as exc:
             emit(note("error", str(exc)))
             return
         self.sid, adapter = s.id, Adapter(s.id)

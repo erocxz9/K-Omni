@@ -1,14 +1,18 @@
 # Changelog
 
-## Unreleased (`main`, since the terminal app merge)
+## Unreleased (since the terminal app merge)
 ### Added
-- **Install on Windows:** unzip and run `Install OMNI.cmd`. OMNI gets a Start menu entry and appears in Windows' list of apps; no administrator rights. Run it again to update. Uninstalling keeps your settings and history.
-- **Desktop app:** OMNI's own icon, a light theme that follows Windows, **View changes** for every finished task, task search, Ctrl+N / Ctrl+K / Ctrl+, shortcuts, and the project folder can be changed from the top bar.
-- **Linux: OMNI opens in its own window** with the same interface as on Windows, using the GTK and WebKit of your system (`python3-gi`, `gir1.2-webkit2-4.1`; already there on Kali). Without them it opens in the browser as before.
-- The window remembers its size and place, and its taskbar button flashes when a task needs you.
-- **Isolated tasks are back, and in the desktop app:** tick **Own copy**, and the task works in its own clone of your last commit. **Review and merge…** shows the whole diff; merging writes exactly that into your folder as uncommitted changes. OMNI no longer makes a merge commit.
+- **A native window on Windows and Linux**, built from real widgets (Qt 6) instead of a web page: tasks, chats, approvals, review, settings, first-run setup and diagnostics, with menus, shortcuts, system dialogs, a tray icon and notifications. A second start brings the open window forward. OMNI no longer opens a browser when its window cannot start; it says why.
+- **Windows installer** in one file (`…-setup.exe`) and a **Linux AppImage**. Neither needs Node.js, WebView2 or WebKit.
+- **Merge only the files you tick.** The rest stays in the task's copy for later.
+- A task that changes nothing leaves no copy behind.
+- **Undo a merge**, also after OMNI was closed. Files you changed since then are left alone.
+- **Export a diagnostics report** (Help > Diagnostics). If the background core stops unexpectedly, the window offers to start it again.
+- **Install from the zip on Windows:** run `Install OMNI.cmd`. OMNI gets a Start menu entry and appears in Windows' list of apps; no administrator rights. Run it again to update. Uninstalling keeps your settings and history.
+- **Desktop app:** OMNI's own icon, light and dark following the system, **View changes** for finished tasks, task search, and the project folder can be changed from the top of the window. The window remembers its size and place, and its taskbar button flashes when a task needs you.
+- **Every desktop task works in its own copy** of your folder as it is now, uncommitted changes included, with or without git. **Review and merge…** shows the whole diff; merging writes exactly that into your folder as uncommitted changes. OMNI no longer makes a merge commit. The terminal app does the same unless you type `/isolate off`.
 - **Workflows in the desktop app:** choose one under the task box.
-- **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **Settings → Quit OMNI**.
+- **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **File > Quit OMNI**.
 - **History actions:** archive, restore, delete and rename for chats and tasks, in the desktop app and the terminal app (`/archive`, `/archived`, `/restore`, `/delete`, `/rename`). Delete asks first and the audit log keeps a record.
 - **Event envelope** for clients: `GET /sessions/{id}/events?format=envelope` (R1).
 - **Kept own copies are visible:** the task list marks stopped tasks whose own worktree was never merged or discarded (`kept_copy`); the terminal app's session lists start such a task's title with `[copy kept]`.
@@ -24,7 +28,8 @@
 ### Security
 - **Isolated tasks share nothing with your repository.** The earlier design used linked worktrees: code in a task could move your branches, and programs it planted ran during OMNI's own review. Copies made by older versions are kept, but OMNI no longer reviews or merges them.
 - **Approvals belong to the window that started the task.** Another program that signs in to OMNI cannot approve its actions, even with the right id.
-- A sandbox for commands is built and tested (AppContainer on Windows, bubblewrap on Linux) but not in use yet: commands stay off.
+- **A task can start a program only inside a sandbox** (AppContainer on Windows, bubblewrap on Linux): there is no other code path left, and without a sandbox nothing starts. Commands themselves stay off.
+- The sandbox did not recognise the project's Python when a task asked for it by name. Found by running it inside a real task.
 - **Commands, tests and git are turned off for now** (`agent/containment.py`, no setting turns them back on). A command a task runs could read OMNI's attach key, change your repository and use the network, and git could run programs named in a repository's own config, even in Read-only mode. Tasks can still read, search and edit files. Because tests cannot run, a task in a project with tests now ends as "needs review", never "done" (`omni-agent run` then exits with 1). Benchmarks with a real model are refused.
 - A project folder replaced by a link while its task was queued or running is refused; it could lead the file tools into OMNI's own settings folder.
 - Programs OMNI starts no longer inherit its API token or provider keys, and on Windows are never taken from the current folder.
