@@ -1,5 +1,12 @@
 # Task state
 
+## Protection first: isolated tasks back, sandbox built (2026-12-23, owner approved; branch `safe-task-copies`, not pushed)
+- **On again:** isolated tasks, on separate clones with a reviewed-bytes merge (D-050); in the desktop app too, with a workflow picker (R4 slice A).
+- **Approvals** belong to the window that started the task (D-051).
+- **Built, not in use:** the OS sandbox (D-052). Commands, tests and git stay off for tasks (`containment.ACTIVE`).
+- **Before commands come back (owner decision):** route `Toolbox._exec` through the sandbox and nothing else, for isolated tasks only; dependencies of the project beyond OMNI's Python; memory and disk limits on Linux.
+- **R3 next:** Windows installer (needs an owner OK for the installer tool), then a native Linux window.
+
 ## Repository consolidation (2026-12-23, owner approved; local `main`, not pushed)
 - **One repository, one worktree.** `main` is the integration branch. `hygiene-1` is merged into it and kept only as the branch for the pull request; every other local branch was already in `main` and was deleted. Dropped stashes are kept as `refs/archive/2026-12-23/*`.
 - **Commits:** `38effb2` containment, `e6d072e` audit 1-3, `eb2dff9` audit 4-9, `2769ea6` Linux permissions, `20e7e07` CI, `70cb489` legacy and dependencies, `185921d` docs, merge `c6b714d`. The full Windows suite passed on each of the first six and on the merge.
@@ -9,7 +16,6 @@
 - **Pull requests:** #14 (this work) is open; the 13 earlier ones are merged. Their listed follow-ups are done except the native Linux window, the SIGILL at exit (not reproducible), and seeing the crash message of a killed core by eye.
 - **CI:** runs on #14.
 - **Next (owner direction, plan waiting for approval):** isolated tasks and commands back on, and the native desktop application (R3).
-- **Still open:** A1-A6 are switched off, not fixed; approval ownership (finding 5); no OS sandbox.
 
 
 ## Containment (2026-12-22, owner approved; merged locally 2026-12-23)

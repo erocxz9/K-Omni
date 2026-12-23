@@ -542,7 +542,7 @@ def test_merging_a_task_copy_brings_no_backups(repo):
     wt = worktrees.create(repo, "t1")
     edit(Toolbox(wt, "t1"))
     assert worktrees.status(wt, ["a.py"])["files"] == ["a.py"]
-    assert worktrees.merge(wt, "m", ["a.py"]) == ["a.py"]
+    assert worktrees.merge(wt, ["a.py"], worktrees.status(wt, ["a.py"])["review"]) == ["a.py"]
     assert git(repo, "ls-files").split() == ["a.py"] and not (repo / ".omni").exists()
 
 

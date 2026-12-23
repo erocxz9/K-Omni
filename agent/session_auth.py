@@ -25,6 +25,7 @@ REQUEST_HEADER = "x-omni-request"
 CODE_SECONDS = 600              # a launch code must be redeemed within 10 minutes of launch
 IDLE_SECONDS = 12 * 3600        # a session unused for 12 hours ends
 ABSOLUTE_SECONDS = 7 * 24 * 3600
+WINDOW_GONE_SECONDS = 120       # an open window calls at least every 30 s; hidden ones are slowed to about once a minute
 
 
 def _digest(value: str) -> str:
@@ -96,6 +97,15 @@ class SessionStore:
                 return False
             self._sessions[key] = (created, now)
             return True
+
+    def owner(self, sid: str | None) -> str:
+        """A name for this signed-in window that is safe to keep: the hash of its session id."""
+        return _digest(sid) if sid else ""
+
+    def owner_is_open(self, owner: str) -> bool:
+        with self._lock:
+            entry = self._sessions.get(owner)
+        return entry is not None and time.time() - entry[1] < WINDOW_GONE_SECONDS
 
     def end(self, sid: str | None) -> None:
         if sid:

@@ -117,28 +117,6 @@ def test_only_unverified_code_projects_need_review(tmp_path, mode, files, status
     assert finish(m.start("x", Settings(model="m", workspace=str(tmp_path / "p"), mode=mode))).status == status
 
 
-def test_isolated_tasks_cannot_start(repo, tmp_path):
-    m = SessionManager(client_factory=model(), store=None)
-    with pytest.raises(ValueError, match="turned off"):
-        m.start("x", Settings(model="m", workspace=str(repo), mode="auto"), isolated=True)
-    assert not m.sessions and not (tmp_path / "ran").exists()
-
-
-def test_existing_task_copies_are_kept_and_cannot_be_reviewed_merged_or_discarded(repo, tmp_path, monkeypatch):
-    monkeypatch.setattr(containment, "ACTIVE", False)   # only to make a copy, as an older OMNI would have
-    copy = worktrees.create(repo, "old1")
-    monkeypatch.setattr(containment, "ACTIVE", True)
-    (tmp_path / "ran").unlink(missing_ok=True)
-    m = SessionManager(client_factory=model(), store=Store(tmp_path / "h.db"))
-    s = finish(m.start("x", Settings(model="m", workspace=str(copy), mode="auto")))
-    head = (repo / ".git" / "HEAD").read_bytes()
-    for action in (m.worktree_status, m.worktree_merge, m.worktree_discard):
-        with pytest.raises(ValueError, match="turned off"):
-            action(s.id)
-    assert (copy / "a.py").exists() and (repo / ".git" / "HEAD").read_bytes() == head
-    assert not (tmp_path / "ran").exists()
-
-
 def _link(link: Path, target: Path) -> None:
     if os.name == "nt":
         subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=True)
@@ -270,22 +248,3 @@ def test_the_access_panel_lists_only_tools_a_task_can_use(tmp_path):
     from agent.access import access_summary
     tools = access_summary(Settings(model="m"), str(tmp_path))["tools"]
     assert tools == {"read": ["read_file", "list_files", "grep"], "write": ["edit_file", "write_file"], "command": []}
-
-
-def test_isolate_on_stays_off_and_says_why():
-    pytest.importorskip("textual")
-    import asyncio
-    from agent.tui_app.app import OmniApp
-    from agent.tui_app.service import FakeBackend
-
-    async def go():
-        app = OmniApp(FakeBackend())
-        async with app.run_test() as pilot:
-            app.backend.isolated = True          # e.g. switched on before containment
-            said = []
-            app.say = lambda text, *a: said.append(text)
-            app.slash("/isolate on")
-            await pilot.pause()
-            assert app.backend.isolated is False and "isolated" not in app._status().plain
-            assert containment.COPIES in said[-1] and "on (" not in said[-1]
-    asyncio.run(go())

@@ -48,10 +48,9 @@ def report(manager, active_model: str | None = None) -> dict[str, Any]:
     from agent import containment, worktrees
     checks.append({"name": "safety limits", "status": "warn" if containment.ACTIVE else "ok",
                    "detail": containment.COMMANDS if containment.ACTIVE else "none"})
-    root = worktrees.root()
     from agent.store import UNFINISHED
     running = {sid for sid, x in list(manager.sessions.items()) if x.status in UNFINISHED}
-    kept = sorted(p.name for p in root.iterdir() if p.name not in running and worktrees.owns(p)) if root.is_dir() else []
+    kept = [sid for sid in worktrees.kept() if sid not in running]
     checks.append({"name": "task copies", "status": "warn" if kept else "ok",
                    "detail": f"{len(kept)} kept, never merged or discarded: {', '.join(kept[:5])}"
                    if kept else "none kept"})

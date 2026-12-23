@@ -69,9 +69,10 @@ class FakeBackend:
     isolated: bool = False
     workflow: str = ""
 
-    def worktree(self, action: str = "status"):
-        self.worktree_calls = getattr(self, "worktree_calls", []) + [action]
-        return {"branch": "omni/fake", "files": ["src/parser.py"], "diff": "", "repo": "~/project"} \
+    def worktree(self, action: str = "status", review: str = ""):
+        self.worktree_calls = getattr(self, "worktree_calls", []) + [action if not review else (action, review)]
+        return {"commit": "0" * 40, "files": ["src/parser.py"], "diff": self.review()[0]["diff"], "repo": "~/project",
+                "flagged": [], "review": "seen"} \
             if action == "status" else (["src/parser.py"] if action == "merge" else None)
 
     def archive(self) -> None:
@@ -100,7 +101,7 @@ class CoreBackend:
         self.tool_mode, self.result = tool_mode, None
         self.manager = manager or SessionManager(store=Store)   # same history/audit database as the GUI
         self.chat, self.last_status, self.sid, self.conversation = False, "none yet", "", ""
-        self.isolated = False   # next task runs in its own git worktree (Phase 6a)
+        self.isolated = False   # next task works in its own copy of the project (D-050)
         self.workflow = ""      # built-in workflow id for the next task (Phase 6b); "" = default flow
         self._models: list[str] | None = None
 
@@ -196,11 +197,12 @@ class CoreBackend:
     def undo(self) -> list[str]:
         return self.manager.undo(self.sid)
 
-    def worktree(self, action: str = "status"):
+    def worktree(self, action: str = "status", review: str = ""):
         if not self.sid:
             raise ValueError("no task yet")
-        return {"status": self.manager.worktree_status, "merge": self.manager.worktree_merge,
-                "discard": self.manager.worktree_discard}[action](self.sid)
+        if action == "merge":
+            return self.manager.worktree_merge(self.sid, review)
+        return (self.manager.worktree_status if action == "status" else self.manager.worktree_discard)(self.sid)
 
     def rename(self, title: str) -> None:
         kind, item = self._open_item()

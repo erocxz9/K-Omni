@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api, streamEvents,
   type AgentEvent, type Conversation, type Health, type Mode, type ModelInfo, type SessionSummary, type Settings,
-  type SetupInfo, type TaskDraft,
+  type SetupInfo, type TaskDraft, type Workflow,
 } from "@/lib/api";
 import { ChatView } from "@/components/ChatView";
 import { PromoteDialog } from "@/components/PromoteDialog";
@@ -12,6 +12,7 @@ import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
 import { SetupWizard } from "@/components/SetupWizard";
+import { WorktreeReview } from "@/components/WorktreeReview";
 import { MetricsBar } from "@/components/MetricsBar";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -37,6 +38,10 @@ export default function Home() {
   const [showArchived, setShowArchived] = useState(false);
   const archivedRef = useRef(false);   // read by the refresh callbacks without changing their identity
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [isolated, setIsolated] = useState(false);
+  const [workflow, setWorkflow] = useState("");
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [reviewing, setReviewing] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamAbort = useRef<AbortController | null>(null);
 
@@ -153,6 +158,7 @@ export default function Home() {
         setBackendDown(true);
         return;
       }
+      api.workflows().then(setWorkflows).catch(() => {});
       await Promise.all([refreshModels(), lists]);
     })();
   }, [refreshModels, refreshSessions, refreshConversations]);
@@ -176,12 +182,18 @@ export default function Home() {
         return c;
       });
       if (e.kind === "approval_result" || e.kind === "end")   // "Approve all" changes what the task can do
-        api.session(s.id).then((f) => setCurrent((c) => (c && c.id === s.id ? { ...c, access: f.access } : c))).catch(() => {});
+        api.session(s.id).then((f) => setCurrent((c) => (c && c.id === s.id ? { ...c, access: f.access, kept_copy: f.kept_copy } : c))).catch(() => {});
       if (e.kind === "end") refreshSessions();
     }, ctrl.signal).catch(() => { /* aborted or backend gone */ });
   }, [refreshSessions]);
 
   useEffect(() => () => streamAbort.current?.abort(), []);
+
+  // tells the core this window is still open: approvals stay with it, and move to a new window only when it is gone
+  useEffect(() => {
+    const timer = setInterval(() => { api.keepAlive().catch(() => {}); }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -205,7 +217,7 @@ export default function Home() {
     const text = task.trim();
     if (!text) return;
     try {
-      const s = await api.start(text);
+      const s = await api.start(text, "", isolated, workflow);
       setTask("");
       setCurrent(s);
       setEvents([]);
@@ -214,6 +226,15 @@ export default function Home() {
     } catch (e) {
       flash((e as Error).message);
       if (/model|folder/i.test((e as Error).message)) setShowSettings(true);
+    }
+  }
+
+  async function answer(a: "yes" | "no" | "always", approvalId: string) {
+    if (!current) return;
+    try { await api.answer(current.id, a, approvalId); } catch (e) {
+      if ((e as { status?: number }).status !== 403) { flash((e as Error).message); return; }
+      if (!window.confirm("This task was started in another OMNI window. If that window is closed, approve its actions from this one?")) return;
+      try { await api.takeOver(current.id); await api.answer(current.id, a, approvalId); } catch (err) { flash((err as Error).message); }
     }
   }
 
@@ -348,7 +369,8 @@ export default function Home() {
             </div>
           ) : current ? (
             <Transcript session={current} events={events}
-              onAnswer={async (a, approvalId) => { try { await api.answer(current.id, a, approvalId); } catch (e) { flash((e as Error).message); } }}
+              onAnswer={answer}
+              onReview={current.kept_copy && !running ? () => setReviewing(true) : undefined}
               onRerun={() => { setTask(current.task); flash("Review the request, then press Enter to run it again"); }}
               onAsk={async () => {
                 try { const c = await api.askAboutTask(current.id); setCurrentChat(c); setView("chat"); refreshConversations(chatSearch); }
@@ -398,6 +420,13 @@ export default function Home() {
                 <option value="auto">Auto</option>
                 <option value="readonly">Read-only</option>
               </select>
+              <select className="pill" value={workflow} onChange={(e) => setWorkflow(e.target.value)} title="Workflow">
+                <option value="">No workflow</option>
+                {workflows.map((w) => <option key={w.id} value={w.id} title={w.use_when}>{w.name}</option>)}
+              </select>
+              <label className="pill" title="The task works in its own copy of your last commit. Your folder changes only when you merge.">
+                <input type="checkbox" checked={isolated} onChange={(e) => setIsolated(e.target.checked)} /> Own copy
+              </label>
               <span className="spacer" />
               {running ? (
                 <button className="send stop" onClick={() => api.stop(current!.id)} title="Stop" aria-label="Stop">■</button>
@@ -421,6 +450,10 @@ export default function Home() {
           onSave={saveSettings} onClose={() => setShowSettings(false)} onModelsChanged={refreshModels} />
       )}
       {draft && <PromoteDialog draft={draft} onStart={startFromDraft} onClose={() => setDraft(null)} />}
+      {reviewing && current && (
+        <WorktreeReview taskId={current.id} onClose={() => setReviewing(false)}
+          onDone={async (message) => { setReviewing(false); flash(message); await open(current.id); refreshSessions(); }} />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

@@ -106,8 +106,12 @@ export interface SessionSummary {
   status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit" | "needs_review";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
+  kept_copy?: boolean;         // an isolated task whose own copy is still there: review, merge or discard it
   access?: TaskAccess | null;  // captured when the task started (OMNI-CHAT-005); null for tasks from history
 }
+
+export interface WorktreeReview { repo: string; commit: string; files: string[]; flagged: string[]; diff: string; review: string }
+export interface Workflow { id: string; name: string; use_when: string; stages: { id: string; role: string }[] }
 
 export type AccessAction = "allow" | "ask" | "deny";
 
@@ -182,7 +186,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`), { status: res.status });
   return body as T;
 }
 
@@ -193,8 +197,15 @@ export const api = {
   saveSettings: (s: Settings) => call<Settings>("settings", { method: "PUT", body: JSON.stringify(s) }),
   sessions: (archived = false) => call<{ sessions: SessionSummary[] }>(`sessions?archived=${archived}`).then((r) => r.sessions),
   session: (id: string) => call<SessionSummary & { events: AgentEvent[] }>(`sessions/${id}`),
-  start: (task: string, conversationId = "") =>
-    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId }) }),
+  start: (task: string, conversationId = "", isolated = false, workflow = "") =>
+    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId, isolated, workflow }) }),
+  workflows: () => call<{ workflows: Workflow[] }>("workflows").then((r) => r.workflows),
+  worktree: (id: string) => call<WorktreeReview>(`sessions/${id}/worktree`),
+  mergeWorktree: (id: string, review: string) =>
+    call<{ merged: string[] }>(`sessions/${id}/worktree/merge`, { method: "POST", body: JSON.stringify({ review }) }),
+  discardWorktree: (id: string) => call<{ discarded: boolean }>(`sessions/${id}/worktree/discard`, { method: "POST" }),
+  takeOver: (id: string) => call<{ ok: boolean }>(`sessions/${id}/take-over`, { method: "POST" }),
+  keepAlive: () => call<{ ok: boolean }>("session"),
   conversations: (q = "", archived = false) =>
     call<{ conversations: Conversation[] }>(`conversations?q=${encodeURIComponent(q)}&archived=${archived}`).then((r) => r.conversations),
   newConversation: () => call<Conversation>("conversations", { method: "POST", body: JSON.stringify({}) }),

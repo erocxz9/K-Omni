@@ -49,6 +49,7 @@ class Session:
     holds_model: bool = field(default=False, repr=False)               # this task's thread holds the model lock
     access: dict[str, Any] | None = None   # what this task can access, from its own settings at start (CHAT-005)
     workflow: str = ""                     # built-in workflow id (agent/workflows.py); "" = the single default flow
+    owner: str = field(default="", repr=False)   # the window that may approve this task's actions (D-051); "" = this process
     title: str = ""                        # user's name for the task in the list; "" = show the request
 
     def push(self, kind: str, message: str = "", **data: Any) -> None:
@@ -92,7 +93,7 @@ class SessionManager:
         self.store_error, self.store_backup, self._store_factory = "", "", None
 
     def start(self, task: str, settings: Settings, conversation_id: str = "", isolated: bool = False,
-              workflow: str = "") -> Session:
+              workflow: str = "", owner: str = "") -> Session:
         if not task.strip():
             raise ValueError("task is empty")
         if not settings.model and settings.provider != "anthropic":
@@ -106,10 +107,11 @@ class SessionManager:
         if conversation_id and (self.store is None or self.store.conversation(conversation_id) is None):
             raise KeyError(conversation_id)
         sid = uuid.uuid4().hex[:12]
-        if isolated:   # the task works in its own git checkout; the user's folder changes only on merge (Phase 6a)
+        if isolated:   # the task works in its own clone; the user's folder changes only on merge (D-050)
             from agent import worktrees
             root = worktrees.create(root, sid)
-        s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id, workflow=workflow)
+        s = Session(sid, task.strip(), settings.model, str(root), conversation_id=conversation_id, workflow=workflow,
+                    owner=owner)
         s.access = access_summary(settings, str(root))   # the same settings object _run uses
         s.on_event = self._record
         from agent.proclock import task_lock
@@ -117,6 +119,8 @@ class SessionManager:
         live.try_acquire()   # a new id: nobody else holds it. Tells other OMNI processes this task is not interrupted
         self.sessions[s.id] = s
         self._save(s, "running", "started")
+        if isolated:
+            s.push("info", "this task works in its own copy of your last commit; uncommitted changes in your folder are not in it")
 
         def run() -> None:
             try:
@@ -503,12 +507,13 @@ class SessionManager:
         from agent import worktrees
         s = self._finished_for_history(sid)
         if worktrees.owns(s.workspace) and Path(s.workspace).exists():
-            raise ValueError("this task still has its own worktree: merge or discard it first")
+            raise ValueError("this task still has its own copy: merge or discard it first")
         self.store.audit(sid, "history_delete", "", "allow", {"task": s.task[:120]})
         self.store.delete_session(sid)
         self.sessions.pop(sid, None)
 
-    def answer(self, sid: str, answer: str, approval_id: str = "") -> None:
+    def answer(self, sid: str, answer: str, approval_id: str = "", owner: str = "") -> None:
+        """`owner` is the signed-in window that answers; a front end running inside this process has none."""
         if answer not in ("yes", "no", "always"):
             raise ValueError("answer must be yes, no or always")
         s = self.get(sid)
@@ -516,8 +521,24 @@ class SessionManager:
             raise ValueError("this session is not waiting for approval")
         if not approval_id or approval_id != s.pending_approval or approval_id in s.used_approvals:
             raise ApprovalMismatch("this approval is out of date or for a different action; review the current request")
+        if owner != s.owner:
+            self._audit(sid, "approval_refused", "deny", {"reason": "not the window that started the task"})
+            raise NotApprovalOwner("this task was started in another window; only that window can approve its actions")
         s.used_approvals.add(approval_id)   # single use (D-038)
         s._answers.put((approval_id, answer))
+
+    def take_over(self, sid: str, owner: str) -> None:
+        """Let a new window approve this task's actions, once the window that started it is gone. Audited first."""
+        from agent import session_auth
+        s = self.get(sid)
+        if s.owner == owner:
+            return
+        if not s.owner or session_auth.sessions.owner_is_open(s.owner):
+            raise ValueError("the window that started this task is still open; approve it there")
+        if self.store is None:
+            raise ValueError("history (the audit log) is unavailable, so approvals cannot move to another window")
+        self._audit(sid, "approval_owner", "allow", {"reason": "the window that started the task is gone"})
+        s.owner = owner
 
     def stop(self, sid: str) -> None:
         s = self.get(sid)
@@ -552,7 +573,7 @@ class SessionManager:
             raise ValueError("history (the audit log) is unavailable, so merge and discard are disabled")
         s = self.get(sid)
         if not worktrees.owns(s.workspace):
-            raise ValueError("this task has no worktree: it ran in your folder, or it was already merged or discarded")
+            raise ValueError("this task has no copy of its own: it ran in your folder, or it was already merged or discarded")
         if s.status in UNFINISHED:
             raise ValueError("stop the task first")
         return s
@@ -566,8 +587,9 @@ class SessionManager:
     def _edited(s: Session) -> list[str]:
         return sorted(set((s.result or {}).get("changed_files") or []) | set(s.toolbox.changed if s.toolbox else []))
 
-    def worktree_merge(self, sid: str) -> list[str]:
-        """Merge an isolated task into the user's folder. Callers ask the user first; this writes the audit entry."""
+    def worktree_merge(self, sid: str, review: str) -> list[str]:
+        """Write an isolated task's changes into the user's folder. `review` is the id worktree_status gave with the diff the
+        user saw: anything else is refused. Callers ask the user first; this writes the audit entry."""
         from agent import worktrees
         from agent.proclock import folder_lock
         s = self._worktree(sid)
@@ -576,23 +598,23 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
-            files = worktrees.merge(s.workspace, f"OMNI task {sid}: {s.task[:60]}", self._edited(s))
+            files = worktrees.merge(s.workspace, self._edited(s), review)
         except Exception as exc:
             self._audit(sid, "worktree_merge", "error", {"error": str(exc)[:300]})
             raise
         finally:
             lock.release()
-        self._audit(sid, "worktree_merge", "allow", {"repo": str(repo), "files": files})
+        self._audit(sid, "worktree_merge", "allow", {"repo": str(repo), "files": files, "review": review})
         s.push("info", f"merged {len(files)} file(s) into {repo}", merged=files)
         return files
 
     def worktree_discard(self, sid: str) -> None:
-        """Delete an isolated task's worktree and branch. Callers ask the user first; this writes the audit entry."""
+        """Delete an isolated task's own copy. Callers ask the user first; this writes the audit entry."""
         from agent import worktrees
         s = self._worktree(sid)
         worktrees.discard(s.workspace)
         self._audit(sid, "worktree_discard", "allow", {"path": s.workspace})
-        s.push("info", "discarded the task's worktree and branch")
+        s.push("info", "discarded the task's copy")
 
     def _audit(self, sid: str, kind: str, decision: str, detail: dict[str, Any]) -> None:
         if self.store is not None:
@@ -605,6 +627,8 @@ class SessionManager:
         if s.toolbox is None and s.stored:
             raise ValueError("one-click undo is only available while OMNI is still open after the task; the original "
                              f"files are kept in {s.workspace}/.omni/backups/{s.id}")
+        if s.toolbox and not s.toolbox.root.is_dir():
+            raise ValueError("this task's own copy was merged or discarded, so there is nothing to undo in it")
         restored = s.toolbox.undo_all() if s.toolbox else []
         skipped = s.toolbox.undo_skipped if s.toolbox else []
         s.push("info", f"undid changes to {len(restored)} file(s)", restored=restored)
@@ -634,6 +658,10 @@ def project_verifier(toolbox: Toolbox, detected: list[dict[str, Any]]):
 
 class ApprovalMismatch(ValueError):
     """The answer does not quote the approval the session is waiting on (P-1)."""
+
+
+class NotApprovalOwner(ValueError):
+    """The answer came from another window than the one the task belongs to (D-051)."""
 
 
 class _Stopped(Exception):

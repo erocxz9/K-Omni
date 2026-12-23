@@ -8,15 +8,37 @@
   MCP servers, other local processes and web pages in the user's browser.
 
 ## Containment (22 Dec 2026, D-048): commands and git are off
-Until tasks run in a sandbox, git integration is trusted and approvals have an owner, `agent/containment.py` keeps these off. `ACTIVE` is a constant: no option, file or environment variable changes it.
+Until the owner turns commands on again, `agent/containment.py` keeps these off. `ACTIVE` is a constant: no option, file or environment variable changes it.
 - `run_command`, `git_status`, `git_diff` and `git_commit` are denied without asking in every mode (`agent/policy.py`), refused again where programs are started (`Toolbox._exec`), and not offered to the model. The automatic test check does not run, so a task in a project with tests ends as `needs_review`.
-- Isolated tasks cannot start, and review, merge and discard of existing copies are refused (`worktrees._git`). The copies are kept.
+- Isolated tasks are on again since 23 Dec, on a new design (next section). Copies made by older versions share the user's `.git`; their review, merge and discard stay refused, and they are kept.
 - Child processes OMNI still starts to detect tools (`nvidia-smi`, `dotnet`) get an allowlisted environment without OMNI's token or provider keys. On Windows, programs are never taken from the current folder.
 - A project folder replaced by a link after its task started is refused, both when a queued task begins and on every tool call. The exemption for folders inside OMNI's settings folder applies only to real task copies.
-- **Still open:** the causes behind A1-A6 and finding 5 are switched off, not fixed. A process that is already running as the user can still read `locks/core.key` and approve tasks. A link swapped in between the check and the file operation is not covered.
+- **Still open:** in a task that is not isolated, commands would act on the user's own folder, so the sandbox accepts task copies only. A program already running as the user, outside OMNI, can still read `locks/core.key` and sign in as a window (D-047). A link swapped in between the check and the file operation is not covered.
 - Tests: `test_containment.py` runs OMNI as shipped. Tests of the switched-off code opt out one by one with the `uncontained` fixture.
 
-The rows below about commands, git and merges describe code that containment currently switches off.
+## Isolated tasks (23 Dec 2026, D-050)
+- **Own clone:** `tasks/<id>/work` is a separate clone of the last commit: no shared objects, hard links, remote or `.git`. What the task's work is compared with (`base.git`, `task.json`) lies beside it, out of the file tools' reach.
+- **OMNI's git:** one hardened call reads the user's repository, once, when the task starts (`worktrees._git`: no hooks, no user or system configuration, no network protocols). Nothing OMNI runs afterwards touches the user's repository with git, and git never runs in the task's copy, so configuration, hooks, filters or attributes in either place start nothing.
+- **Review:** the files the task's tools edited, compared as bytes, with a `review` id over exactly those bytes. Files that git, CI or an editor act on are flagged.
+- **Merge:** needs that id. It writes the reviewed bytes as ordinary uncommitted changes, only over files that are still as in the starting commit, refuses links on either side, and puts everything back if one write fails. It makes no commit.
+- Tests: `test_task_copies.py` (A1-A6 against the copy, a hostile user repository, links, forged file lists, changes after the review).
+
+## Who may approve (23 Dec 2026, D-051)
+A task belongs to the signed-in window that started it. Another window, or a front end inside the core, is refused even with the right approval id (HTTP 403, audited as `approval_refused`). A new window can take over only when the first one has been silent for two minutes or signed out; that is audited first (`approval_owner`) and the user is asked. Any window may stop a task. **Limit:** a program outside the sandbox that runs as the user can sign in as a new window and wait for that. Tests: `test_approval_owner.py`.
+
+## Sandbox for programs (23 Dec 2026, D-052): built and tested, not used yet
+`agent/sandbox.py` runs one program in a task copy. No task calls it: commands stay off until the owner decides.
+| | Windows (`sandbox_windows.py`) | Linux |
+|---|---|---|
+| Identity and files | AppContainer per task copy, and a token on which the user's own account no longer counts: only Windows, Program Files, a readable copy of Python and the task copy open | bubblewrap, all namespaces: only `/usr`, the language runtime (read-only) and the task copy exist |
+| Network | none, this computer's own ports included | none (own network namespace) |
+| Processes | job object: 64 processes, 4 GB, no clipboard or other windows; all end with the run | own process namespace, ends with the run |
+| No sandbox available | refused, nothing starts | refused, nothing starts |
+
+The second lock on Windows is needed: an AppContainer alone could read the user's registry, including environment variables that may hold API keys (found by the escape test). `tests/data/escape_probe.py` tries the ways out once without the sandbox, where they work, and once inside, where all must fail (`test_sandbox.py`).
+**Limits:** no CPU or disk quota, and no memory limit on Linux; a kernel flaw is not covered; the program can change anything in its own copy, which is why the review compares with OMNI's private base.
+
+The rows below about commands and git describe code that containment currently switches off.
 
 ## Current controls (verified, with tests)
 | Control | Implementation | Tests |
