@@ -10,7 +10,7 @@ It is written for anyone joining the project: users, contributors and reviewers.
 | Requirements, status, plan, decisions | [OMNI_SPEC.md](OMNI_SPEC.md) |
 | Engineering rules | [MASTER_ENGINEERING_DIRECTIVE.md](MASTER_ENGINEERING_DIRECTIVE.md) |
 | Release notes | [../CHANGELOG.md](../CHANGELOG.md) |
-| v0.3.4 review | [REVIEW_2026-12-05.md](REVIEW_2026-12-05.md) |
+| v0.3.4 review | [REVIEW_2026-12-05.md](history/REVIEW_2026-12-05.md) |
 
 ---
 
@@ -141,7 +141,7 @@ The first runs with qwen3:4b exposed these problems:
   - The `v0.3.2` tag did not start a release run because it was pushed together with `main`. Tags are now pushed on their own.
 
 ### 3.8 Review (v0.3.4)
-[REVIEW_2026-12-05.md](REVIEW_2026-12-05.md) assessed:
+[REVIEW_2026-12-05.md](history/REVIEW_2026-12-05.md) assessed:
 - where the app still depends on a browser,
 - limits on models, connectors, skills and folders,
 - memory and run-time controls,

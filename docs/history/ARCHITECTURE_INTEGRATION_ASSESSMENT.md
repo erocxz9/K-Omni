@@ -7,7 +7,7 @@
 > - **[A]** assumption
 > - **[Rec]** recommendation
 >
-> **Authority:** OMNI_SPEC (including the exact methodology definitions in §5.4) is unchanged. Where this report disagrees with `docs/PRODUCT_AUDIT_2026-12-05.md`, this report is newer and the reason is stated (§2.1).
+> **Authority:** OMNI_SPEC (including the exact methodology definitions in §5.4) is unchanged. Where this report disagrees with `docs/history/PRODUCT_AUDIT_2026-12-05.md`, this report is newer and the reason is stated (§2.1).
 
 ---
 
@@ -18,7 +18,7 @@
 | Item | Value |
 |---|---|
 | Current branch / HEAD | `v0.6-first-run-wizard` @ `f9a8018` |
-| Working tree | Clean, except two untracked docs: `docs/PRODUCT_AUDIT_2026-12-05.md` and this file |
+| Working tree | Clean, except two untracked docs: `docs/history/PRODUCT_AUDIT_2026-12-05.md` and this file |
 | Remote | `origin` → `github.com/erocxz9/K-Omni` |
 | `main` | `b4fc786`, 1 ahead of `origin/main` (`d843bc4`) |
 | `v0.6-first-run-wizard` | `f9a8018` = `main` + 1 commit, fast-forwardable |

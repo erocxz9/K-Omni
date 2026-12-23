@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-06  
 **Delivery target:** Sunday, 6 December 2026, EOD  
-**Authority:** `docs/TASK_STATE.md`, `docs/IMPLEMENTATION_ROADMAP.md`, `docs/DIRECTIVE_REUSE_GAP_MATRIX.md`, and the owner's OMNI operating directive.
+**Authority:** `docs/TASK_STATE.md`, `docs/IMPLEMENTATION_ROADMAP.md`, `docs/history/DIRECTIVE_REUSE_GAP_MATRIX.md`, and the owner's OMNI operating directive.
 
 This plan describes the next work; planned items below are not implemented merely because they appear here. Work stays cloud-first. Local LLM and hardware validation remains deferred until the cloud-first foundation is complete and handed over for user testing.
 

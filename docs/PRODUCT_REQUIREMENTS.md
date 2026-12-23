@@ -1,8 +1,8 @@
 # Product requirements
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
+> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
-The requirement register is the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md) §4. It has about
+The requirement register is the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md) §4. It has about
 100 requirements, each with an ID, status, evidence, gap and priority (P0/P1/P2), in these groups:
 
 | Prefix | Area | Source (master document) |

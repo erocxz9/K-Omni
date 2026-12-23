@@ -1,6 +1,6 @@
 # Learning and working methodologies (authoritative)
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
+> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
 These are the **ten selectable methodologies** defined in [OMNI_SPEC.md](OMNI_SPEC.md) §5.4 (LM-15), copied verbatim. They
 must not be renamed or replaced. The illustrative patterns in the master document §6.1 (standard, plan-first,

@@ -1,6 +1,6 @@
 # Requirements traceability (v0.5c → v1.0)
 
-The full register (about 100 OMNI-* requirements with evidence) is in [../AUDIT_2026-12-05.md](../AUDIT_2026-12-05.md) §4, and
+The full register (about 100 OMNI-* requirements with evidence) is in [../AUDIT_2026-12-05.md](../history/AUDIT_2026-12-05.md) §4, and
 it stays the master matrix. This file maps the **Master Execution Blueprint** phase criteria onto those IDs, using the
 blueprint's status vocabulary: Implemented / Partially Implemented / Not Implemented / Unverified / Deferred / Rejected.
 

@@ -18,4 +18,4 @@ OMNI is a local coding agent with a desktop app (`agent/`, `ui/`, `omni_desktop.
 1. Work on one roadmap phase at a time, in order.
 2. Every change needs an offline pytest test (use a scripted model). Tests live in `tests/`, grouped by area (see `README.md`); add to the matching module rather than creating a new file per feature.
 3. `uv run --python 3.12 pytest -v` must pass before committing: `git add . && git commit -m "feat(<area>): <summary>"`.
-4. Never commit runtime data: `memory/sqlite/*.db*`, `workspace/*`, `learning/racd/dpo_pairs.jsonl`, `learning/rlhf/bundle/*` (all listed in `.gitignore`).
+4. Never commit runtime data (OMNI keeps it in the user's config folder, not here) or build output (`.gitignore`).

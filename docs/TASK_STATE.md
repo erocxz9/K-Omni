@@ -5,6 +5,8 @@
 - **Commits:** `38effb2` containment, `e6d072e` audit 1-3, `eb2dff9` audit 4-9, `2769ea6` Linux permissions, `20e7e07` CI, `70cb489` legacy and dependencies, `185921d` docs, merge `c6b714d`. The full Windows suite passed on each of the first six and on the merge.
 - **Merged `main`, Windows:** 755 passed/30 skipped (25 of them need Linux), package built, packaged app 23 of 23 live checks, CLI, UI type check, real Anthropic SDK against a local server 2 of 2.
 - **Merged `main`, Kali (`f0bc1f3`):** 769 passed/16 skipped, UI type check, package built, CLI, desktop app in browser mode, packaged app 27 of 27 live checks (`qwen3.5:4b`), `git fsck` clean. The one clone there is on `main` with a clean tree; its earlier uncommitted files were all already in history. The old test folders are archived; removing them waits for the owner.
+- **Folder tidy:** dated reports are in `docs/history/` with an index in [README.md](README.md); unused `workspace/` and a duplicate skill guide removed. Old builds and the legacy modules' leftover data moved out of the project folder to the owner's archive.
+- **Pull requests:** none open; all 13 are merged. Their listed follow-ups are done except the native Linux window, the SIGILL at exit (not reproducible), and seeing the crash message of a killed core by eye.
 - **CI has not run.** It needs a push.
 - **Still open:** A1-A6 are switched off, not fixed; approval ownership (finding 5); no OS sandbox.
 
@@ -57,7 +59,7 @@
   - Verifier in the TUI.
   - Ctrl+C cancels the model request.
   - Executable launchers.
-  - Evidence: 340 passed and 1 skipped on Windows at `d30a0de`; live Kali run passed (see [ACTIVITY_2026-12-10.md](ACTIVITY_2026-12-10.md)).
+  - Evidence: 340 passed and 1 skipped on Windows at `d30a0de`; live Kali run passed (see [ACTIVITY_2026-12-10.md](history/ACTIVITY_2026-12-10.md)).
 - **Kali VM:**
   - CPU=host with AVX2; Ollama has `bonsai4b`, `bonsai8b`, `qwen2.5-coder:1.5b` and `qwen3:1.7b`.
   - herdr 0.9.5 and llama.cpp b13132 installed (D-042).
@@ -194,17 +196,17 @@ Then run, in this order:
 
 ## SEC-01: source-run API auth (2026-12-05, branch `sec-01-source-run-auth`, `af5cb0d`)
 - The source run serves only the token-protected agent API (`agent/app.py`); the older `dashboard.app` routes are no longer served by it. Auth fails closed (no token configured → 503).
-- Report: `docs/SECURITY_REMEDIATION_REPORT.md`.
+- Report: `docs/history/SECURITY_REMEDIATION_REPORT.md`.
 
 ## SEC-02 (R-1): UI proxy sessions (2026-12-05, branch `sec-02-proxy-session`, `7442199`)
 - Single-use launch code → HttpOnly, SameSite=Strict session cookie; writes need `X-OMNI-Request: 1`; proxies check the exact host:port. Local programs can no longer borrow the backend token through the UI.
-- Report: `docs/SEC02_PROXY_SECURITY_REPORT.md`.
+- Report: `docs/history/SEC02_PROXY_SECURITY_REPORT.md`.
 
 ## D-038 and audit fixes 1–2 (2026-12-05, branch `d038-approval-safeguards`, `daf3a50`)
 - The model is lent out while a task waits for approval, guarded by file pre-image binding, single-use approval ids and a per-folder write lease (parent/child folders included). Still one model call at a time.
 - Audit fix 1: a failed `op_started` journal save blocks the action. Audit fix 2: Undo keeps files changed after the task and reports them.
 - **Checks:** full suite 252 passed, 1 skipped, three runs in a row (real Python on PATH); live source-run check passed. Not re-run after the commit.
-- Report: `docs/D038_APPROVAL_SAFEGUARDS_REPORT.md`. Record and retrospective: `docs/PROJECT_RECORD_AND_RETROSPECTIVE.md`.
+- Report: `docs/history/D038_APPROVAL_SAFEGUARDS_REPORT.md`. Record and retrospective: `docs/history/PROJECT_RECORD_AND_RETROSPECTIVE.md`.
 
 ## Owner decision (2026-12-06)
 - **Pi is not used** (D-039). Claude Code does the work directly. The Pi role in `OMNI_MASTER_EXECUTION_BLUEPRINT.md` is superseded but that file is not edited.
@@ -237,4 +239,4 @@ Then run, in this order:
 - `key_env` is the environment variable's name only. The endpoint never reads a key value.
 - Tests: `tests/test_dir02_registry_api.py`.
 
-- **Review status:** Claude reports 77 focused tests passing; OMNI-DIR-02 is paused awaiting independent Codex review. See [next-phase delivery plan](NEXT_PHASES_2026-12-06.md).
+- **Review status:** Claude reports 77 focused tests passing; OMNI-DIR-02 is paused awaiting independent Codex review. See [next-phase delivery plan](history/NEXT_PHASES_2026-12-06.md).

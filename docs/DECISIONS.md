@@ -1,6 +1,6 @@
 # Decisions (ADR log)
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](AUDIT_2026-12-05.md).
+> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
 Decisions D-001 to D-024 are recorded in [OMNI_SPEC.md](OMNI_SPEC.md) §9 and remain valid. New decisions are logged here.
 
@@ -18,8 +18,8 @@ Decisions D-001 to D-024 are recorded in [OMNI_SPEC.md](OMNI_SPEC.md) §9 and re
 | D-034 | 2026-12-05 | Adopt the Master Execution Blueprint (v0.5c → v1.0): terminal-first development with Claude Code as orchestrator and the installed Pi CLI as collaborating agent/reviewer; OMNI stays a native desktop product | Accepted (owner) | docs/OMNI_MASTER_EXECUTION_BLUEPRINT.*, docs/orchestration/ |
 | D-035 | 2026-12-05 | Controlled pilot: orchestrator + Pi read-only design review (P2) + one Claude implementation session (P1, gated on owner approval of v0.5c contracts P-1..P-5); worktrees `K-Omni-review` and `K-Omni-v05c` from `18021e4`; briefs in git-ignored `.session/` | Proposed (pilot running) | docs/orchestration/TASK_BOARD.md |
 | D-036 | 2026-12-05 | Shared contracts C1–C9 are owned centrally; specialist sessions treat them as read-only | Accepted (blueprint §7.3) | docs/orchestration/ARCHITECTURE_CONTRACTS.md |
-| D-037 | 2026-12-05 | Selective integration: `agent/` stays the product core; older modules are not deleted in bulk; legacy dependencies become optional | Accepted (owner); the deletion step needs separate approval | docs/ARCHITECTURE_INTEGRATION_ASSESSMENT.md |
-| D-038 | 2026-12-05 | Release the model lock while a task waits for approval, only with pre-image binding, single-use approval ids and a per-folder write lease | Accepted (owner, conditional) — implemented `daf3a50` | docs/D038_APPROVAL_SAFEGUARDS_REPORT.md |
+| D-037 | 2026-12-05 | Selective integration: `agent/` stays the product core; older modules are not deleted in bulk; legacy dependencies become optional | Accepted (owner); the deletion step needs separate approval | docs/history/ARCHITECTURE_INTEGRATION_ASSESSMENT.md |
+| D-038 | 2026-12-05 | Release the model lock while a task waits for approval, only with pre-image binding, single-use approval ids and a per-folder write lease | Accepted (owner, conditional) — implemented `daf3a50` | docs/history/D038_APPROVAL_SAFEGUARDS_REPORT.md |
 | D-039 | 2026-12-06 | Do not use the Pi CLI/coding agent; Claude Code does the work directly | Accepted (owner) — supersedes the Pi parts of D-034 and D-035 | Blueprint Pi sections are stale (flagged, not edited) |
 | D-040 | 2026-12-10 | The terminal app (`agent/tui.py`) is a third front end over the shared `agent/` core. It uses only the standard library for now, and it is the default when `omni-agent` runs with no command | Implemented on `omni-tui` (`9329247`..`d30a0de`) | No new permissions; chat mode sends no tools. A Pi/Claude Code-style redesign may add prompt_toolkit + rich, which is pending an owner choice |
 | D-041 | 2026-12-10 | A task whose last test run failed ends as `needs_review`, never `done`. This covers the model's own run and the verifier's. pytest exit 5 (no tests) is not a failure | Implemented (`9329247`, `5e1f10e`, `3b32159`) | The old test expecting "done" after failed retries now expects `needs_review`. The store maps `needs_review` to "blocked" in history |
