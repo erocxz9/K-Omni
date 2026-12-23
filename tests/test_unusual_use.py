@@ -291,20 +291,21 @@ def test_the_linux_installer_never_breaks_a_working_install(tmp_path):
     (here / "omni").mkdir(parents=True)
     home.mkdir()
     (here / "install.sh").write_text(LINUX_INSTALL, encoding="utf-8")
-    shutil.copy("/bin/sleep", here / "omni" / "omni")
+    shutil.copy("/bin/sh", here / "omni" / "omni")   # runs under any name; Ubuntu's sleep is part of one coreutils program
     env = {"HOME": str(home), "PATH": os.environ["PATH"]}
     install = lambda: subprocess.run(["sh", str(here / "install.sh")], env=env, capture_output=True, text=True)  # noqa: E731
     app = home / ".local/share/omni/app/omni"
     assert install().returncode == 0 and install().returncode == 0 and (home / ".local/bin/omni").resolve() == app
     assert f'Exec="{app}"' in (home / ".local/share/applications/omni.desktop").read_text()
 
-    running = subprocess.Popen([str(app), "30"])
+    running = subprocess.Popen([str(app), "-c", "read line"], stdin=subprocess.PIPE)   # waits inside the shell itself
     try:
         r = install()
+        assert running.poll() is None
         assert r.returncode == 1 and "running" in r.stderr
     finally:
         running.kill()
-        running.wait()
+        running.communicate()
 
     (here / "omni" / "broken").symlink_to("nowhere")
     (here / "omni" / "secret").write_text("x")
