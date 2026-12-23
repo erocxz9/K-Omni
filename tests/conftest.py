@@ -7,6 +7,12 @@ import pytest
 # the shell (on Windows PATH may hold only the Microsoft Store placeholder). Audit finding 6.
 os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
 
+if sys.platform == "win32" and os.environ.get("OMNI_CRASH_RECORDER"):
+    # Says where, if the run itself dies (RK-12). Only on request: it runs Python for every signal Windows raises in any thread,
+    # which can block a run for good.
+    from tests import crash_recorder
+    _recorder = crash_recorder.install()
+
 TEST_TOKEN = "omni-test-token"
 AUTH = {"x-omni-token": TEST_TOKEN}   # headers for TestClients of the protected API: token (SEC-01), plus a
                                       # browser session cookie and X-OMNI-Request (SEC-02), refreshed per test

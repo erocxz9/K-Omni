@@ -235,6 +235,84 @@ def test_a_merge_that_fails_half_way_puts_everything_back(tmp_path, repo, monkey
     assert tree(repo) == before and Path(s.workspace).exists()
 
 
+def test_a_file_that_is_open_elsewhere_stops_the_merge_and_leaves_nothing_behind(tmp_path, repo, monkeypatch):
+    """Found by using the app: undoing the half merge stopped at the locked file, so the other files stayed in the folder."""
+    m, s = run(tmp_path, repo, ("edit_file", {"path": "sub/b.txt", "old_text": "one", "new_text": "1"}),
+               ("write_file", {"path": "a_new.txt", "content": "new\n"}))
+    before, replace = tree(repo), os.replace
+
+    def locked(src, dst):
+        if Path(dst).name == "b.txt":
+            raise PermissionError(13, "Access is denied", str(dst))
+        replace(src, dst)
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(ValueError, match="sub/b.txt is open in another program or write-protected"):
+        merge(m, s)
+    assert tree(repo) == before
+    monkeypatch.setattr(os, "replace", replace)   # closed there
+    assert merge(m, s) == ["a_new.txt", "sub/b.txt"]
+
+
+def test_a_file_that_cannot_even_be_read_is_named_also_when_it_is_locked_during_the_merge(tmp_path, repo, monkeypatch):
+    m, s = run(tmp_path, repo, EDIT, ("edit_file", {"path": "sub/b.txt", "old_text": "one", "new_text": "1"}))
+    before, read, keep, locked = tree(repo), Path.read_bytes, worktrees._keep_for_undo, set()
+
+    def reading(path):
+        if path.name in locked and path.is_relative_to(repo):
+            raise PermissionError(13, "Permission denied", str(path))
+        return read(path)
+    monkeypatch.setattr(Path, "read_bytes", reading)
+    locked.add("a.py")   # from the start
+    with pytest.raises(ValueError, match="^a.py is open in another program"):
+        merge(m, s)
+    for late in ("a.py", "sub/b.txt"):   # the first and a later file, after the check
+        locked.clear()
+        monkeypatch.setattr(worktrees, "_keep_for_undo", lambda *a: (keep(*a), locked.add(Path(late).name)))
+        with pytest.raises(ValueError, match=f"^{late} is open in another program"):
+            merge(m, s)
+        locked.clear()
+        assert tree(repo) == before and not m.can_undo(s)
+    monkeypatch.setattr(worktrees, "_keep_for_undo", keep)
+    assert merge(m, s) == ["a.py", "sub/b.txt"]
+
+
+def test_a_merge_that_cannot_be_put_back_says_so_and_undo_finishes_it(tmp_path, repo, monkeypatch):
+    m, s = run(tmp_path, repo, EDIT, ("edit_file", {"path": "sub/b.txt", "old_text": "one", "new_text": "1"}))
+    before, replace, written = tree(repo), os.replace, []
+
+    def busy(src, dst):
+        if Path(dst).is_relative_to(repo):
+            if Path(dst).name == "b.txt" or written:   # b.txt is open elsewhere, and a.py is opened right after it was merged
+                raise PermissionError(13, "Access is denied", str(dst))
+            written.append(dst)
+        replace(src, dst)
+    monkeypatch.setattr(os, "replace", busy)
+    with pytest.raises(ValueError, match="could not be put back: a.py. .* use Undo changes"):
+        merge(m, s)
+    monkeypatch.setattr(os, "replace", replace)   # closed there
+    assert tree(repo) != before and m.can_undo(s)
+    assert m.undo(s.id) == ["a.py"] and tree(repo) == before
+    assert merge(m, s) == ["a.py", "sub/b.txt"]   # the task's work is still there
+
+
+def test_a_file_behind_a_link_out_of_the_project_is_named_and_the_rest_can_be_merged(tmp_path, repo):
+    outside = tmp_path / "private"
+    outside.mkdir()
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(outside), str(repo / "shared"))
+    else:
+        (repo / "shared").symlink_to(outside)
+    m, s = run(tmp_path, repo, EDIT, ("write_file", {"path": "shared/left.txt", "content": "x\n"}))
+    status = m.worktree_status(s.id)
+    assert status["files"] == ["a.py", "shared/left.txt"]
+    with pytest.raises(ValueError, match="shared/left.txt is behind a link that leads out of the project.* Untick it"):
+        m.worktree_merge(s.id, status["review"])
+    assert (repo / "a.py").read_bytes() == b"x = 1\n"
+    assert m.worktree_merge(s.id, status["review"], [0]) == ["a.py"]
+    assert not list(outside.iterdir())
+
+
 def test_no_merge_or_discard_without_an_audit_log(tmp_path, repo):
     m, s = run(tmp_path, repo)
     m._store = None

@@ -117,6 +117,22 @@ jobs:
           try kalilinux/kali-rolling "$deb"
           try fedora:latest 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth mesa-libEGL mesa-libGL fontconfig dbus-libs libxkbcommon-x11 util-linux which'
           try archlinux:latest 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth mesa libglvnd fontconfig dbus libxkbcommon-x11 which'
+      # The test cases of this system (docs/TEST_STRATEGY.md), against the package that was just built.
+      - name: App test cases (Windows, on a desktop of their own)
+        if: runner.os == 'Windows'
+        run: uv run --frozen --no-dev --python 3.12 python tests/app/run.py dist/omni/omni.exe --hidden --jobs 2 --clean-machine --out app-results
+      - name: App test cases (Linux, on a virtual screen)
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"   # no FUSE here
+        run: |
+          sudo apt-get install -y python3-gi gir1.2-atspi-2.0 at-spi2-core dbus-x11 xdotool xfwm4 imagemagick
+          sh tests/app/xvfb.sh /usr/bin/python3 tests/app/run.py dist/*.AppImage --out app-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: app-results-${{ runner.os }}
+          path: app-results/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: omni-${{ runner.os }}

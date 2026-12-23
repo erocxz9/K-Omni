@@ -121,3 +121,15 @@ def test_omnis_own_files_stay_private(box, tmp_path, monkeypatch):
     own = [p for p in (root / ".omni").rglob("*") if p.is_file()] + [config_dir() / "settings.json",
                                                                        config_dir() / "settings.json.bak"]
     assert len(own) == 4 and {oct(mode(p)) for p in own} == {"0o600"}
+
+
+@posix
+def test_omnis_own_folder_is_closed_to_other_accounts_also_if_an_earlier_version_made_it(tmp_path, monkeypatch):
+    """Found by the Linux test cases: chats, history and logs could be read where home folders are open to others."""
+    from agent.store import Store
+    folder = tmp_path / "omni"
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    monkeypatch.setenv("OMNI_CONFIG_DIR", str(folder))
+    Store()
+    assert folder.stat().st_mode & 0o777 == 0o700

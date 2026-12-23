@@ -205,3 +205,28 @@ def test_the_desktop_app_shows_what_a_task_changed(tmp_path, monkeypatch):
     files = c.get(f"/api/agent/sessions/{s.id}/changes").json()["files"]
     assert [f["path"] for f in files] == ["a.py"] and "+x = 2" in files[0]["diff"]
     assert c.get("/api/agent/sessions/none/changes").status_code == 404
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows opens a console window for a program that has none")
+def test_the_programs_omni_starts_open_no_window(monkeypatch, tmp_path):
+    """The core has no console of its own. Without the flag each git, nvidia-smi or python it started showed a terminal window
+    for a moment and took the focus; nvidia-smi every three seconds while a task ran."""
+    import subprocess
+    from agent import gpu, languages, sandbox, worktrees
+    started = {}
+
+    def run(argv, *args, creationflags=0, **kwargs):
+        started[Path(str(argv[0])).stem.lower()] = creationflags
+        raise OSError("not started in this test")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: str(tmp_path / f"{name}.exe"))
+    monkeypatch.setattr("agent.commands.python_executable", lambda: "python.exe")
+    monkeypatch.setattr(languages, "_probe_cache", {})
+    gpu.detect_gpu()
+    for lang in languages.LANGUAGES:
+        languages.toolchain_available(lang)
+    for call in (lambda: worktrees._git("--version"), sandbox._python):
+        with pytest.raises((OSError, sandbox.SandboxUnavailable)):
+            call()
+    assert set(started) == {"nvidia-smi", "dotnet", "git", "python"}
+    assert {name for name, flags in started.items() if not flags & 0x08000000} == set()

@@ -23,7 +23,7 @@ Until the owner turns commands on again, `agent/containment.py` keeps these off.
 - **Review:** the files the task's tools edited, compared as bytes, with a `review` id over exactly those bytes. Files that git, CI or an editor act on are flagged.
 - **Merge:** needs that id. It writes the reviewed bytes as ordinary uncommitted changes, only for the files the user ticked, only over files that are still as they were when the task started, refuses links on either side, and puts everything back if one write fails. It makes no commit.
 - **Undo a merge:** the replaced files are kept in `merged/<id>/`, outside the project. Undo restores a file only if it is still exactly what the merge wrote; it is audited, and works after a restart.
-- **What stays on disk:** a copy is readable by this user only, and one in which the task changed nothing is removed when the task ends.
+- **What stays on disk:** OMNI's own folder (chats, history, settings, logs) and every copy are readable by this user only (on Linux the folder is closed at each start, also one made by an earlier version), and one in which the task changed nothing is removed when the task ends.
 - Tests: `test_task_copies.py` (A1-A6 against the copy, a hostile user repository, links, forged file lists, changes after the review).
 
 ## Who may approve (23 Dec 2026, D-051)

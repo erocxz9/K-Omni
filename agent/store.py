@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agent.settings import config_dir
+from agent.settings import config_dir, private_config_dir
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -207,6 +207,8 @@ def restore_backup(db_path: str | Path, backup_path: str | Path) -> Path:
 
 class Store:
     def __init__(self, path: str | Path | None = None) -> None:
+        if not path:
+            private_config_dir()
         self.path = Path(path) if path else default_path()
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)

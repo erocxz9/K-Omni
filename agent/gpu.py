@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from agent.containment import clean_env
+from agent.containment import NO_WINDOW, clean_env
 
 GB = 1024 ** 3
 OVERHEAD_BYTES = int(0.35 * GB)   # compute graph and buffers
@@ -25,7 +25,7 @@ def detect_gpu() -> dict[str, Any] | None:
     try:
         out = subprocess.run([exe, "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=5, shell=False, check=True,
-                             env=clean_env()).stdout
+                             env=clean_env(), creationflags=NO_WINDOW).stdout
         name, total, used = [x.strip() for x in out.strip().splitlines()[0].split(",")]
         return {"name": name, "total_bytes": int(float(total)) * 1024 ** 2, "used_bytes": int(float(used)) * 1024 ** 2}
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
