@@ -1,6 +1,6 @@
 # Security model
 
-> Part of the OMNI documentation set (master requirements §16). **Current** sections describe code verified at commit `2f4946a` (v0.4.0); **Proposed** sections are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
+> Part of the OMNI documentation set (master requirements §16). It describes the source on `main` as of 23 Dec 2026 (`f5fb3fd`); dates and versions in the text say when a control was added. **The published downloads (v0.6.0-beta and earlier) lack everything dated 22 Dec 2026 or later:** they have no containment and no sandbox. Mitigations called planned are not implemented. Requirement IDs refer to the traceability matrix in [AUDIT_2026-12-05.md](history/AUDIT_2026-12-05.md).
 
 ## Trust boundaries
 - **Trusted:** the user (local), OMNI's code, and the policy in `agent/policy.py` and `agent/commands.py`.
@@ -83,12 +83,12 @@ The rows below about commands and git describe code that containment currently s
 ## Threats and gaps
 | Threat | Status | Planned mitigation |
 |---|---|---|
-| Malicious project tests | **Mitigated v0.5.0**: approval once per task in Ask mode, denied in Read-only; Auto mode runs them (user's choice) | No-network sandbox (D-033) |
+| Malicious project tests | **Switched off** since 22 Dec 2026 (D-048): no task runs tests. The published downloads still do: without asking in Auto mode, and before v0.5.0 in Ask mode too | Turned on again only inside the sandbox (D-052), after its limits are added |
 | Prompt injection via repo files or tool output | Policy enforced in code; injection fixture test (v0.5.0) | Extend fixtures per new tool |
 | Path traversal / symlink escape | Mitigated | Keep the tests |
 | Local API abuse (CSRF, DNS rebinding) | Mitigated | — |
 | Secret exposure in logs | Partial (keys never returned; `omni.log` not redacted) | Redacting logger and diagnostics export |
-| Malicious dependencies | Scanned by hand for v0.3.4 (clean) | pip-audit, npm audit, bandit and gitleaks in CI |
+| Malicious dependencies | Checked by hand on 23 Dec 2026: 118 locked packages against the OSV database, no known vulnerability | pip-audit, npm audit, bandit and gitleaks in CI |
 | Compromised MCP server | Not wired | Explicit configuration, per-tool permissions, schemas |
 | Update tampering | No updater | Checksums and signatures (v1.0) |
 | Agent collusion or conflicts | Single agent | Verifier role and evidence rules (v0.8) |
