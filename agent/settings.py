@@ -53,7 +53,7 @@ def is_within(child: Path, parent: Path) -> bool:
 def validate_workspace(path: str) -> Path:
     """A project folder must exist, be a directory and not be a drive/filesystem root, the home folder, or a folder
     holding or inside OMNI's own settings folder (file tools could then rewrite settings.json, omni.db or
-    locks/core.key). The one exception is a task's own copy, worktrees/<id>."""
+    locks/core.key). The one exception is a task's own copy, tasks/<id>/work."""
     p = Path(path).expanduser().resolve()
     if not p.is_dir():
         raise ValueError(f"folder does not exist: {p}")

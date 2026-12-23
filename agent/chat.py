@@ -48,6 +48,8 @@ class ChatService:
         text = text.strip()
         if not text:
             raise ValueError("message is empty")
+        if not settings.model and settings.provider != "anthropic":
+            raise ValueError("choose a model first")
         if not self.manager._lock.acquire(timeout=1):  # one model at a time (8 GB RAM); nothing is stored yet
             raise ChatBusy("the model is in use; send the message again when it is free")
         try:   # the lock is held, across OMNI processes too, until the answer is stored: sends cannot interleave

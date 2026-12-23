@@ -2,6 +2,12 @@
 
 ## Unreleased (`main`, since the terminal app merge)
 ### Added
+- **Install on Windows:** unzip and run `Install OMNI.cmd`. OMNI gets a Start menu entry and appears in Windows' list of apps; no administrator rights. Run it again to update. Uninstalling keeps your settings and history.
+- **Desktop app:** OMNI's own icon, a light theme that follows Windows, **View changes** for every finished task, task search, Ctrl+N / Ctrl+K / Ctrl+, shortcuts, and the project folder can be changed from the top bar.
+- **Linux: OMNI opens in its own window** with the same interface as on Windows, using the GTK and WebKit of your system (`python3-gi`, `gir1.2-webkit2-4.1`; already there on Kali). Without them it opens in the browser as before.
+- The window remembers its size and place, and its taskbar button flashes when a task needs you.
+- **Isolated tasks are back, and in the desktop app:** tick **Own copy**, and the task works in its own clone of your last commit. **Review and merge…** shows the whole diff; merging writes exactly that into your folder as uncommitted changes. OMNI no longer makes a merge commit.
+- **Workflows in the desktop app:** choose one under the task box.
 - **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **Settings → Quit OMNI**.
 - **History actions:** archive, restore, delete and rename for chats and tasks, in the desktop app and the terminal app (`/archive`, `/archived`, `/restore`, `/delete`, `/rename`). Delete asks first and the audit log keeps a record.
 - **Event envelope** for clients: `GET /sessions/{id}/events?format=envelope` (R1).
@@ -16,7 +22,10 @@
 - `requirements.txt` regenerated from `uv.lock`: only the product's own dependencies (the legacy extras had stayed in it).
 
 ### Security
-- **Commands, tests and git are turned off for now** (`agent/containment.py`, no setting turns them back on). A command a task runs could read OMNI's attach key, change your repository and use the network, and git could run programs named in a repository's own config, even in Read-only mode. Tasks can still read, search and edit files. Isolated tasks and their review, merge and discard are off too; existing task copies are kept. Because tests cannot run, a task in a project with tests now ends as "needs review", never "done" (`omni-agent run` then exits with 1). Benchmarks with a real model are refused.
+- **Isolated tasks share nothing with your repository.** The earlier design used linked worktrees: code in a task could move your branches, and programs it planted ran during OMNI's own review. Copies made by older versions are kept, but OMNI no longer reviews or merges them.
+- **Approvals belong to the window that started the task.** Another program that signs in to OMNI cannot approve its actions, even with the right id.
+- A sandbox for commands is built and tested (AppContainer on Windows, bubblewrap on Linux) but not in use yet: commands stay off.
+- **Commands, tests and git are turned off for now** (`agent/containment.py`, no setting turns them back on). A command a task runs could read OMNI's attach key, change your repository and use the network, and git could run programs named in a repository's own config, even in Read-only mode. Tasks can still read, search and edit files. Because tests cannot run, a task in a project with tests now ends as "needs review", never "done" (`omni-agent run` then exits with 1). Benchmarks with a real model are refused.
 - A project folder replaced by a link while its task was queued or running is refused; it could lead the file tools into OMNI's own settings folder.
 - Programs OMNI starts no longer inherit its API token or provider keys, and on Windows are never taken from the current folder.
 - **Remote models off now means this computer only:** the server address is checked, not the provider's name. An LM Studio or Ollama address on another computer (also through `OLLAMA_API_BASE`) is refused until "Allow remote models" is on; a saved one is cleared on load. The classic terminal app skipped the check completely, for online providers too. Both terminal apps now follow the saved setting. Requests to a server on this computer no longer go through a system proxy or follow redirects.
@@ -26,6 +35,22 @@
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- **A task that was cut off by a crash or an error lists the files it changed**, so they can be viewed, reviewed and merged. It used to say it changed nothing.
+- **An approval shows the whole new file**, not its first 15 lines, and characters that hide or reorder text are written out in approvals and reviews.
+- The window fits small screens: at its usual height, **Merge** and the task box could be below the edge.
+- After a merge or discard, a task no longer offers View changes and Undo. The folder dialog starts in the current project.
+- A finished task cannot be left showing "working" because its last event was missed.
+- Undo restores the other files when one is in use, and can be repeated for that one. View changes says when a task's copy is gone.
+- Editing keeps each line's ending, and replacing a whole file keeps Windows line endings.
+- A merge is refused when the project folder was moved, instead of creating the old folder again.
+- One unreadable file no longer ends a search, a pipe no longer blocks it, and large skipped folders such as `node_modules` are not walked at the start of a task.
+- File names and model text that are not valid Unicode no longer make a task impossible to open.
+- Desktop app: a second Enter does not start a second task; Enter that confirms a typed character (Japanese, Chinese, Korean input) does not send; an answer stays in its own chat; a held Ctrl+N makes one chat; changing one setting no longer undoes a change made in another window.
+- Stop says so when a task runs in another OMNI window or terminal. A task can be renamed or deleted the moment it ends.
+- A chat deleted while the model answers leaves nothing behind; chat without a model says to choose one; chat search takes `%` and `_` literally.
+- Closing a minimised window keeps its remembered size. Uninstalling on Windows also works when the last message stays open. The Linux installer refuses while OMNI runs and keeps the old version until the new copy is complete.
+- Settings opens at once; with Ollama off it took over four seconds.
+- The app no longer says it runs your project's tests: commands and tests are off in this version.
 - On Linux, a file OMNI edits keeps its permissions (an executable script stays executable) and a new file gets the usual ones; both used to become readable by you only.
 - The audit log can be read again after a tool used more than 2,000 characters. Long text is shortened with its length and SHA-256.
 - One wrong value in `settings.json` no longer stops the app or resets the other settings. The file is replaced in one step, the version before is kept, and Diagnostics says what is wrong.
@@ -34,7 +59,7 @@
 - OMNI's undo copies (`.omni/backups`) no longer appear in `git status` or `git add -A`.
 - Sending a chat message again after a failure no longer stores it twice.
 - A damaged history file (`omni.db`) no longer breaks every page. OMNI runs without history, says why, and leaves the file unchanged.
-- While tests are turned off, workflow stages no longer tell the model to run them, a task's access panel lists only usable tools, and `/isolate on` says why it stays off.
+- While tests are turned off, workflow stages no longer tell the model to run them, a task's access panel lists only usable tools.
 - A merge blocked by an untracked file in your folder now names the file instead of saying "conflicts"; other merge failures show git's reason.
 - `omni-agent` no longer accepts shortened options: `--mode readonly` used to be read as `--model readonly`, leaving read-only mode off.
 - The terminal app's diagnostics show the model in use, not the saved one; diagnostics list kept task copies.

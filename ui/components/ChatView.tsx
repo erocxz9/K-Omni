@@ -21,7 +21,7 @@ export function ChatView({ conversation, onChanged, onPromote, onError }: {
     setTitle(conversation.title);
     api.conversation(conversation.id).then((c) => { setMessages(c.messages); setTasks(c.tasks); })
       .catch((e) => onError((e as Error).message));
-  }, [conversation.id, conversation.title, onError]);
+  }, [conversation.id, conversation.title, conversation.updated]);   // not onError: it is new on every render, and each one would load the chat again
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -89,7 +89,7 @@ export function ChatView({ conversation, onChanged, onPromote, onError }: {
         <div className="composer">
           <textarea placeholder="Ask a question…" value={text} rows={2} disabled={busy}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="bar">
             <span className="hint-small">Chat · no tools</span>
             <span className="spacer" />

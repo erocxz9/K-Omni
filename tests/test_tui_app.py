@@ -389,7 +389,7 @@ def test_message_after_a_confirm_dialog_is_scrolled_into_view():
         await pilot.pause()
         app.worktree("merge")
         await pilot.pause()
-        await pilot.click("#yes")
+        await pilot.click("#merge")
         await pilot.pause()
         await pilot.pause()
         log = app.screen.query_one("#transcript")

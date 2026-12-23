@@ -106,8 +106,13 @@ export interface SessionSummary {
   status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit" | "needs_review";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
+  folder_gone?: boolean;       // merged, discarded or moved: there is nothing to compare or undo any more
+  kept_copy?: boolean;         // an isolated task whose own copy is still there: review, merge or discard it
   access?: TaskAccess | null;  // captured when the task started (OMNI-CHAT-005); null for tasks from history
 }
+
+export interface WorktreeReview { repo: string; commit: string; files: string[]; flagged: string[]; diff: string; review: string }
+export interface Workflow { id: string; name: string; use_when: string; stages: { id: string; role: string }[] }
 
 export type AccessAction = "allow" | "ask" | "deny";
 
@@ -159,7 +164,7 @@ export function ensureSession(): Promise<void> {
 }
 
 /** The app window's own bridge (R3): the window, not the core, shows the folder dialog. Null in a plain browser. */
-type NativeApi = { pick_folder: (start: string) => Promise<string | null> };
+type NativeApi = { pick_folder: (start: string) => Promise<string | null>; attention?: () => Promise<void> };
 let nativeReady: Promise<NativeApi | null> | null = null;
 function nativeApi(): Promise<NativeApi | null> {
   if (!nativeReady) {
@@ -174,6 +179,11 @@ function nativeApi(): Promise<NativeApi | null> {
   return nativeReady;
 }
 
+/** Flash OMNI's taskbar button; the window ignores it when it is already in front. */
+export function askForAttention() {
+  nativeApi().then((n) => n?.attention?.()).catch(() => undefined);
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   await ensureSession();
   const res = await fetch(`/api/${path}`, {
@@ -182,7 +192,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`), { status: res.status });
   return body as T;
 }
 
@@ -193,8 +203,16 @@ export const api = {
   saveSettings: (s: Settings) => call<Settings>("settings", { method: "PUT", body: JSON.stringify(s) }),
   sessions: (archived = false) => call<{ sessions: SessionSummary[] }>(`sessions?archived=${archived}`).then((r) => r.sessions),
   session: (id: string) => call<SessionSummary & { events: AgentEvent[] }>(`sessions/${id}`),
-  start: (task: string, conversationId = "") =>
-    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId }) }),
+  start: (task: string, conversationId = "", isolated = false, workflow = "") =>
+    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId, isolated, workflow }) }),
+  workflows: () => call<{ workflows: Workflow[] }>("workflows").then((r) => r.workflows),
+  changes: (id: string) => call<{ files: { path: string; diff: string }[] }>(`sessions/${id}/changes`).then((r) => r.files),
+  worktree: (id: string) => call<WorktreeReview>(`sessions/${id}/worktree`),
+  mergeWorktree: (id: string, review: string) =>
+    call<{ merged: string[] }>(`sessions/${id}/worktree/merge`, { method: "POST", body: JSON.stringify({ review }) }),
+  discardWorktree: (id: string) => call<{ discarded: boolean }>(`sessions/${id}/worktree/discard`, { method: "POST" }),
+  takeOver: (id: string) => call<{ ok: boolean }>(`sessions/${id}/take-over`, { method: "POST" }),
+  keepAlive: () => call<{ ok: boolean }>("session"),
   conversations: (q = "", archived = false) =>
     call<{ conversations: Conversation[] }>(`conversations?q=${encodeURIComponent(q)}&archived=${archived}`).then((r) => r.conversations),
   newConversation: () => call<Conversation>("conversations", { method: "POST", body: JSON.stringify({}) }),
@@ -232,9 +250,9 @@ export const api = {
   restoreBackup: () => call<{ restored: boolean; previous_file_kept_as: string }>("recovery/restore-backup", { method: "POST" }),
   capabilities: async () =>
     (await nativeApi()) ? { folder_picker: true } : call<{ folder_picker: boolean }>("capabilities"),
-  pickFolder: async () => {
+  pickFolder: async (start = "") => {
     const native = await nativeApi();
-    if (native) return (await native.pick_folder("")) ?? null;
+    if (native) return (await native.pick_folder(start)) ?? null;
     return call<{ folder: string | null }>("pick-folder", { method: "POST" }).then((r) => r.folder);
   },
 };

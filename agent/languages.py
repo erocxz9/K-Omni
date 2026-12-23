@@ -1,6 +1,10 @@
 """Project language detection, network-free test commands and output-language guidance (FR-12, FR-13, SR-04, OL-01, OL-03)."""
+import os
 import shutil
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 SKIP_DIRS = {".git", ".omni", "node_modules", "target", "bin", "obj", "build", "dist", "__pycache__", ".venv", "venv"}
@@ -82,18 +86,16 @@ def _has_marker(root: Path, marker: str) -> bool:
     return any(root.glob(marker)) if "*" in marker else (root / marker).exists()
 
 
+def project_files(root: str | Path) -> Iterator[str]:
+    """Files below `root` as relative paths with '/', without ever entering SKIP_DIRS (node_modules can hold 100,000)."""
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(names):
+            yield (Path(folder) / name).relative_to(root).as_posix()
+
+
 def _count_extensions(root: Path, limit: int = 5000) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    seen = 0
-    for path in root.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
-            continue
-        if path.is_file():
-            counts[path.suffix.lower()] = counts.get(path.suffix.lower(), 0) + 1
-            seen += 1
-            if seen >= limit:
-                break
-    return counts
+    return dict(Counter(Path(f).suffix.lower() for f in islice(project_files(root), limit)))
 
 
 def detect(root: str | Path) -> list[dict]:

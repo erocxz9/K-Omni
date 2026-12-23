@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,7 +17,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from agent import companion, ollama_admin, registry, session_auth, settings as settings_store
-from agent.service import ApprovalMismatch, SessionManager
+from agent.service import ApprovalMismatch, NotApprovalOwner, SessionManager
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 from agent.store import UNFINISHED, Store
@@ -58,7 +59,14 @@ def require_local_client(request: Request) -> None:
         raise HTTPException(403, "missing X-OMNI-Request header")
 
 
-router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)])
+class AsciiJSON(JSONResponse):
+    """File names and model replies can hold half characters, which UTF-8 cannot carry but JSON escapes can."""
+    def render(self, content: Any) -> bytes:
+        return json.dumps(content, allow_nan=False, separators=(",", ":")).encode("ascii")
+
+
+router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)],
+                   default_response_class=AsciiJSON)
 
 
 class SettingsIn(BaseModel):
@@ -83,6 +91,12 @@ class SettingsIn(BaseModel):
 class TaskIn(BaseModel):
     task: str = Field(..., min_length=1, max_length=20000)
     conversation_id: str = Field("", max_length=40)
+    isolated: bool = False                       # work in an own copy; the user's folder changes only on merge (D-050)
+    workflow: str = Field("", max_length=80)     # built-in workflow id; "" = the default flow
+
+
+class MergeIn(BaseModel):
+    review: str = Field(..., min_length=1, max_length=64)   # what GET .../worktree returned with the diff the user saw
 
 
 class ConversationIn(BaseModel):
@@ -419,6 +433,8 @@ def send_message(cid: str, body: MessageIn) -> dict[str, Any]:
         return _chat().send(cid, body.text, settings_store.load())
     except ChatBusy as exc:
         raise HTTPException(409, str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(404, "this chat was deleted") from exc
     except (LLMError, ValueError) as exc:
         raise _bad(exc) from exc
 
@@ -520,13 +536,64 @@ def delete_session(sid: str) -> dict[str, bool]:
 
 
 @router.post("/sessions")
-def start_session(body: TaskIn) -> dict[str, Any]:
+def start_session(body: TaskIn, request: Request) -> dict[str, Any]:
     try:
-        return manager.start(body.task, settings_store.load(), body.conversation_id).summary()
+        return manager.start(body.task, settings_store.load(), body.conversation_id, isolated=body.isolated,
+                             workflow=body.workflow, owner=_window(request)).summary()
     except KeyError as exc:
         raise HTTPException(404, "no such conversation") from exc
-    except ValueError as exc:
+    except (ValueError, RuntimeError, OSError) as exc:   # git or the disk could not make the task's own copy
         raise _bad(exc) from exc
+
+
+@router.get("/workflows")
+def list_workflows() -> dict[str, Any]:
+    from agent.workflows import BUILTIN
+    return {"workflows": [{"id": w["id"], "name": w["name"], "use_when": w["use_when"],
+                           "stages": [{"id": st["id"], "role": st["role"]} for st in w["stages"]]} for w in BUILTIN.values()]}
+
+
+def _window(request: Request) -> str:
+    """The signed-in window this request comes from: a task's approvals belong to the one that started it (D-051)."""
+    return session_auth.sessions.owner(request.cookies.get(session_auth.COOKIE))
+
+
+def _worktree_action(sid: str, action):
+    _session(sid)
+    try:
+        return action()
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/sessions/{sid}/changes")
+def task_changes(sid: str) -> dict[str, Any]:
+    """Each file the task changed, as a diff against how it was before the task. Read-only."""
+    _session(sid)
+    try:
+        return {"files": manager.review(sid)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(409, f"the files could not be read: {exc}") from exc
+
+
+@router.get("/sessions/{sid}/worktree")
+def worktree_review(sid: str) -> dict[str, Any]:
+    """What an isolated task changed: files, diff and the review id that merge needs."""
+    return _worktree_action(sid, lambda: manager.worktree_status(sid))
+
+
+@router.post("/sessions/{sid}/worktree/merge")
+def worktree_merge(sid: str, body: MergeIn) -> dict[str, Any]:
+    return {"merged": _worktree_action(sid, lambda: manager.worktree_merge(sid, body.review))}
+
+
+@router.post("/sessions/{sid}/worktree/discard")
+def worktree_discard(sid: str) -> dict[str, bool]:
+    """Delete an isolated task's own copy. The UI asks first."""
+    _worktree_action(sid, lambda: manager.worktree_discard(sid))
+    return {"discarded": True}
 
 
 def _session(sid: str):
@@ -539,7 +606,9 @@ def _session(sid: str):
 @router.get("/sessions/{sid}")
 def get_session(sid: str) -> dict[str, Any]:
     s = _session(sid)
-    return {**s.summary(), "events": s.events}
+    from agent import worktrees
+    return {**s.summary(), "events": s.events, "kept_copy": bool(s.workspace) and worktrees.owns(s.workspace),
+            "folder_gone": not Path(s.workspace).is_dir()}
 
 
 @router.get("/sessions/{sid}/events")
@@ -553,9 +622,12 @@ async def session_events(sid: str, after: int = 0, format: str = "raw") -> Strea
     adapter = Adapter(sid, last=max(after, 0) - 1)
 
     async def stream():
-        seq = max(after, 0)
+        seq, nudges = max(after, 0), 0
         while True:
-            batch = await asyncio.to_thread(s.wait_events, seq, 15.0)
+            batch = await asyncio.to_thread(s.wait_events, seq, 0.2 if nudges else 15.0)
+            # WebKit on Linux keeps the end of a burst until more data arrives, sometimes more than once: a few quick
+            # keep-alives push it through (measured: without them an approval could show 15 s late)
+            nudges = 5 if batch else max(nudges - 1, 0)
             out = [e.to_dict() for e in adapter.feed(batch)] if format == "envelope" else batch
             for ev in out:
                 yield f"data: {json.dumps(ev, default=str)}\n\n"
@@ -569,10 +641,12 @@ async def session_events(sid: str, after: int = 0, format: str = "raw") -> Strea
 
 
 @router.post("/sessions/{sid}/approval")
-def answer(sid: str, body: AnswerIn) -> dict[str, Any]:
+def answer(sid: str, body: AnswerIn, request: Request) -> dict[str, Any]:
     _session(sid)
     try:
-        manager.answer(sid, body.answer, body.approval_id)
+        manager.answer(sid, body.answer, body.approval_id, owner=_window(request))
+    except NotApprovalOwner as exc:
+        raise HTTPException(403, str(exc)) from exc
     except ApprovalMismatch as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
@@ -580,10 +654,24 @@ def answer(sid: str, body: AnswerIn) -> dict[str, Any]:
     return {"ok": True}
 
 
+@router.post("/sessions/{sid}/take-over")
+def take_over(sid: str, request: Request) -> dict[str, Any]:
+    """Approve this task's actions from this window, once the window that started it is gone. The UI asks first."""
+    _session(sid)
+    try:
+        manager.take_over(sid, _window(request))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
+
+
 @router.post("/sessions/{sid}/stop")
 def stop(sid: str) -> dict[str, Any]:
     _session(sid)
-    manager.stop(sid)
+    try:
+        manager.stop(sid)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 

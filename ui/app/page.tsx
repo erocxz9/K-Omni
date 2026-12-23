@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  api, streamEvents,
+  api, askForAttention, streamEvents,
   type AgentEvent, type Conversation, type Health, type Mode, type ModelInfo, type SessionSummary, type Settings,
-  type SetupInfo, type TaskDraft,
+  type SetupInfo, type TaskDraft, type Workflow,
 } from "@/lib/api";
 import { ChatView } from "@/components/ChatView";
 import { PromoteDialog } from "@/components/PromoteDialog";
@@ -12,6 +12,8 @@ import { Transcript } from "@/components/Transcript";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
 import { SetupWizard } from "@/components/SetupWizard";
+import { ChangesDrawer } from "@/components/ChangesDrawer";
+import { WorktreeReview } from "@/components/WorktreeReview";
 import { MetricsBar } from "@/components/MetricsBar";
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -37,8 +39,17 @@ export default function Home() {
   const [showArchived, setShowArchived] = useState(false);
   const archivedRef = useRef(false);   // read by the refresh callbacks without changing their identity
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [isolated, setIsolated] = useState(false);
+  const [workflow, setWorkflow] = useState("");
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [reviewing, setReviewing] = useState(false);
+  const [showChanges, setShowChanges] = useState(false);
+  const [taskSearch, setTaskSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamAbort = useRef<AbortController | null>(null);
+  const starting = useRef(false);      // a second Enter while a task is being started must not start another one
+  const wanted = useRef("");           // the task clicked last: a slower answer for an earlier click is dropped
 
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 3500); };
 
@@ -125,6 +136,7 @@ export default function Home() {
     const s = await api.start(text, draft.conversation_id);
     setDraft(null);
     setView("tasks");
+    wanted.current = s.id;
     setCurrent(s);
     setEvents([]);
     follow(s, []);
@@ -153,6 +165,7 @@ export default function Home() {
         setBackendDown(true);
         return;
       }
+      api.workflows().then(setWorkflows).catch(() => {});
       await Promise.all([refreshModels(), lists]);
     })();
   }, [refreshModels, refreshSessions, refreshConversations]);
@@ -176,19 +189,29 @@ export default function Home() {
         return c;
       });
       if (e.kind === "approval_result" || e.kind === "end")   // "Approve all" changes what the task can do
-        api.session(s.id).then((f) => setCurrent((c) => (c && c.id === s.id ? { ...c, access: f.access } : c))).catch(() => {});
+        api.session(s.id).then((f) => setCurrent((c) => (c && c.id === s.id ? { ...c, access: f.access, kept_copy: f.kept_copy } : c))).catch(() => {});
       if (e.kind === "end") refreshSessions();
+      if (e.kind === "approval" || e.kind === "end") askForAttention();
     }, ctrl.signal).catch(() => { /* aborted or backend gone */ });
   }, [refreshSessions]);
 
   useEffect(() => () => streamAbort.current?.abort(), []);
+
+  // tells the core this window is still open: approvals stay with it, and move to a new window only when it is gone
+  useEffect(() => {
+    const timer = setInterval(() => { api.keepAlive().catch(() => {}); }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [events.length]);
 
   async function open(id: string) {
-    const s = await api.session(id);
+    wanted.current = id;
+    let s;
+    try { s = await api.session(id); } catch (e) { flash((e as Error).message); refreshSessions(); return; }
+    if (wanted.current !== id) return;
     setCurrent(s);
     setEvents(s.events);
     if (ACTIVE.has(s.status)) follow(s, s.events);
@@ -196,6 +219,7 @@ export default function Home() {
   }
 
   function newTask() {
+    wanted.current = "";
     streamAbort.current?.abort();
     setCurrent(null);
     setEvents([]);
@@ -203,9 +227,11 @@ export default function Home() {
 
   async function send() {
     const text = task.trim();
-    if (!text) return;
+    if (!text || starting.current) return;
+    starting.current = true;
     try {
-      const s = await api.start(text);
+      const s = await api.start(text, "", isolated, workflow);
+      wanted.current = s.id;
       setTask("");
       setCurrent(s);
       setEvents([]);
@@ -214,6 +240,20 @@ export default function Home() {
     } catch (e) {
       flash((e as Error).message);
       if (/model|folder/i.test((e as Error).message)) setShowSettings(true);
+    } finally { starting.current = false; }
+  }
+
+  async function stop() {
+    if (!current) return;
+    try { await api.stop(current.id); } catch (e) { flash((e as Error).message); }
+  }
+
+  async function answer(a: "yes" | "no" | "always", approvalId: string) {
+    if (!current) return;
+    try { await api.answer(current.id, a, approvalId); } catch (e) {
+      if ((e as { status?: number }).status !== 403) { flash((e as Error).message); return; }
+      if (!window.confirm("This task was started in another OMNI window. If that window is closed, approve its actions from this one?")) return;
+      try { await api.takeOver(current.id); await api.answer(current.id, a, approvalId); } catch (err) { flash((err as Error).message); }
     }
   }
 
@@ -223,16 +263,36 @@ export default function Home() {
   }
 
   async function quickSet(patch: Partial<Settings>) {
-    if (!settings) return;
-    try { await saveSettings({ ...settings, ...patch }); } catch (e) { flash((e as Error).message); }
+    // from what is stored now: this window's copy may be older than a change made in another window
+    try { await saveSettings({ ...(await api.getSettings()), ...patch }); } catch (e) { flash((e as Error).message); }
   }
 
   async function openSettings() {
-    try { setHealth(await api.health()); } catch { /* keep last */ }
-    await refreshModels();
-    setShowSettings(true);
+    setShowSettings(true);   // at once: the checks below take seconds while Ollama is off
+    api.health().then(setHealth).catch(() => { /* keep last */ });
+    refreshModels();
   }
 
+  async function changeFolder() {
+    try {
+      if (!(await api.capabilities()).folder_picker) { await openSettings(); return; }
+      const folder = await api.pickFolder(settings?.workspace);
+      if (folder) await quickSet({ workspace: folder });
+    } catch (e) { flash((e as Error).message); }
+  }
+
+  // Ctrl+N new, Ctrl+K search, Ctrl+, settings (Cmd on a Mac keyboard)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || document.querySelector(".overlay")) return;
+      const act = { n: view === "chat" ? newChat : newTask, k: () => searchRef.current?.focus(), ",": openSettings }[e.key.toLowerCase()];
+      if (act) { e.preventDefault(); if (!e.repeat) act(); }   // held down: once, not a new chat per repeat
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const shownTasks = sessions.filter((s) => `${s.title ?? ""} ${s.task}`.toLowerCase().includes(taskSearch.trim().toLowerCase()));
   const running = current && ACTIVE.has(current.status);
   const folderName = settings?.workspace ? settings.workspace.split(/[\\/]/).filter(Boolean).pop() : "";
 
@@ -252,12 +312,15 @@ export default function Home() {
         </div>
         {view === "tasks" ? (
           <>
-            <button className="newbtn" onClick={newTask}>+ New task</button>
+            <button className="newbtn" onClick={newTask} title="Ctrl+N">+ New task</button>
+            <input ref={searchRef} className="input side-search" placeholder="Search tasks (Ctrl+K)" aria-label="Search tasks"
+              value={taskSearch} onChange={(e) => setTaskSearch(e.target.value)} />
             <div className="sessions">
-              {sessions.map((s) => (
+              {shownTasks.map((s) => (
                 <div key={s.id} className={`sess ${current?.id === s.id ? "active" : ""}`}>
                   <span className={`dot ${s.status}`} />
                   <button className="label linklike" onClick={() => open(s.id)} title={s.task}>{s.title || s.task}</button>
+                  {s.kept_copy && <span className="badge" title="This task's own copy was not merged or discarded yet">review</span>}
                   {showArchived ? (
                     <>
                       <button className="iconbtn small" onClick={() => archiveTask(s, false)} title="Restore task" aria-label="Restore task">↺</button>
@@ -271,14 +334,15 @@ export default function Home() {
                   )}
                 </div>
               ))}
-              {sessions.length === 0 && showArchived && <div className="hint-small" style={{ padding: "8px 12px" }}>No archived tasks.</div>}
+              {shownTasks.length === 0 && (taskSearch || showArchived) && (
+                <div className="hint-small" style={{ padding: "8px 12px" }}>{taskSearch ? "No task matches." : "No archived tasks."}</div>)}
             </div>
             <button className="linkbtn" onClick={toggleArchived}>{showArchived ? "← Back to tasks" : "Archived tasks"}</button>
           </>
         ) : (
           <>
-            <button className="newbtn" onClick={newChat}>+ New chat</button>
-            <input className="input side-search" placeholder="Search chats" value={chatSearch}
+            <button className="newbtn" onClick={newChat} title="Ctrl+N">+ New chat</button>
+            <input ref={searchRef} className="input side-search" placeholder="Search chats (Ctrl+K)" aria-label="Search chats" value={chatSearch}
               onChange={(e) => { setChatSearch(e.target.value); refreshConversations(e.target.value); }} />
             <div className="sessions">
               {conversations.map((c) => (
@@ -307,13 +371,14 @@ export default function Home() {
           </span>
           <span className="spacer" />
           <button className="iconbtn" onClick={() => setShowDiag(true)} aria-label="Diagnostics" title="Diagnostics">🩺</button>
-          <button className="iconbtn" onClick={openSettings} aria-label="Settings" title="Settings">⚙</button>
+          <button className="iconbtn" onClick={openSettings} aria-label="Settings" title="Settings (Ctrl+,)">⚙</button>
         </div>
       </aside>
 
       <main className="main">
         <div className="topbar">
-          <span>{folderName || "No project folder"}</span>
+          <button className="folderbtn" onClick={changeFolder} disabled={!settings} title="Change the project folder">
+            {folderName || "Choose a project folder"} ▾</button>
           {settings?.workspace && <span className="path" title={settings.workspace}>{settings.workspace}</span>}
           <span className="spacer" />
           {current && <span>{current.model}</span>}
@@ -321,7 +386,7 @@ export default function Home() {
 
         {view === "chat" ? (
           currentChat ? (
-            <ChatView conversation={currentChat} onChanged={() => refreshConversations(chatSearch)}
+            <ChatView key={currentChat.id} conversation={currentChat} onChanged={() => refreshConversations(chatSearch)}
               onPromote={promote} onError={flash} />
           ) : (
             <div className="scroll">
@@ -348,7 +413,9 @@ export default function Home() {
             </div>
           ) : current ? (
             <Transcript session={current} events={events}
-              onAnswer={async (a, approvalId) => { try { await api.answer(current.id, a, approvalId); } catch (e) { flash((e as Error).message); } }}
+              onAnswer={answer}
+              onChanges={() => setShowChanges(true)}
+              onReview={current.kept_copy && !running ? () => setReviewing(true) : undefined}
               onRerun={() => { setTask(current.task); flash("Review the request, then press Enter to run it again"); }}
               onAsk={async () => {
                 try { const c = await api.askAboutTask(current.id); setCurrentChat(c); setView("chat"); refreshConversations(chatSearch); }
@@ -361,7 +428,7 @@ export default function Home() {
           ) : (
             <div className="empty">
               <h1>What should we build?</h1>
-              <div className="hint">OMNI reads your project, proposes edits and runs tests using a local model.</div>
+              <div className="hint">OMNI reads your project and proposes edits, using a model on this computer unless you choose another.</div>
               {settings && (!settings.model || !settings.workspace || !health?.ollama.ok) && (
                 <div className="setup">
                   <div><span className={`dot ${health?.ollama.ok ? "ok" : "bad"}`} /> Ollama {health?.ollama.ok ? "running" : "not reachable"}</div>
@@ -378,12 +445,12 @@ export default function Home() {
         <div className="composer-wrap">
           <div className="composer">
             <textarea
-              placeholder={running ? "The agent is working…" : "Describe a task, e.g. “fix the failing test in tests/test_math.py”"}
+              placeholder={running ? "The agent is working…" : "Describe a task, e.g. “add input checks to parse() in src/parser.py”"}
               value={task}
               rows={2}
               disabled={!!running || backendDown}
               onChange={(e) => setTask(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
             />
             <div className="bar">
               <select className="pill" value={settings?.model ?? ""} disabled={!settings || (settings.provider ?? "ollama") !== "ollama"}
@@ -398,9 +465,16 @@ export default function Home() {
                 <option value="auto">Auto</option>
                 <option value="readonly">Read-only</option>
               </select>
+              <select className="pill" value={workflow} onChange={(e) => setWorkflow(e.target.value)} title="Workflow">
+                <option value="">No workflow</option>
+                {workflows.map((w) => <option key={w.id} value={w.id} title={w.use_when}>{w.name}</option>)}
+              </select>
+              <label className="pill" title="The task works in its own copy of your last commit. Your folder changes only when you merge.">
+                <input type="checkbox" checked={isolated} onChange={(e) => setIsolated(e.target.checked)} /> Own copy
+              </label>
               <span className="spacer" />
               {running ? (
-                <button className="send stop" onClick={() => api.stop(current!.id)} title="Stop" aria-label="Stop">■</button>
+                <button className="send stop" onClick={stop} title="Stop" aria-label="Stop">■</button>
               ) : (
                 <button className="send" onClick={send} disabled={!task.trim() || backendDown} title="Send" aria-label="Send">↑</button>
               )}
@@ -421,6 +495,11 @@ export default function Home() {
           onSave={saveSettings} onClose={() => setShowSettings(false)} onModelsChanged={refreshModels} />
       )}
       {draft && <PromoteDialog draft={draft} onStart={startFromDraft} onClose={() => setDraft(null)} />}
+      {showChanges && current && <ChangesDrawer taskId={current.id} onClose={() => setShowChanges(false)} />}
+      {reviewing && current && (
+        <WorktreeReview taskId={current.id} onClose={() => setReviewing(false)}
+          onDone={async (message) => { setReviewing(false); flash(message); await open(current.id); refreshSessions(); }} />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

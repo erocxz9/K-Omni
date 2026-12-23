@@ -43,32 +43,56 @@ def build_ui() -> None:
         raise SystemExit("UI export failed: ui/out/index.html missing")
 
 
+def window_sources(uv: str) -> None:
+    """The window runs in the system's Python on Linux (omni_desktop.window_in_system_python), which cannot read the
+    packaged modules: it gets the plain files of the parts it uses."""
+    found = subprocess.run([uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "python", "-c",
+                            "import webview, proxy_tools, bottle, typing_extensions as t\n"
+                            "print(webview.__path__[0], proxy_tools.__path__[0], bottle.__file__, t.__file__, sep='\\n')"],
+                           cwd=str(ROOT), capture_output=True, text=True, check=True).stdout.split("\n")[:4]
+    dest = ROOT / "build" / "window"
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    for src in [ROOT / "omni_desktop.py", ROOT / "agent", *map(Path, found)]:
+        if src.is_dir():
+            shutil.copytree(src, dest / src.name, ignore=shutil.ignore_patterns("__pycache__", "lib"))
+        else:
+            shutil.copy(src, dest)
+
+
 def build_bundle(console: bool) -> Path:
     uv = which("uv")
     if not uv:
         raise SystemExit("uv not found: run scripts/bootstrap first")
-    data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks")]
+    (ROOT / "build").mkdir(exist_ok=True)
+    (ROOT / "build" / "VERSION").write_text(VERSION, encoding="utf-8")
+    data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks"), ("build/VERSION", "."), ("ui/app/icon.svg", "."),
+            ("ui/app/favicon.ico", ".")]
     cmd = [uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller",
-           "--noconfirm", "--clean", "--onedir", "--name", "omni",
+           "--noconfirm", "--clean", "--onedir", "--name", "omni", "--icon", "ui/app/favicon.ico",
            "--collect-submodules", "uvicorn", "--collect-submodules", "agent", "--collect-submodules", "benchmarks",
            "--collect-submodules", "webview",
            "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "_pytest"]
     if not console:
         cmd.append("--windowed")
+    if platform.system() == "Linux":
+        window_sources(uv)
+        data.append(("build/window", "."))
     for src, dst in data:
         if (ROOT / src).exists():
             cmd += ["--add-data", f"{src}{SEP}{dst}"]
     cmd.append("omni_desktop.py")
-    if platform.system() == "Linux" and subprocess.run([uv, "run", "--frozen", "--python", PYTHON_VERSION, "python", "-c",
-                                                         "import gi"], cwd=str(ROOT), capture_output=True).returncode:
-        say("WARN", "no GTK bindings (gi) in the build Python: the Linux app will open in the browser, not its own "
-                    "window. A window needs PyGObject built against the system's GTK (gobject-introspection) libraries.")
     run(cmd, ROOT)
     out = ROOT / "dist" / "omni"
     if not out.exists():
         raise SystemExit("PyInstaller did not produce dist/omni")
     return out
 
+
+WINDOWS_INSTALL = """@echo off
+rem Per-user install of OMNI: no administrator rights. Remove it again in Windows Settings, Apps.
+start "" "%~dp0omni\\omni.exe" --install
+"""
 
 LINUX_INSTALL = """#!/bin/sh
 # Per-user install of OMNI: no sudo, nothing outside your home folder.
@@ -77,18 +101,29 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/omni"
 BIN="$HOME/.local/bin"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+for p in /proc/[0-9]*/exe; do
+  if [ "$(readlink "$p" 2>/dev/null)" = "$(readlink -f "$DEST")/app/omni" ]; then
+    echo "OMNI is running. Close it with Settings > Quit OMNI, then try again." >&2
+    exit 1
+  fi
+done
 mkdir -p "$DEST" "$BIN" "$APPS"
+# the installed version goes only once the new copy is complete
+rm -rf "$DEST/app.new"
+cp -R "$HERE/omni" "$DEST/app.new" || { rm -rf "$DEST/app.new"; echo "Not installed: the copy failed. Nothing was changed." >&2; exit 1; }
+chmod +x "$DEST/app.new/omni"
 rm -rf "$DEST/app"
-cp -R "$HERE/omni" "$DEST/app"
-chmod +x "$DEST/app/omni"
+mv "$DEST/app.new" "$DEST/app"
 ln -sf "$DEST/app/omni" "$BIN/omni"
 cat > "$APPS/omni.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=OMNI
 Comment=Local AI coding agent
-Exec=$DEST/app/omni
+Exec="$DEST/app/omni"
+Icon=$DEST/app/_internal/icon.svg
 Terminal=false
+StartupWMClass=omni
 Categories=Development;
 EOF
 echo "OMNI installed. Run 'omni' (make sure $BIN is on your PATH) or open it from your applications menu."
@@ -104,6 +139,7 @@ def archive(bundle: Path) -> Path:
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             for f in bundle.rglob("*"):
                 z.write(f, Path("omni") / f.relative_to(bundle))
+            z.writestr("Install OMNI.cmd", WINDOWS_INSTALL.replace("\n", "\r\n"))
         return path
     install = dist / "install.sh"
     install.write_text(LINUX_INSTALL, encoding="utf-8", newline="\n")

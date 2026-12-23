@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { TaskDraft } from "@/lib/api";
 
 const MODES: Record<string, string> = {
-  ask: "Ask first: every edit and command waits for your approval",
+  ask: "Ask first: every edit waits for your approval",
   auto: "Auto: allowed actions run without asking; dangerous ones stay blocked",
   readonly: "Read-only: reads files only; changes nothing",
 };

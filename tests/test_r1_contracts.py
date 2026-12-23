@@ -196,7 +196,10 @@ def test_api_and_tui_see_and_drive_the_same_task(shared):
         i for i in tui.sessions() if i["id"] == sid).items()
     ask = tui.open({"kind": "task", "id": sid})[-1]
     assert ask.type == "approval.requested" and ask.payload["approval_id"] == manager.get(sid).pending_approval
-    tui.answer(ask.payload["approval_id"], "yes")                                            # approved by the TUI
+    with pytest.raises(ValueError, match="another window"):                                  # seen, but not its to approve
+        tui.answer(ask.payload["approval_id"], "yes")
+    assert client.post(f"/api/agent/sessions/{sid}/approval",
+                       json={"answer": "yes", "approval_id": ask.payload["approval_id"]}).status_code == 200
 
     end = time.time() + 15                                                                   # the API answers the rest
     while manager.get(sid).status != "done" and time.time() < end:

@@ -57,7 +57,7 @@ Every kind the core emits has a type (enforced by a test); a new kind needs a ma
 
 ## 3. Approvals (Current)
 - An approval is for one exact action. Its `approval_id` is single-use, and the answer must quote it (D-038).
-- Any client may answer, using the id from the `approval.requested` payload. The core checks the id and the action.
+- Every client sees the request; only the window that started the task may answer it (D-051), quoting the id from the `approval.requested` payload. The core checks the owner, the id and the action.
 - While a task waits, the model is free for other work; a file that changed after the preview is not written.
 
 ## 4. Restart and reconnect (Current)

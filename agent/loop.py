@@ -10,6 +10,7 @@ from typing import Any, Callable, Protocol
 from agent import containment
 from agent.commands import is_test_command, parse_command
 from agent.events import Event, EventSink, null_sink
+from agent.languages import project_files
 from agent.llm import ChatReply, LLMBadOutput, LLMCancelled, LLMError, LLMTimeout
 from agent.policy import Decision, decide
 from agent.schema import validate_args
@@ -90,22 +91,10 @@ def compact_messages(messages: list[dict[str, Any]], budget_chars: int, target: 
     return trimmed
 
 
-SKIP_DIRS = {".git", ".omni", "node_modules", "__pycache__", ".venv", "venv", "target", "bin", "obj", "dist", "build",
-             ".next", ".pytest_cache", ".idea", ".vscode"}
-
-
 def project_overview(root, limit: int = 60) -> str:
     """A short file list for the first message, so the model need not spend a step listing files (PF-05)."""
-    from pathlib import Path
-    base = Path(root)
-    files: list[str] = []
-    for path in sorted(base.rglob("*")):
-        rel = path.relative_to(base)
-        if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts) or not path.is_file():
-            continue
-        files.append(rel.as_posix())
-        if len(files) > limit:
-            break
+    from itertools import islice
+    files = list(islice((f for f in project_files(root) if "/." not in f"/{f}"), limit + 1))
     if not files:
         return ""
     more = " (more files not shown)" if len(files) > limit else ""
@@ -242,7 +231,7 @@ class Agent:
         # operation journal (P-3): the start is persisted before the side effect, the finish after it; after a crash
         # an unmatched start is reported as "outcome unknown" and never re-run
         op_id = uuid.uuid4().hex
-        target = str(args.get("path") or args.get("command") or args.get("message") or "")[:200]
+        target = str(args.get("path") or str(args.get("command") or args.get("message") or "")[:200])   # a path stays whole: recovery needs it
         try:
             self._emit("op_started", f"{name} {target}", op_id=op_id, tool=name, target=target)
         except Exception as exc:  # could not record it: do not run it (P-3)

@@ -10,7 +10,20 @@
   - pywebview, 1280×840, minimum 820×560.
   - On Windows the WebView2 runtime is checked in the registry. If it's missing, a dialog explains why and offers
     Microsoft's download page, then the browser opens as a fallback.
-  - On Linux, a missing WebKit prints the package hint.
+  - On Linux the window runs in the system's Python, which has the distribution's GTK and WebKit bindings (D-054), and
+    the core in OMNI's own. Without them, the package hint is printed and the browser opens.
+  - Never larger than the screen, so the buttons at the bottom stay in reach.
+- **Install on Windows (D-053):** the zip holds `Install OMNI.cmd`, which runs `omni.exe --install`: a copy in
+  `%LOCALAPPDATA%\Programs\OMNI`, a Start menu entry and an entry in Windows' list of apps, for this user, without
+  administrator rights. Running it again updates in place; the old version stays until the new copy is complete.
+  Uninstall from Windows Settings (or `--uninstall`) keeps settings and history. Both are refused while OMNI runs.
+- **Install on Linux:** `install.sh` in the archive follows the same rules: per user, refused while OMNI runs, and the
+  old version stays until the new copy is complete. It prints the command that removes OMNI again.
+- **Window:** comes back with its last size, place and maximised state (`window.json`); if that screen is gone it opens
+  on the main one. The taskbar button asks for attention when the open task needs an approval or ends.
+- **Look:** OMNI's own icon; light or dark, following the system.
+- **Keys:** Ctrl+N new task or chat, Ctrl+K search, Ctrl+, settings, Esc closes a panel.
+- **Changes view:** a finished task's **View changes** shows each file against how it was before (`GET /sessions/{id}/changes`).
 - **Native features:** a folder dialog through `agent/desktop_bridge.py`, exposed as `/api/capabilities` and `/api/pick-folder`.
 - **Self-test:** `omni.exe --check` starts the app, fetches the UI and `/api/health`, then exits.
 - **Logs:** windowed builds write to `%APPDATA%\OMNI\omni.log` or `~/.config/omni/omni.log`.
@@ -31,9 +44,8 @@
   and window Python 66 MB working set; WebView2 processes not measured. Not yet measured on Linux or during a task.
 
 ## Proposed (OMNI-DESK-002/003/006/011)
-- App icon and menu (File, View, Help → Diagnostics).
+- Menu (File, View, Help → Diagnostics).
 - Single-instance lock.
-- A readiness screen while the backend starts.
 - Health monitor with backend restart.
 - Close-to-tray as a setting (default: exit).
 - Browser fallback only through an explicit `--browser` diagnostic flag; otherwise show an error screen with guidance.

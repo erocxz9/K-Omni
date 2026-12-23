@@ -31,12 +31,17 @@ class ConfirmScreen(ModalScreen[bool]):
 
 
 class ReviewScreen(ModalScreen[str | None]):
-    """Returns "undo" when the user asks to undo (the caller still confirms), else None."""
-    BINDINGS = [Binding("escape", "dismiss(None)", "Close"), Binding("u", "dismiss('undo')", "Undo all")]
+    """Returns "undo" when the user asks to undo (the caller still confirms), "merge" when they accept the diff of an
+    isolated task (`merge_into` is their folder), else None."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "Close"), Binding("u", "undo", "Undo all")]
 
-    def __init__(self, files: list[dict[str, str]], tests: str = "") -> None:
+    def __init__(self, files: list[dict[str, str]], tests: str = "", merge_into: str = "") -> None:
         super().__init__()
-        self.files, self.tests = files, tests
+        self.files, self.tests, self.merge_into = files, tests, merge_into
+
+    def action_undo(self) -> None:
+        if not self.merge_into:   # nothing of an isolated task is in the user's folder yet
+            self.dismiss("undo")
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog", classes="review"):
@@ -53,9 +58,11 @@ class ReviewScreen(ModalScreen[str | None]):
                                  else f["diff"], classes="diffview")
             with Horizontal(id="buttons"):
                 yield Button("Close (Esc)", id="close")
-                if self.files:
+                if self.files and self.merge_into:
+                    yield Button(f"Merge into {self.merge_into}", id="merge", variant="error")
+                elif self.files:
                     yield Button("Undo all (u)…", id="undo", variant="error")
 
     @on(Button.Pressed)
     def pressed(self, event: Button.Pressed) -> None:
-        self.dismiss("undo" if event.button.id == "undo" else None)
+        self.dismiss(event.button.id if event.button.id in ("undo", "merge") else None)

@@ -8,7 +8,7 @@ Security matches the development setup (scripts/start.py + the Next proxy):
 * the browser calls /api/<path>; this server checks the request is loopback and same-origin, then forwards it
   to /api/agent/<path> with the token added. The token itself never reaches the page.
 
-Usage: omni [--port 0] [--no-window] [--check] [--core]
+Usage: omni [--port 0] [--no-window] [--check] [--core] [--install | --uninstall]
 
 `--core` (R3): run only the core (UI + agent API) with no window, one per user, so tasks outlive the window.
 """
@@ -333,11 +333,74 @@ def attach_url(info: dict) -> str:
     return f"http://127.0.0.1:{port}/?launch={code}"
 
 
+CORE_COMMAND: list[str] | None = None   # Linux: set in the window's process, which runs in the system's Python
+
+
+def own_command() -> list[str]:
+    """How to start this program again."""
+    if CORE_COMMAND:
+        return CORE_COMMAND
+    return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
+
+
+SYSTEM_PYTHON = "/usr/bin/python3"
+WINDOW_CHECK = """import sys, gi
+gi.require_version('Gtk', '3.0')
+try:
+    gi.require_version('WebKit2', '4.1')
+except ValueError:
+    gi.require_version('WebKit2', '4.0')
+from gi.repository import Gdk, Gtk, WebKit2
+sys.exit('Python 3.11 or newer is needed' if sys.version_info < (3, 11) else None if Gdk.Display.get_default() else 'no display')
+"""
+WINDOW_START = """import json, sys
+paths, core, args = map(json.loads, sys.argv[1:4])
+sys.path[:0] = paths
+from gi.repository import GLib
+GLib.set_prgname('omni')
+import omni_desktop
+omni_desktop.CORE_COMMAND = core
+sys.exit(omni_desktop.main(args))
+"""
+
+
+def outside_env() -> dict[str, str]:
+    """The environment for the system's own programs: without what PyInstaller sets for the packaged app, or they would
+    load its libraries instead of theirs."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI") and k != "LD_LIBRARY_PATH_ORIG"}
+    if getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+        if "LD_LIBRARY_PATH_ORIG" in os.environ:
+            env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH_ORIG"]
+    return env
+
+
+def window_in_system_python(args: list[str]) -> str:
+    """Linux: continue as the app window in the system's Python, which has the GTK and WebKit bindings that belong to the
+    distribution (ours cannot load them). The core keeps running in our own Python. Returns, with the reason, only if
+    there can be no window; -I keeps the user's own Python packages and settings out."""
+    import json
+    import subprocess
+    env = outside_env()
+    try:
+        check = subprocess.run([SYSTEM_PYTHON, "-I", "-c", WINDOW_CHECK], env=env, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc)
+    if check.returncode:
+        return (check.stderr.strip().splitlines() or ["GTK is not usable"])[-1]
+    paths = [str(bundle_root())]
+    if not getattr(sys, "frozen", False):
+        import webview  # type: ignore[import-not-found]
+        paths.append(str(Path(webview.__file__).resolve().parents[1]))
+    sys.stdout.flush()
+    os.execve(SYSTEM_PYTHON, [SYSTEM_PYTHON, "-I", "-c", WINDOW_START, *map(json.dumps, (paths, own_command(), args))], env)
+
+
 def start_core_process(env: dict | None = None):
     """Start a core in the background, detached from this window, so it outlives the window."""
     import subprocess
     from agent.settings import config_dir
-    cmd = [sys.executable, "--core"] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve()), "--core"]
+    cmd = [*own_command(), "--core"]
     detach = ({"creationflags": 0x00000008 | 0x00000200} if os.name == "nt"   # DETACHED_PROCESS | NEW_PROCESS_GROUP
               else {"start_new_session": True})
     config_dir().mkdir(parents=True, exist_ok=True)
@@ -406,7 +469,7 @@ def explain_missing_window(reason: str) -> None:
             webbrowser.open(WEBVIEW2_URL)
     else:
         print(f"[WARN] app window unavailable ({reason}). Install the GTK WebKit2 package for your distribution "
-              "(e.g. gir1.2-webkit2-4.1 on Debian/Ubuntu/Kali); opening the browser for now.", file=sys.stderr, flush=True)
+              "(python3-gi and gir1.2-webkit2-4.1 on Debian/Ubuntu/Kali); opening the browser for now.", file=sys.stderr, flush=True)
 
 
 def window_folder_picker(window):
@@ -422,17 +485,134 @@ def window_folder_picker(window):
     return pick
 
 
-STARTING_HTML = ("<body style='font-family:sans-serif;display:flex;align-items:center;justify-content:center;"
-                 "height:90vh;color:#555'><p>Starting OMNI…</p></body>")
+STARTING_HTML = ("<style>:root{color-scheme:light dark}</style><body style='font-family:sans-serif;display:flex;align-items:center;justify-content:center;"
+                 "height:90vh;color:gray'><p>Starting OMNI…</p></body>")
+
+
+def window_state_path() -> Path:
+    from agent.settings import config_dir
+    return config_dir() / "window.json"
+
+
+def saved_window(screens) -> dict:
+    """Size and place of the last window, as create_window arguments. Anything missing, damaged or off every screen (a
+    monitor was unplugged) falls back to the defaults. Never larger than the screen: the buttons are at the bottom."""
+    import json
+    out = {"width": 1280, "height": 840}
+
+    def fit(screen) -> None:
+        out["width"] = max(820, min(out["width"], int(screen.width / scale)))
+        out["height"] = max(560, min(out["height"], int(screen.height / scale) - 90))   # title bar and taskbar
+    scale = 1.0
+    if sys.platform == "win32":   # sizes are in units of the display scale there, screens in pixels
+        import ctypes
+        scale = ctypes.windll.user32.GetDpiForSystem() / 96
+    if screens:
+        fit(screens[0])
+    try:
+        s = json.loads(window_state_path().read_text(encoding="utf-8"))
+        width, height, x, y = (int(s[k]) for k in ("width", "height", "x", "y"))
+        out["maximized"] = s.get("maximized") is True
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return out
+    if 820 <= width <= 10000 and 560 <= height <= 10000:
+        out.update(width=width, height=height)
+        # the title bar must be reachable: its middle has to be on some screen
+        on = next((m for m in screens if m.x <= x + width // 2 < m.x + m.width and m.y <= y < m.y + m.height - 40), None)
+        if on:
+            out.update(x=x, y=y)
+        if on or screens:
+            fit(on or screens[0])
+    return out
+
+
+def remember_window(window, maximized: bool) -> None:
+    import json
+    gtk = getattr(window, "native", None)
+    if hasattr(gtk, "get_size"):   # Linux: pywebview's own properties wait for the event loop, which is in this call now
+        (width, height), (x, y) = gtk.get_size(), gtk.get_position()
+    else:
+        width, height, x, y = window.width, window.height, window.x, window.y
+    if not maximized and width < 400:   # closed while minimised: Windows reports a tiny window far off screen
+        return
+    if maximized:   # keep the size to go back to
+        kept = saved_window([])
+        state = {"width": kept["width"], "height": kept["height"], "x": 0, "y": 0}
+    else:
+        state = {"width": width, "height": height, "x": x, "y": y}
+    try:
+        window_state_path().write_text(json.dumps({**state, "maximized": maximized}), encoding="utf-8")
+    except OSError:
+        pass   # a convenience only
+
+
+def flash_taskbar(window) -> None:
+    """Flash OMNI's taskbar button until the user looks. Does nothing if the window is in front."""
+    if sys.platform.startswith("linux"):
+        from gi.repository import GLib  # type: ignore[import-not-found]
+
+        def ask() -> None:   # on GTK's own thread
+            gtk = window.native
+            if not gtk.is_active():
+                gtk.set_urgency_hint(True)
+                seen = gtk.connect("focus-in-event", lambda *_: (gtk.set_urgency_hint(False), gtk.disconnect(seen)) and None)
+        GLib.idle_add(ask)
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Info(ctypes.Structure):
+        _fields_ = [("size", w.UINT), ("window", w.HWND), ("flags", w.DWORD), ("count", w.UINT), ("timeout", w.DWORD)]
+    handle = int(window.native.Handle.ToInt64())
+    user32 = ctypes.WinDLL("user32")
+    user32.GetForegroundWindow.restype = w.HWND
+    if user32.GetForegroundWindow() != handle:
+        info = Info(ctypes.sizeof(Info), handle, 0x3 | 0xC, 0, 0)   # window and taskbar, until it comes to the front
+        user32.FlashWindowEx(ctypes.byref(info))
 
 
 class NativeApi:
-    """What the page may call in the app window (window.pywebview.api): only the folder dialog. pywebview does not
-    expose names starting with "_", so the window object itself stays out of the page's reach."""
+    """What the page may call in the app window (window.pywebview.api): the folder dialog, and asking for attention.
+    pywebview does not expose names starting with "_", so the window object itself stays out of the page's reach."""
+
+    def __init__(self, attention=None) -> None:
+        self._attention = attention
+
+    def attention(self) -> None:
+        if self._attention:
+            self._attention()
 
     def pick_folder(self, start: str = "") -> str | None:
         from agent import desktop_bridge
         return desktop_bridge.pick_folder(str(start or ""))
+
+
+def run_setup(remove: bool, quiet: bool) -> int:
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        print("[ERR] --install and --uninstall are for the packaged Windows app", file=sys.stderr, flush=True)
+        return 2
+    import ctypes
+    from agent import windows_install
+
+    def box(text: str, kind: int) -> int:
+        print(text, flush=True)
+        return 1 if quiet else ctypes.windll.user32.MessageBoxW(None, text, "OMNI", kind)
+    if remove and not quiet and box("Remove OMNI from this computer?\n\nYour settings, chats and task history are kept.", 0x4 | 0x20) != 6:
+        return 1
+    try:
+        if running_core() is not None or windows_open():
+            raise RuntimeError("OMNI is running. Close it with Settings > Quit OMNI, then try again.")
+        if remove:
+            windows_install.uninstall()
+            box("OMNI was removed. Your settings and history are kept.", 0x40)
+        else:
+            exe = windows_install.install(Path(sys.executable).parent, (bundle_root() / "VERSION").read_text(encoding="utf-8"))
+            box(f"OMNI is installed. Open it from the Start menu.\n\n{exe}", 0x40)
+        return 0
+    except Exception as exc:   # a full disk, a file in use, OMNI still running: say so and leave things as they are
+        box(f"Not {'removed' if remove else 'installed'}: {exc}", 0x30)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -441,6 +621,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-window", action="store_true", help="open in the default browser instead of an app window")
     ap.add_argument("--check", action="store_true", help="start, verify the UI and API answer, then exit")
     ap.add_argument("--core", action="store_true", help="run only the core (no window), one per user")
+    ap.add_argument("--install", action="store_true", help="Windows app: install for this user, with a Start menu entry")
+    ap.add_argument("--uninstall", action="store_true", help="Windows app: remove the installed app; settings and history stay")
+    ap.add_argument("--quiet", action="store_true", help="with --install or --uninstall: no message boxes")
     if sys.stdout is None or sys.stderr is None:  # windowed build (no console): log to the config folder
         from agent.settings import config_dir
         config_dir().mkdir(parents=True, exist_ok=True)
@@ -448,6 +631,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
     args = ap.parse_args(argv)
+    if args.install or args.uninstall:
+        return run_setup(args.uninstall, args.quiet)
     if args.core:
         return run_core(args.port)
     if not (ui_dir() / "index.html").exists():
@@ -469,17 +654,26 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": b"<html" in page.lower(), "ollama": health.get("ollama")}, default=str))
         server.should_exit = True
         return 0
+    no_window = ""
+    if sys.platform.startswith("linux") and not args.no_window and CORE_COMMAND is None:
+        no_window = window_in_system_python(sys.argv[1:] if argv is None else argv)   # does not return if it works
     presence = hold_window_lock()   # tells the core a window is open
     try:
         if args.no_window:
             raise ImportError("window disabled")
         if sys.platform == "win32" and webview2_version() is None:
             raise RuntimeError("webview2")
+        if no_window:
+            raise RuntimeError(no_window)
         import webview  # type: ignore[import-not-found]
 
         from agent import desktop_bridge
-        window = webview.create_window("OMNI", html=STARTING_HTML, width=1280, height=840, min_size=(820, 560),
-                                       js_api=NativeApi())
+        window = webview.create_window("OMNI", html=STARTING_HTML, min_size=(820, 560),
+                                       js_api=NativeApi(lambda: flash_taskbar(window)), **saved_window(webview.screens))
+        maximized = threading.Event()
+        window.events.maximized += maximized.set
+        window.events.restored += maximized.clear
+        window.events.closing += lambda: remember_window(window, maximized.is_set())
         desktop_bridge.set_folder_picker(window_folder_picker(window))
 
         def load() -> None:   # the window shows "Starting OMNI" until the core answers (R3 readiness screen)
@@ -494,7 +688,8 @@ def main(argv: list[str] | None = None) -> int:
             if pid:   # Quit (from any window) closes this window too; a crash says so instead of a dead page
                 threading.Thread(target=follow_core, args=(pid, window.destroy,
                                                            lambda: window.load_html(CRASHED_HTML)), daemon=True).start()
-        webview.start(load)
+        icon = next(p for p in (bundle_root() / "favicon.ico", bundle_root() / "ui/app/favicon.ico") if p.exists())
+        webview.start(load, icon=str(icon))
         desktop_bridge.set_folder_picker(None)
     except Exception as exc:  # no pywebview / no GUI backend: use the browser
         if not args.no_window:

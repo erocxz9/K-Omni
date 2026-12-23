@@ -2,6 +2,7 @@
 import difflib
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -45,10 +46,19 @@ class ToolResult:
     output: str
 
 
+def visible(text: str) -> str:
+    """`text` for a person to review: characters that hide or reorder what follows them (terminal control codes, text
+    direction overrides) are written out. Only for display; files keep their exact content."""
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", lambda m: f"<U+{ord(m[0]):04X}>", text)
+
+
 @dataclass
 class Preview:
     text: str = ""
     error: str | None = None
+
+    def __post_init__(self) -> None:
+        self.text = visible(self.text)
 
 
 def _spec(name: str, kind: str, description: str, props: dict[str, str], required: list[str]) -> dict[str, Any]:
@@ -192,28 +202,33 @@ class Toolbox:
     def undo_all(self) -> list[str]:
         """Restore every file changed in this session to its original bytes."""
         restored, self.undo_skipped = [], []
+        failed = {}
         for path, original in self._originals.items():
-            now = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-            if path in self._written and now != self._written[path]:   # edited after the task: never overwrite
+            try:
+                now = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+                if path in self._written and now != self._written[path]:   # edited after the task: never overwrite
+                    self.undo_skipped.append(self._rel(path))
+                    continue
+                if original is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _atomic_write(path, original, project=True)
+            except OSError:   # open in another program, or read-only: restore the others; Undo can be used again
+                failed[path] = original
                 self.undo_skipped.append(self._rel(path))
                 continue
-            if original is None:
-                path.unlink(missing_ok=True)
-            else:
-                _atomic_write(path, original, project=True)
             restored.append(self._rel(path))
-        self._originals.clear()
-        self._written.clear()
-        self.changed.clear()
+        self._originals = failed
+        self._written = {p: h for p, h in self._written.items() if p in failed}
+        self.changed[:] = [self._rel(p) for p in failed]
         return restored
 
     # ---- edit planning (shared by preview and apply)
-    def _read_text_raw(self, path: Path) -> tuple[str, bool]:
-        raw = path.read_bytes().decode("utf-8")
-        crlf = "\r\n" in raw
-        return raw.replace("\r\n", "\n"), crlf
+    def _read_text(self, path: Path) -> str:
+        return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
-    def _plan_edit(self, args: dict[str, Any]) -> tuple[Path, str, str, bool]:
+    def _plan_edit(self, args: dict[str, Any]) -> tuple[Path, str, str]:
+        """(file, its text now, its text after). Line endings are kept: only the replaced lines are written anew."""
         path = self._path(args["path"])
         self._check_writable(path)
         if not path.is_file():
@@ -224,20 +239,25 @@ class Toolbox:
             raise ValueError("old_text is empty; use write_file to create or replace a whole file")
         if old == new:
             raise ValueError("old_text and new_text are identical; nothing to change")
-        text, crlf = self._read_text_raw(path)
+        raw = path.read_bytes().decode("utf-8")
+        text = raw.replace("\r\n", "\n")
         count = text.count(old)
         if count == 0:
             raise ValueError("old_text was not found. It must match the file exactly, including spaces and "
                              "indentation. Current file content:\n" + _truncate(text, 3000))
         if count > 1:
             raise ValueError(f"old_text matches {count} places; include more surrounding lines so it matches once")
-        return path, text, text.replace(old, new, 1), crlf
+        hit = re.search(re.escape(old).replace("\\\n", "\r?\n"), raw)
+        around = hit[0] if "\n" in hit[0] else raw   # the lines replaced decide the ending; else the whole file does
+        if around.count("\r\n") * 2 > around.count("\n"):
+            new = new.replace("\n", "\r\n")
+        return path, raw, raw[:hit.start()] + new + raw[hit.end():]
 
     # ---- preview (for approval prompts)
     def preview(self, name: str, args: dict[str, Any]) -> Preview:
         try:
             if name == "edit_file":
-                path, before, after, _ = self._plan_edit(args)
+                path, before, after = self._plan_edit(args)
                 diff = difflib.unified_diff(before.splitlines(), after.splitlines(),
                                             f"a/{self._rel(path)}", f"b/{self._rel(path)}", lineterm="")
                 return Preview("\n".join(diff))
@@ -245,12 +265,12 @@ class Toolbox:
                 path = self._path(args["path"])
                 self._check_writable(path)
                 if path.is_file():
-                    before, _ = self._read_text_raw(path)
+                    before = self._read_text(path)
                     diff = difflib.unified_diff(before.splitlines(), args["content"].splitlines(),
                                                 f"a/{self._rel(path)}", f"b/{self._rel(path)}", lineterm="")
                     return Preview("\n".join(diff) or "(no changes)")
                 lines = args["content"].splitlines()
-                return Preview(f"new file {self._rel(path)} ({len(lines)} lines)\n" + "\n".join(lines[:15]))
+                return Preview(f"new file {self._rel(path)} ({len(lines)} lines)\n" + "\n".join(lines))
             if name == "run_command":
                 argv, error = parse_command(args["command"])
                 if argv and changes_git(argv) and self._in_managed_worktree():
@@ -283,7 +303,7 @@ class Toolbox:
             return ToolResult(False, f"error: file not found: {args['path']}")
         if path.stat().st_size > MAX_READ_BYTES:
             return ToolResult(False, f"error: file is larger than {MAX_READ_BYTES} bytes; use grep instead")
-        lines = self._read_text_raw(path)[0].split("\n")
+        lines = self._read_text(path).split("\n")
         start = max(int(args.get("start_line", 1)), 1)
         limit = max(int(args.get("max_lines", 200)), 1)
         chunk = lines[start - 1:start - 1 + limit]
@@ -310,9 +330,9 @@ class Toolbox:
         return ToolResult(True, ("\n".join(hits) or "(no matches)") + note)
 
     def edit_file(self, args: dict[str, Any]) -> ToolResult:
-        path, _before, after, crlf = self._plan_edit(args)
+        path, _before, after = self._plan_edit(args)
         self._remember(path)
-        _atomic_write(path, (after.replace("\n", "\r\n") if crlf else after).encode("utf-8"), project=True)
+        _atomic_write(path, after.encode("utf-8"), project=True)
         self._mark_changed(path)
         return ToolResult(True, f"edited {self._rel(path)}")
 
@@ -320,6 +340,10 @@ class Toolbox:
         path = self._path(args["path"])
         self._check_writable(path)
         data = args["content"].encode("utf-8")
+        if path.is_file() and b"\r\n" not in data:
+            now = path.read_bytes()
+            if 0 < now.count(b"\n") == now.count(b"\r\n"):   # a file with Windows line endings keeps them
+                data = data.replace(b"\n", b"\r\n")
         if len(data) > MAX_WRITE_BYTES:
             return ToolResult(False, f"error: content larger than {MAX_WRITE_BYTES} bytes")
         if path.is_dir():

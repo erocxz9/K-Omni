@@ -142,12 +142,13 @@ def test_a_window_starts_a_core_when_none_runs_and_attaches_when_one_does(env):
         hard_kill(first["pid"])
 
 
-def test_the_page_can_reach_only_the_folder_dialog_through_the_window_bridge():
+def test_the_page_reaches_only_the_folder_dialog_and_the_taskbar_flash_through_the_window_bridge():
     import omni_desktop
     api = omni_desktop.NativeApi()
-    assert [n for n in dir(api) if not n.startswith("_")] == ["pick_folder"]   # pywebview exposes public names only
+    assert [n for n in dir(api) if not n.startswith("_")] == ["attention", "pick_folder"]   # pywebview exposes public names only
     with pytest.raises(RuntimeError):                                          # no window in this process: no dialog
         api.pick_folder("")
+    api.attention()                                                            # and nothing to flash
 
 
 # ---- step 3: a task started from one window stays with the core; a later window sees all of it

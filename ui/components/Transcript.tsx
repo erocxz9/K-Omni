@@ -33,7 +33,7 @@ function AccessPanel({ access }: { access: TaskAccess | null | undefined }) {
   );
 }
 
-function Diff({ text }: { text: string }) {
+export function Diff({ text }: { text: string }) {
   return (
     <div className="diff">
       {text.split("\n").map((l, i) => {
@@ -67,13 +67,15 @@ function group(events: AgentEvent[]): (AgentEvent | Item)[] {
   return out;
 }
 
-export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }: {
+export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk, onReview, onChanges }: {
   session: SessionSummary;
   events: AgentEvent[];
   onAnswer: (a: "yes" | "no" | "always", approvalId: string) => void;
   onUndo: () => void;
   onRerun?: () => void;
   onAsk?: () => void;
+  onChanges: () => void;
+  onReview?: () => void;   // set while an isolated task still has its own copy
 }) {
   const lastApproval = [...events].reverse().find((e) => e.kind === "approval");
   const waitingFor = [...events].reverse().find((e) => e.kind === "info" && e.message.startsWith("waiting for"));
@@ -146,7 +148,11 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }
                 {e.data.steps !== undefined && <span>· {String(e.data.steps)} steps</span>}
                 {files.length > 0 && <span>· changed {files.map((f) => <code key={f}>{f}</code>)}</span>}
                 <span className="spacer" />
-                {files.length > 0 && <button className="btn" onClick={onUndo}>Undo changes</button>}
+                {onReview ? <button className="btn primary" onClick={onReview}>Review and merge…</button>
+                  : files.length > 0 && !session.folder_gone && (<>
+                    <button className="btn" onClick={onChanges}>View changes</button>
+                    <button className="btn" onClick={onUndo}>Undo changes</button>
+                  </>)}
                 {e.data.status === "interrupted" && onRerun && (
                   <button className="btn" onClick={onRerun} title="Starts a new task with the same request; nothing from the interrupted run is replayed">
                     Run again
@@ -162,7 +168,8 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk }
             );
           }
           case "info":
-            return e.message.startsWith("undid") ? <div key={e.seq} className="line">↺ {e.message}</div> : null;
+            return e.message.startsWith("undid") ? <div key={e.seq} className="line">↺ {e.message}</div>
+              : e.message.startsWith("this task works in its own copy") ? <div key={e.seq} className="line">{e.message}</div> : null;
           default: return null;
         }
       })}

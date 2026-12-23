@@ -215,7 +215,7 @@ class OmniApp(App):
         "/rename": "rename the open chat or task: /rename <title>", "/archive": "archive the open chat or task (hidden from the list)",
         "/archived": "list archived chats and tasks", "/restore": "bring an archived item back: /restore <id>",
         "/delete": "delete the open chat or task from history (asks first)",
-        "/isolate": "next tasks run in their own git worktree: /isolate on | off",
+        "/isolate": "next tasks work in their own copy of the project: /isolate on | off",
         "/workflow": "how the next task runs: /workflow <id> | off (no id lists them)",
         "/worktree": "the open isolated task ([copy kept] in Ctrl+S): /worktree [status | merge | discard]",
         "/diag": "health checks (history, audit log, model source, folder)", "/registry": "providers and agents OMNI knows",
@@ -551,9 +551,6 @@ class OmniApp(App):
             return
         self.push_screen(ReviewScreen(files, getattr(self, "tests", "")), lambda r: r == "undo" and self.ask_undo())
 
-    ASK = {"merge": "Merge this task's changes into your folder's current branch?",
-           "discard": "Delete this task's worktree and branch? Its changes are lost."}
-
     def worktree(self, action: str) -> None:
         if action not in ("status", "merge", "discard"):
             self.say("usage: /worktree [status | merge | discard]")
@@ -561,21 +558,33 @@ class OmniApp(App):
             self.notify("a task is running; stop it first (Ctrl+C)")
         elif action == "status":
             self._worktree("status")
-        else:   # merge and discard always ask; the core writes the audit entry
+        elif action == "discard":   # merge and discard always ask; the core writes the audit entry
             from .review import ConfirmScreen
-            self.push_screen(ConfirmScreen(self.ASK[action], f"Yes, {action}"), lambda ok, a=action: ok and self._worktree(a))
+            self.push_screen(ConfirmScreen("Delete this task's own copy? Its changes are lost.", "Yes, discard"),
+                             lambda ok: ok and self._worktree("discard"))
+        else:   # the whole diff is on screen when the user says yes, and only that diff can be merged
+            from .review import ReviewScreen
+            try:
+                st = self.backend.worktree("status")
+            except Exception as exc:
+                self.say(f"worktree merge not done: {exc}", "warn")
+                return
+            note = "Look closely, other tools act on these: " + ", ".join(st["flagged"]) if st["flagged"] else ""
+            files = [{"path": ", ".join(st["files"]), "diff": st["diff"]}] if st["files"] else []
+            self.push_screen(ReviewScreen(files, note, merge_into=st["repo"]),
+                             lambda r: r == "merge" and self._worktree("merge", st["review"]))
 
-    def _worktree(self, action: str) -> None:
+    def _worktree(self, action: str, review: str = "") -> None:
         try:
-            r = self.backend.worktree(action)
+            r = self.backend.worktree(action, review)
         except Exception as exc:
             self.say(f"worktree {action} not done: {exc}", "warn")
             return
         if action == "status":
-            self.say(f"{r['branch']} · {len(r['files'])} changed: {', '.join(r['files']) or 'nothing'}"
-                     + "\n/worktree merge to bring it into your folder · /worktree discard to delete it", "tool")
+            self.say(f"from commit {r['commit'][:7]} · {len(r['files'])} changed: {', '.join(r['files']) or 'nothing'}"
+                     + "\n/worktree merge to review it and bring it into your folder · /worktree discard to delete it", "tool")
         else:
-            self.say(f"merged {', '.join(r)}" if action == "merge" else "worktree and branch deleted", "tool")
+            self.say(f"merged {', '.join(r)}" if action == "merge" else "the task's copy was deleted", "tool")
 
     def ask_delete(self) -> None:
         from .review import ConfirmScreen
@@ -718,9 +727,6 @@ class OmniApp(App):
                 self.say(f"restore not done: {exc}", "warn")
         elif name == "/delete":
             self.ask_delete()
-        elif name == "/isolate" and arg == "on" and containment.ACTIVE:
-            b.isolated = False
-            self.say(f"isolated tasks: off. {containment.COPIES}", "warn")
         elif name == "/isolate":
             if arg in ("on", "off"):
                 b.isolated = arg == "on"

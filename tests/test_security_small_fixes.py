@@ -113,7 +113,7 @@ def test_diagnostics_do_not_count_a_running_tasks_copy_as_kept(tmp_path):
 
 # ---------------------------------------------------------------- P2-11
 @pytest.mark.usefixtures("uncontained")
-def test_omni_runs_git_with_english_messages(monkeypatch):
+def test_omni_runs_git_with_english_messages(monkeypatch, tmp_path):
     seen = {}
     real = subprocess.run
 
@@ -122,8 +122,8 @@ def test_omni_runs_git_with_english_messages(monkeypatch):
         return real(argv, **kw)
     monkeypatch.setattr(worktrees.subprocess, "run", spy)
     monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
-    worktrees._git(".", "--version")
-    assert seen.get("LC_ALL") == "C"                    # conflict detection reads git's message
+    worktrees._git("--version", home=tmp_path)
+    assert seen.get("LC_ALL") == "C"                    # errors shown to the user are in one language
 
 
 # ---------------------------------------------------------------- review additions (22 Dec, hygiene remediation)
@@ -174,5 +174,8 @@ def test_non_utf8_file_names_are_listed_with_a_replacement_character(tmp_path):
     wt = worktrees.create(repo(tmp_path), "t1")
     name = os.fsdecode(b"caf\xe9.py")                   # surrogate-escaped on Linux
     (wt / name).write_bytes(b"x\n")
-    files = worktrees.status(wt, [name])["files"]
-    assert len(files) == 1 and "\ufffd" in files[0]
+    st = worktrees.status(wt, [name])
+    assert len(st["files"]) == 1 and "\ufffd" in st["files"][0]
+    str(st).encode("utf-8")                             # the desktop app gets this as JSON
+    user = worktrees.repo_of(wt)
+    assert worktrees.merge(wt, [name], st["review"]) == st["files"] and (user / name).read_bytes() == b"x\n"

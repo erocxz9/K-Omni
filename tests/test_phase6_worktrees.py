@@ -55,59 +55,6 @@ def run(tmp_path, store=True):
 
 
 @pytest.mark.usefixtures("uncontained")
-def test_isolated_task_leaves_user_folder_alone_until_merge(tmp_path):
-    r, mgr, s = run(tmp_path)
-    assert (r / "a.py").read_text(encoding="utf-8") == "x = 1\n"
-    (Path(s.workspace) / "__pycache__").mkdir()
-    (Path(s.workspace) / "__pycache__" / "a.pyc").write_bytes(b"junk")   # e.g. left by a test run
-    st = mgr.worktree_status(s.id)
-    assert st["files"] == ["a.py"] and "+x = 2" in st["diff"] and st["branch"] == f"omni/{s.id}"
-    assert ".omni" not in st["diff"]                       # undo backups are never part of the change
-    assert mgr.worktree_merge(s.id) == ["a.py"]
-    assert (r / "a.py").read_text(encoding="utf-8") == "x = 2\n"
-    kinds = [e["kind"] for e in mgr.store.audit_entries(s.id)]
-    assert "worktree_merge" in kinds and mgr.store.verify_audit()["ok"]
-
-
-@pytest.mark.usefixtures("uncontained")
-def test_discard_removes_worktree_and_branch_and_is_audited(tmp_path):
-    r, mgr, s = run(tmp_path)
-    wt = s.workspace
-    mgr.worktree_discard(s.id)
-    assert not (tmp_path / wt).exists() and f"omni/{s.id}" not in git(r, "branch")
-    assert (r / "a.py").read_text(encoding="utf-8") == "x = 1\n"
-    assert "worktree_discard" in [e["kind"] for e in mgr.store.audit_entries(s.id)]
-
-
-@pytest.mark.usefixtures("uncontained")
-def test_merge_refused_when_user_folder_has_uncommitted_changes(tmp_path):
-    r, mgr, s = run(tmp_path)
-    (r / "a.py").write_text("x = 9\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="uncommitted"):
-        mgr.worktree_merge(s.id)
-    assert (r / "a.py").read_text(encoding="utf-8") == "x = 9\n"
-
-
-@pytest.mark.usefixtures("uncontained")
-def test_conflicting_merge_is_cancelled_and_folder_unchanged(tmp_path):
-    r, mgr, s = run(tmp_path)
-    (r / "a.py").write_text("x = 3\n", encoding="utf-8")
-    git(r, "commit", "-qam", "user edit")
-    with pytest.raises(RuntimeError, match="conflicts"):
-        mgr.worktree_merge(s.id)
-    assert (r / "a.py").read_text(encoding="utf-8") == "x = 3\n" and not git(r, "status", "--porcelain").strip()
-    assert "error" in [e["decision"] for e in mgr.store.audit_entries(s.id) if e["kind"] == "worktree_merge"]
-
-
-@pytest.mark.usefixtures("uncontained")
-def test_no_merge_or_discard_without_an_audit_log(tmp_path):
-    _, mgr, s = run(tmp_path, store=False)
-    for f in (mgr.worktree_merge, mgr.worktree_discard):
-        with pytest.raises(ValueError, match="audit"):
-            f(s.id)
-
-
-@pytest.mark.usefixtures("uncontained")
 def test_task_list_shows_which_finished_tasks_still_keep_their_own_copy(tmp_path):
     from agent.tui_app.service import CoreBackend
     _, mgr, s = run(tmp_path)
@@ -126,46 +73,8 @@ def test_normal_tasks_have_no_worktree_actions(tmp_path):
     end = time.time() + 20
     while s.status in ("queued", "running", "waiting") and time.time() < end:
         time.sleep(0.05)
-    with pytest.raises(ValueError, match="worktree"):
+    with pytest.raises(ValueError, match="no copy of its own"):
         mgr.worktree_discard(s.id)
-
-
-@pytest.mark.usefixtures("uncontained")
-def test_tui_worktree_merge_asks_first_and_cancel_does_nothing():
-    pytest.importorskip("textual")
-    import asyncio
-    from agent.tui_app.app import OmniApp
-    from agent.tui_app.review import ConfirmScreen
-
-    async def go():
-        app = OmniApp()
-        async with app.run_test(size=(160, 30)) as pilot:
-            app.slash("/isolate on")
-            assert app.backend.isolated and "isolated" in app._status().plain
-            app.slash("/worktree")
-            assert app.backend.worktree_calls == ["status"]
-            app.slash("/worktree merge")
-            await pilot.pause()
-            assert isinstance(app.screen, ConfirmScreen)
-            await pilot.press("escape")                       # cancel: nothing merged
-            await pilot.pause()
-            assert app.backend.worktree_calls == ["status"]
-            app.slash("/worktree discard")
-            await pilot.pause()
-            await pilot.click("#yes")
-            await pilot.pause()
-            assert app.backend.worktree_calls == ["status", "discard"]
-    asyncio.run(go())
-
-
-@pytest.mark.usefixtures("uncontained")
-def test_merge_removes_the_worktree_and_its_branch(tmp_path):
-    # audit finding 7 (seen live on Kali): merged tasks left their worktree behind in ~/.config/omni/worktrees
-    r, mgr, s = run(tmp_path)
-    wt = Path(s.workspace)
-    assert mgr.worktree_merge(s.id) == ["a.py"]
-    assert not wt.exists() and f"omni/{s.id}" not in git(r, "branch")
-    assert (r / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
 
 @pytest.mark.usefixtures("uncontained")
