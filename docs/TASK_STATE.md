@@ -1,22 +1,27 @@
 # Task state
 
-## Protection first: isolated tasks back, sandbox built (2026-12-23, owner approved; branch `safe-task-copies`, not pushed)
+## Native desktop, slice B (2026-12-23, owner: "move with development of the native desktop and UI"; branch `native-desktop`, not pushed)
+- **Native (R3):** per-user install, update and uninstall on Windows (D-053), OMNI's own icon, remembered window, taskbar flash.
+- **UI:** changes view for every task, task search, keyboard shortcuts, light theme, folder switch in the top bar, "review" mark on tasks whose copy is not merged, Settings opens at once, no more text saying that OMNI runs tests.
+- **Tried in the packaged app on Windows:** install, open, move, reopen, maximise, refused uninstall while open, uninstall. UI clicked through with a scripted model in both themes.
+- **Evidence:** Windows 836 passed/32 skipped, UI type check, package built. Not run on Kali or CI yet; the flash was called on a real window but not watched by eye.
+- **R3 left:** native Linux window and AppImage, Tauri trial, code signing.
+
+## Protection first: isolated tasks back, sandbox built (2026-12-23, owner approved; branch `safe-task-copies`, pull request 15)
 - **On again:** isolated tasks, on separate clones with a reviewed-bytes merge (D-050); in the desktop app too, with a workflow picker (R4 slice A).
 - **Approvals** belong to the window that started the task (D-051).
 - **Built, not in use:** the OS sandbox (D-052). Commands, tests and git stay off for tasks (`containment.ACTIVE`).
 - **Evidence:** Windows 814 passed/32 skipped, Kali 826/20, 0 failed, on identical content. Escape attempts: 25 on Windows and 23 on Linux, all denied inside; outside, all but one work (leaving a job object, which only means something inside). Kali also ran an isolated task with a real model (`qwen3.5:4b`): only the reviewed file changed. Desktop flow clicked through on Windows with a scripted model; Windows package built, `--check` OK. CI not run on this branch; packaged app not used for an isolated task.
 - **Before commands come back (owner decision):** route `Toolbox._exec` through the sandbox and nothing else, for isolated tasks only; dependencies of the project beyond OMNI's Python; memory and disk limits on Linux.
-- **R3 next:** Windows installer (needs an owner OK for the installer tool), then a native Linux window.
 
-## Repository consolidation (2026-12-23, owner approved; local `main`, not pushed)
-- **One repository, one worktree.** `main` is the integration branch. `hygiene-1` is merged into it and kept only as the branch for the pull request; every other local branch was already in `main` and was deleted. Dropped stashes are kept as `refs/archive/2026-12-23/*`.
+## Repository consolidation (2026-12-23, owner approved; merged as pull request 14, `cb28876`)
+- **One repository, one worktree.** `main` is the integration branch. `hygiene-1` is merged into it; every other local branch was already in `main` and was deleted. Dropped stashes are kept as `refs/archive/2026-12-23/*`.
 - **Commits:** `38effb2` containment, `e6d072e` audit 1-3, `eb2dff9` audit 4-9, `2769ea6` Linux permissions, `20e7e07` CI, `70cb489` legacy and dependencies, `185921d` docs, merge `c6b714d`. The full Windows suite passed on each of the first six and on the merge.
 - **Merged `main`, Windows:** 755 passed/30 skipped (25 of them need Linux), package built, packaged app 23 of 23 live checks, CLI, UI type check, real Anthropic SDK against a local server 2 of 2.
 - **Merged `main`, Kali (`f0bc1f3`):** 769 passed/16 skipped, UI type check, package built, CLI, desktop app in browser mode, packaged app 27 of 27 live checks (`qwen3.5:4b`), `git fsck` clean. The one clone there is on `main` with a clean tree; its earlier uncommitted files were all already in history. The old test folders are kept for audit in one labelled folder outside the repository (owner decision).
 - **Folder tidy:** dated reports are in `docs/history/` with an index in [README.md](README.md); unused `workspace/` and a duplicate skill guide removed. Old builds and the legacy modules' leftover data moved out of the project folder to the owner's archive.
-- **Pull requests:** #14 (this work) is open; the 13 earlier ones are merged. Their listed follow-ups are done except the native Linux window, the SIGILL at exit (not reproducible), and seeing the crash message of a killed core by eye.
-- **CI:** runs on #14.
-- **Next (owner direction, plan waiting for approval):** isolated tasks and commands back on, and the native desktop application (R3).
+- **Pull requests:** #1-#14 are merged. Their listed follow-ups are done except the native Linux window, the SIGILL at exit (not reproducible), and seeing the crash message of a killed core by eye.
+- **CI:** green on #14.
 
 
 ## Containment (2026-12-22, owner approved; merged locally 2026-12-23)

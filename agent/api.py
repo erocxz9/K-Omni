@@ -556,6 +556,16 @@ def _worktree_action(sid: str, action):
         raise HTTPException(409, str(exc)) from exc
 
 
+@router.get("/sessions/{sid}/changes")
+def task_changes(sid: str) -> dict[str, Any]:
+    """Each file the task changed, as a diff against how it was before the task. Read-only."""
+    _session(sid)
+    try:
+        return {"files": manager.review(sid)}
+    except OSError as exc:
+        raise HTTPException(409, f"the files could not be read: {exc}") from exc
+
+
 @router.get("/sessions/{sid}/worktree")
 def worktree_review(sid: str) -> dict[str, Any]:
     """What an isolated task changed: files, diff and the review id that merge needs."""

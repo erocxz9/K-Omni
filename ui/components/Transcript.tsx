@@ -67,13 +67,14 @@ function group(events: AgentEvent[]): (AgentEvent | Item)[] {
   return out;
 }
 
-export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk, onReview }: {
+export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk, onReview, onChanges }: {
   session: SessionSummary;
   events: AgentEvent[];
   onAnswer: (a: "yes" | "no" | "always", approvalId: string) => void;
   onUndo: () => void;
   onRerun?: () => void;
   onAsk?: () => void;
+  onChanges: () => void;
   onReview?: () => void;   // set while an isolated task still has its own copy
 }) {
   const lastApproval = [...events].reverse().find((e) => e.kind === "approval");
@@ -148,7 +149,10 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk, 
                 {files.length > 0 && <span>· changed {files.map((f) => <code key={f}>{f}</code>)}</span>}
                 <span className="spacer" />
                 {onReview ? <button className="btn primary" onClick={onReview}>Review and merge…</button>
-                  : files.length > 0 && <button className="btn" onClick={onUndo}>Undo changes</button>}
+                  : files.length > 0 && (<>
+                    <button className="btn" onClick={onChanges}>View changes</button>
+                    <button className="btn" onClick={onUndo}>Undo changes</button>
+                  </>)}
                 {e.data.status === "interrupted" && onRerun && (
                   <button className="btn" onClick={onRerun} title="Starts a new task with the same request; nothing from the interrupted run is replayed">
                     Run again

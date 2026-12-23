@@ -2,6 +2,9 @@
 
 ## Unreleased (`main`, since the terminal app merge)
 ### Added
+- **Install on Windows:** unzip and run `Install OMNI.cmd`. OMNI gets a Start menu entry and appears in Windows' list of apps; no administrator rights. Run it again to update. Uninstalling keeps your settings and history.
+- **Desktop app:** OMNI's own icon, a light theme that follows Windows, **View changes** for every finished task, task search, Ctrl+N / Ctrl+K / Ctrl+, shortcuts, and the project folder can be changed from the top bar.
+- The window remembers its size and place, and its taskbar button flashes when a task needs you.
 - **Isolated tasks are back, and in the desktop app:** tick **Own copy**, and the task works in its own clone of your last commit. **Review and merge…** shows the whole diff; merging writes exactly that into your folder as uncommitted changes. OMNI no longer makes a merge commit.
 - **Workflows in the desktop app:** choose one under the task box.
 - **Background core** (R3): closing the window no longer ends running tasks; the next window attaches to the same core. Idle stop after 10 minutes with no window and no task, and **Settings → Quit OMNI**.
@@ -31,6 +34,8 @@
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- Settings opens at once; with Ollama off it took over four seconds.
+- The app no longer says it runs your project's tests: commands and tests are off in this version.
 - On Linux, a file OMNI edits keeps its permissions (an executable script stays executable) and a new file gets the usual ones; both used to become readable by you only.
 - The audit log can be read again after a tool used more than 2,000 characters. Long text is shortened with its length and SHA-256.
 - One wrong value in `settings.json` no longer stops the app or resets the other settings. The file is replaced in one step, the version before is kept, and Diagnostics says what is wrong.

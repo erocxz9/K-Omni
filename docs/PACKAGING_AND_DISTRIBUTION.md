@@ -24,15 +24,14 @@
   | Ollama or another model server | Checked in Settings |
   | NVIDIA driver | Optional, only for GPU detection |
 - **Not done:**
-  - installer
-  - code signing
+  - code signing (Windows warns about an unknown publisher on first start)
   - AppImage/deb
   - clean-VM testing
   - macOS
 
 ## Proposed (OMNI-DESK-007/008)
-- **Windows:** an installer (Inno Setup or WiX: Start-menu entry, uninstall, WebView2 bootstrapper), with the portable zip
-  kept. Code signing depends on owner decision N11.
+- **Windows:** the per-user install exists (`Install OMNI.cmd`, D-053). A single-file installer with the WebView2
+  bootstrapper would need a tool such as Inno Setup. Code signing depends on owner decision N11.
 - **Linux:** an AppImage first, then .deb, with the tar.gz kept.
 - **Every release:** a clean-VM checklist covering install, first run, a task, undo, upgrade and uninstall.
 - **Release artefacts:** SHA-256 checksums published.

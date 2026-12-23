@@ -163,7 +163,7 @@ export function ensureSession(): Promise<void> {
 }
 
 /** The app window's own bridge (R3): the window, not the core, shows the folder dialog. Null in a plain browser. */
-type NativeApi = { pick_folder: (start: string) => Promise<string | null> };
+type NativeApi = { pick_folder: (start: string) => Promise<string | null>; attention?: () => Promise<void> };
 let nativeReady: Promise<NativeApi | null> | null = null;
 function nativeApi(): Promise<NativeApi | null> {
   if (!nativeReady) {
@@ -176,6 +176,11 @@ function nativeApi(): Promise<NativeApi | null> {
     });
   }
   return nativeReady;
+}
+
+/** Flash OMNI's taskbar button; the window ignores it when it is already in front. */
+export function askForAttention() {
+  nativeApi().then((n) => n?.attention?.()).catch(() => undefined);
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -200,6 +205,7 @@ export const api = {
   start: (task: string, conversationId = "", isolated = false, workflow = "") =>
     call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId, isolated, workflow }) }),
   workflows: () => call<{ workflows: Workflow[] }>("workflows").then((r) => r.workflows),
+  changes: (id: string) => call<{ files: { path: string; diff: string }[] }>(`sessions/${id}/changes`).then((r) => r.files),
   worktree: (id: string) => call<WorktreeReview>(`sessions/${id}/worktree`),
   mergeWorktree: (id: string, review: string) =>
     call<{ merged: string[] }>(`sessions/${id}/worktree/merge`, { method: "POST", body: JSON.stringify({ review }) }),

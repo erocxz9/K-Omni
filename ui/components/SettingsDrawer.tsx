@@ -252,9 +252,10 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
             ))}
           </div>
           <div className="help">
-            {draft.mode === "ask" && "Reading is free; every edit and command waits for your approval. Running the project tests is approved once per task."}
-            {draft.mode === "auto" && "Edits and allowed commands run without asking. Dangerous commands stay blocked."}
-            {draft.mode === "readonly" && "The agent can read files and git history; it never changes files or runs commands, including tests."}
+            {draft.mode === "ask" && "Reading is free; every edit waits for your approval."}
+            {draft.mode === "auto" && "Edits inside the project folder happen without asking. You can review and undo them afterwards."}
+            {draft.mode === "readonly" && "The agent can read files; it never changes any."}
+            {" "}Commands, tests and git are off for tasks in this version.
           </div>
         </div>
 
@@ -325,7 +326,7 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
           </div>
         </div>
         <div className="help" style={{ marginTop: -10 }}>
-          A token cap per step keeps one step from running away; OMNI re-runs the project tests before accepting &quot;done&quot;.
+          A token cap per step keeps one step from running away.
         </div>
 
         {error && <div className="notice err">{error}</div>}

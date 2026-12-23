@@ -47,9 +47,12 @@ def build_bundle(console: bool) -> Path:
     uv = which("uv")
     if not uv:
         raise SystemExit("uv not found: run scripts/bootstrap first")
-    data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks")]
+    (ROOT / "build").mkdir(exist_ok=True)
+    (ROOT / "build" / "VERSION").write_text(VERSION, encoding="utf-8")
+    data = [("ui/out", "ui/out"), ("benchmarks/tasks", "benchmarks/tasks"), ("build/VERSION", "."), ("ui/app/icon.svg", "."),
+            ("ui/app/favicon.ico", ".")]
     cmd = [uv, "run", "--frozen", "--no-dev", "--python", PYTHON_VERSION, "--with", "pyinstaller", "pyinstaller",
-           "--noconfirm", "--clean", "--onedir", "--name", "omni",
+           "--noconfirm", "--clean", "--onedir", "--name", "omni", "--icon", "ui/app/favicon.ico",
            "--collect-submodules", "uvicorn", "--collect-submodules", "agent", "--collect-submodules", "benchmarks",
            "--collect-submodules", "webview",
            "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "_pytest"]
@@ -70,6 +73,11 @@ def build_bundle(console: bool) -> Path:
     return out
 
 
+WINDOWS_INSTALL = """@echo off
+rem Per-user install of OMNI: no administrator rights. Remove it again in Windows Settings, Apps.
+start "" "%~dp0omni\\omni.exe" --install
+"""
+
 LINUX_INSTALL = """#!/bin/sh
 # Per-user install of OMNI: no sudo, nothing outside your home folder.
 set -eu
@@ -88,6 +96,7 @@ Type=Application
 Name=OMNI
 Comment=Local AI coding agent
 Exec=$DEST/app/omni
+Icon=$DEST/app/_internal/icon.svg
 Terminal=false
 Categories=Development;
 EOF
@@ -104,6 +113,7 @@ def archive(bundle: Path) -> Path:
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             for f in bundle.rglob("*"):
                 z.write(f, Path("omni") / f.relative_to(bundle))
+            z.writestr("Install OMNI.cmd", WINDOWS_INSTALL.replace("\n", "\r\n"))
         return path
     install = dist / "install.sh"
     install.write_text(LINUX_INSTALL, encoding="utf-8", newline="\n")
