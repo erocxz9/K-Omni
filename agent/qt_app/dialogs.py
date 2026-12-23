@@ -1,6 +1,7 @@
 """Settings, first-run setup, reviews and diagnostics as native dialogs."""
 from __future__ import annotations
 
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,8 @@ def choose(box: QComboBox, value: Any) -> None:
 def combo(name: str, *items: tuple[str, Any]) -> QComboBox:
     box = QComboBox()
     box.setAccessibleName(name)
+    if sys.platform != "win32":   # Qt announces the chosen entry instead of the name there: say what the list is for
+        box.setAccessibleDescription(name)
     for text, data in items:
         box.addItem(text, data)
     return box

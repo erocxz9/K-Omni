@@ -30,8 +30,13 @@ NEW = ("write_file", {"path": "notes.md", "content": "- <b>note</b>\n"})
 
 
 def until(check, seconds=20):
+    def done() -> bool:
+        try:
+            return check()
+        except PermissionError:   # Windows: the file is being replaced at this moment
+            return False
     end = time.time() + seconds
-    while not check():
+    while not done():
         assert time.time() < end, "timed out"
         QApplication.processEvents()
         time.sleep(0.005)
@@ -311,6 +316,21 @@ def test_rename_archive_restore_and_delete(win, core, said, monkeypatch):
         core.get(sid)
 
 
+def test_a_menu_entry_opens_its_dialog_after_the_call_that_chose_it(win, core, said, monkeypatch):
+    """Found by the app scenarios (S15): chosen through the accessibility interface, "Rename…" blocked that interface until
+    its dialog was closed, so voice control or a screen reader could not use the dialog."""
+    start(win)
+    finish(win)
+    asked = []
+    monkeypatch.setattr(window_module.QInputDialog, "getText", lambda *a, **k: asked.append(1) or ("", False))
+    win.item_menu.popup(win.mapToGlobal(win.rect().center()))
+    until(win.item_menu.isVisible)
+    win.acts["rename"].trigger()
+    assert not asked   # the caller is free again before the dialog opens
+    until(lambda: asked)
+    assert not win.item_menu.isVisible()   # and the menu does not stay open over the window, with entries that no longer fit
+
+
 def test_the_window_follows_a_task_again_after_the_connection_broke(win):
     start(win)
     win._stream._sock.shutdown(2)                            # as when the computer slept
@@ -436,6 +456,20 @@ def test_closing_ends_the_window_but_not_while_a_task_needs_it(application, core
     assert application.ended == [0] and Path(config_dir() / "window.ini").exists()
 
 
+def test_without_a_tray_a_closed_window_releases_its_task_at_once(application, core):
+    """Found by the app scenarios (S25): the closed window stayed signed in, so for two minutes the next one could not approve."""
+    start(application.window)
+    sid = application.window.task["id"]
+    with pytest.raises(ValueError, match="still open"):
+        core.take_over(sid, "the next window")
+    tray, application.tray = application.tray, None
+    application.window.close()
+    application.tray = tray
+    assert application.ended == [0]
+    core.take_over(sid, "the next window")
+    assert core.get(sid).owner == "the next window" and core.get(sid).status == "waiting"
+
+
 def test_quit_is_refused_while_a_task_runs(application, core, said, monkeypatch):
     from agent import desktop_bridge
     quits = []
@@ -497,6 +531,8 @@ def test_every_control_has_a_name_for_screen_readers_and_a_place_in_the_tab_orde
             if w.isVisible() and not isinstance(w.parent(), QComboBox) and w.focusPolicy() != Qt.FocusPolicy.NoFocus:
                 assert w.accessibleName() or getattr(w, "text", lambda: "")(), w
                 assert w.focusPolicy() & Qt.FocusPolicy.TabFocus, w
+                if isinstance(w, QComboBox) and sys.platform != "win32":   # found by the app scenarios (S27)
+                    assert w.accessibleDescription() == w.accessibleName(), w
     assert {a.shortcut().toString() for a in win.findChildren(window_module.QAction)} >= {"Ctrl+N", "Ctrl+O", "Ctrl+K", "Ctrl+,", "Ctrl+Q", "F2"}
 
 
@@ -541,3 +577,57 @@ def test_two_starts_at_the_same_moment_open_one_window(tmp_path):
             f"sys.exit(app.run('0', Path({str(ICON)!r}), None, None))")
     both = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, cwd=ICON.parents[2]) for _ in range(2)]
     assert sorted(p.communicate(timeout=60)[0].strip() for p in both) == ["", "WINDOW"] and [p.returncode for p in both] == [0, 0]
+
+
+# ---------------------------------------------------------------- found by using the installed app as a person does
+def test_a_right_click_offers_what_fits_the_task_under_the_pointer(win, core, monkeypatch):
+    start(win)
+    finish(win)
+    win.new_task()
+    assert win.task is None
+    monkeypatch.setattr(win.item_menu, "exec", win.item_menu.popup, raising=False)   # exec would wait for a person
+    items = win.task_list.items
+    items.setCurrentRow(0)   # what the press of either mouse button does
+    items.customContextMenuRequested.emit(items.visualItemRect(items.item(0)).center())
+    until(lambda: win.acts["rename"].isEnabled() and win.acts["review"].isEnabled(), 5)
+    assert win.item_menu.isVisible() and not win.acts["stop"].isEnabled()
+    win.item_menu.close()
+
+
+def test_a_right_click_on_a_task_that_does_not_load_never_acts_on_the_one_open_before(win, core, said, monkeypatch):
+    start(win)
+    finish(win)
+    clicked = win.task["id"]
+    win.new_task()
+    start(win)
+    finish(win)
+    until(lambda: win.task_list.items.count() == 2)
+    get = win.client.get
+
+    def broken(path, **query):
+        if path.startswith("sessions"):   # the task, and the list too
+            raise window_module.CoreError("OMNI's core does not answer (timed out)")
+        return get(path, **query)
+    monkeypatch.setattr(win.client, "get", broken)
+    monkeypatch.setattr(win.item_menu, "exec", win.item_menu.popup, raising=False)
+    items = win.task_list.items
+    row = next(i for i in range(2) if items.item(i).data(window_module.ID) == clicked)
+    for _ in range(2):   # and a second try is a try again, not a menu for the other task
+        items.setCurrentRow(row)
+        items.customContextMenuRequested.emit(items.visualItemRect(items.item(row)).center())
+        assert win._opening == clicked and not win._possible()
+        until(lambda: not win._opening)
+        assert not win.item_menu.isVisible()
+
+
+def test_the_window_notices_that_ollama_was_started_after_it(win, monkeypatch):
+    from agent import ollama_admin
+
+    def off(timeout=5):
+        raise OSError("connection refused")
+    monkeypatch.setattr(ollama_admin, "list_models", off)
+    win.use_settings(win.settings)
+    until(lambda: "Ollama is not running" in win.ready.text())
+    monkeypatch.setattr(ollama_admin, "list_models", lambda timeout=5: [{"name": "m"}])
+    until(lambda: win.ready.text() == "" and win.ready_button.isHidden(), 8)
+    assert win.model.currentData() == "m"

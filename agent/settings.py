@@ -1,4 +1,5 @@
 """User settings for the desktop app, stored in a platform-appropriate config folder."""
+import contextlib
 import json
 import os
 import sys
@@ -22,6 +23,17 @@ def config_dir() -> Path:
         return Path(os.environ["APPDATA"]) / "OMNI"
     base = os.environ.get("XDG_CONFIG_HOME", "").strip()
     return (Path(base) if base else Path.home() / ".config") / "omni"
+
+
+def private_config_dir() -> Path:
+    """The folder, made if needed and closed to other accounts: it holds chats, history and logs. Home folders are open to them
+    on some Linux systems. Also for folders made by earlier versions. (Windows: the folder is this user's own.)"""
+    folder = config_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        with contextlib.suppress(OSError):   # a file system without permissions
+            folder.chmod(0o700)
+    return folder
 
 
 @dataclass

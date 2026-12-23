@@ -6,6 +6,7 @@
 - **Windows installer** in one file (`…-setup.exe`) and a **Linux AppImage**. Neither needs Node.js, WebView2 or WebKit.
 - **Merge only the files you tick.** The rest stays in the task's copy for later.
 - A task that changes nothing leaves no copy behind.
+- **For developers: user test cases for the installed app** (`tests/app`), one list for Windows (40) and one for Linux (42) ([how](docs/TEST_STRATEGY.md)).
 - **Undo a merge**, also after OMNI was closed. Files you changed since then are left alone.
 - **Export a diagnostics report** (Help > Diagnostics). If the background core stops unexpectedly, the window offers to start it again.
 - **Install from the zip on Windows:** run `Install OMNI.cmd`. OMNI gets a Start menu entry and appears in Windows' list of apps; no administrator rights. Run it again to update. Uninstalling keeps your settings and history.
@@ -42,6 +43,15 @@
 ### Fixed
 - **A task that was cut off by a crash or an error lists the files it changed**, so they can be viewed, reviewed and merged. It used to say it changed nothing.
 - **An approval shows the whole new file**, not its first 15 lines, and characters that hide or reorder text are written out in approvals and reviews.
+- **A merge while one of the files is open in another program** left the other files in your project and then refused every further merge. Now nothing is changed, the message names the file, also if the other program does not let it be read, and merging works once it is closed.
+- **On Linux, OMNI's folder with chats, history, settings and logs is closed to other accounts.** Where home folders are open to them, they could read it.
+- A changed file behind a link that leads out of the project is named in plain words, with how to merge the others.
+- If Ollama is started after OMNI, the window notices it within seconds; it used to say "Ollama is not running" until the next restart.
+- A right click on a task or chat that is not open offers what fits that one. The menu was grey, or fitted the one open before. If the one clicked cannot be loaded, the menu closes.
+- Choosing Rename, Delete or another menu entry through voice control or a screen reader no longer blocks that tool until the dialog is closed, and the menu no longer stays open.
+- On Windows, OMNI no longer opens a terminal window for a moment whenever it uses `git` or reads the GPU's memory. It took the keyboard focus, every three seconds while a task ran on a PC with an NVIDIA card.
+- On desktops without a tray icon, a task that waits for you can be approved from the next OMNI window at once; it used to be refused for two minutes after you closed the first one.
+- On Linux, screen readers can tell what the model, approvals and workflow lists are for; only the chosen entry was announced.
 - The window fits small screens: at its usual height, **Merge** and the task box could be below the edge.
 - After a merge or discard, a task no longer offers View changes and Undo. The folder dialog starts in the current project.
 - A finished task cannot be left showing "working" because its last event was missed.

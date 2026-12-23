@@ -409,11 +409,11 @@ def window_in_system_python(args: list[str]) -> str:
 def start_core_process(env: dict | None = None):
     """Start a core in the background, detached from this window, so it outlives the window."""
     import subprocess
-    from agent.settings import config_dir
+    from agent.settings import config_dir, private_config_dir
     cmd = [*own_command(), "--core"]
     detach = ({"creationflags": 0x00000008 | 0x00000200} if os.name == "nt"   # DETACHED_PROCESS | NEW_PROCESS_GROUP
               else {"start_new_session": True})
-    config_dir().mkdir(parents=True, exist_ok=True)
+    private_config_dir()
     with open(config_dir() / "core.log", "ab") as log:
         return subprocess.Popen(cmd, env=env or (outside_env() if in_appimage() else None), stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=log, close_fds=True, cwd=str(config_dir()), **detach)   # never keeps the app's folder in use

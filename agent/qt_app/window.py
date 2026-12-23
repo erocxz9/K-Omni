@@ -82,6 +82,8 @@ class MainWindow(QMainWindow):
         self.chat: dict[str, Any] | None = None
         self.metrics: list[dict[str, Any]] = []
         self.runtime: dict[str, Any] = {}
+        self._opening = ""                         # another task or chat, on its way from the core: until then no action fits it
+        self._no_ollama = False                    # asked again until it answers, so its start is noticed
         self._wanted = ""                          # the task or chat clicked last: slower answers for others are dropped
         self._seen: dict[str, str] = {}            # task id -> status at the last look, for notifications
         self._stream: Stream | None = None
@@ -217,7 +219,9 @@ class MainWindow(QMainWindow):
     def _menus(self) -> None:
         def add(menu: QMenu, text: str, run, keys: str = "") -> QAction:
             a = QAction(text, self)
-            a.triggered.connect(lambda _=False: run())
+            # An entry chosen through the accessibility interface leaves the menu open, so close it; and run after this call,
+            # because a dialog opened inside it would block that interface.
+            a.triggered.connect(lambda _=False: (menu.close(), QTimer.singleShot(0, run)))
             if keys:
                 a.setShortcut(QKeySequence(keys))
                 a.setAutoRepeat(False)
@@ -257,6 +261,8 @@ class MainWindow(QMainWindow):
                                                     "(LGPL 3)."))
 
     def _possible(self) -> set[str]:
+        if self._opening:
+            return set()
         if self.side.currentIndex() == CHATS:
             if not self.chat:
                 return set()
@@ -323,7 +329,7 @@ class MainWindow(QMainWindow):
             dialogs.SetupWizard(self, self.client, info, self.use_settings).open()
 
     def use_settings(self, s: dict[str, Any]) -> None:
-        self.settings = s
+        self.settings, self._no_ollama = s, False
         folder = Path(s["workspace"]).name if s["workspace"] else ""
         self.folder.setText(f"Project: {folder}".replace("&", "&&") if folder else "Choose a project folder")
         self.folder.setToolTip(tooltip(s["workspace"] or "No project folder chosen"))
@@ -339,6 +345,7 @@ class MainWindow(QMainWindow):
             call(self, lambda: self.client.get("models")["models"], self._models, self._no_models)
 
     def _no_models(self, exc: CoreError) -> None:
+        self._no_ollama = True
         self.ready.setText("Ollama is not running, so no model on this computer can answer. Start Ollama, or choose another source in Settings.")
         self.ready_button.setVisible(True)
 
@@ -401,6 +408,8 @@ class MainWindow(QMainWindow):
             self.refresh_tasks()
         else:
             call(self, lambda: self.client.get("session"), None, self._poll_failed)
+        if self._no_ollama and self.isVisible():
+            call(self, lambda: self.client.get("models"), lambda _: self._no_ollama and self.use_settings(self.settings), lambda exc: None)
         if busy and self.isVisible():
             call(self, lambda: self.client.get("runtime"), lambda r: (setattr(self, "runtime", r), self._show_speed()), lambda exc: None)
 
@@ -426,7 +435,7 @@ class MainWindow(QMainWindow):
 
     def new_task(self) -> None:
         self.side.setCurrentIndex(TASKS)
-        self._wanted = ""
+        self._wanted = self._opening = ""
         self._close_stream()
         self.task = None
         self._show_task()
@@ -446,13 +455,25 @@ class MainWindow(QMainWindow):
 
     def open_task(self, sid: str) -> None:
         self.side.setCurrentIndex(TASKS)
-        self._wanted = sid
+        self._wanted, self._opening = sid, "" if self.task and self.task["id"] == sid else sid
 
         def have(s: dict[str, Any]) -> None:
             if self._wanted != sid:
                 return
             self._use_task(s, s["events"])
-        call(self, lambda: self.client.get(f"sessions/{sid}"), have, lambda exc: (self._failed(exc), self.refresh_tasks()))
+            self._opened(sid)
+        call(self, lambda: self.client.get(f"sessions/{sid}"), have,
+             lambda exc: (self._opened(sid, False), self._failed(exc), self.refresh_tasks()))
+
+    def _opened(self, which: str, shown: bool = True) -> None:
+        """The task or chat clicked last is on the screen, or cannot be shown. A menu opened by a right click on it is waiting."""
+        if self._opening == which:
+            self._opening = ""
+            if not shown:   # the one open before is still there: nothing may look like a choice for the one clicked
+                self.item_menu.close()
+                (self.chat_list if self.side.currentIndex() == CHATS else self.task_list).items.setCurrentItem(None)
+            elif self.item_menu.isVisible():
+                self._enable()
 
     def _use_task(self, s: dict[str, Any], events: list[dict[str, Any]]) -> None:
         self._close_stream()
@@ -535,7 +556,7 @@ class MainWindow(QMainWindow):
 
     def _started(self, s: dict[str, Any]) -> None:
         self.side.setCurrentIndex(TASKS)
-        self._wanted = s["id"]
+        self._wanted, self._opening = s["id"], ""
         self._seen[s["id"]] = s["status"]
         self.task_list.archived.setChecked(False)
         self.statusBar().clearMessage()
@@ -619,13 +640,15 @@ class MainWindow(QMainWindow):
 
     def open_chat(self, cid: str) -> None:
         self.side.setCurrentIndex(CHATS)
-        self._wanted = cid
+        self._wanted, self._opening = cid, "" if self.chat and self.chat["id"] == cid else cid
 
         def have(c: dict[str, Any]) -> None:
             if self._wanted == cid:
                 self.chat = c
                 self._show_chat()
-        call(self, lambda: self.client.get(f"conversations/{cid}"), have, lambda exc: (self._failed(exc), self.refresh_chats()))
+                self._opened(cid)
+        call(self, lambda: self.client.get(f"conversations/{cid}"), have,
+             lambda exc: (self._opened(cid, False), self._failed(exc), self.refresh_chats()))
 
     def _show_chat(self) -> None:
         c = self.chat

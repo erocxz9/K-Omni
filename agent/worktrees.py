@@ -55,7 +55,8 @@ def _git(*args: str, timeout: int = 60, home: Path | None = None) -> bytes:
            "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "LC_ALL": "C"}
     try:
         p = subprocess.run(["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args],
-                           capture_output=True, timeout=timeout, cwd=str(home or config_dir()), env=env)
+                           capture_output=True, timeout=timeout, cwd=str(home or config_dir()), env=env,
+                           creationflags=containment.NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"git {args[0]} did not finish within {timeout} s") from None
     if p.returncode:
@@ -210,7 +211,11 @@ def _plain_path(top: Path, rel: str) -> Path:
     if not parts or rel != "/".join(parts) or ".." in parts or "\\" in rel or Path(rel).is_absolute() or rel.startswith("/"):
         raise ValueError(f"not a file inside the project: {rel}")
     box = Toolbox(top)
-    path = box._path(rel)
+    try:
+        path = box._path(rel)
+    except ValueError:
+        raise ValueError(f"{_shown(rel)} is behind a link that leads out of the project, and OMNI does not write there. "
+                         "Untick it to merge the other files") from None
     if path != box.root.joinpath(*parts):   # resolving changed it, so a link (or another spelling) is on the way
         raise ValueError(f"a link or another name is in the way of {rel}")
     if os.path.lexists(path) and not path.is_file():
@@ -301,8 +306,15 @@ def merge(work: str | Path, edited: list[str], review: str, chosen: list[int] | 
             raise ValueError("choose at least one of the reviewed files to merge")
         changes = {names[i]: changes[names[i]] for i in sorted(set(chosen))}
 
+    def in_use(path: Path) -> ValueError:
+        return ValueError(f"{_shown(path.relative_to(top).as_posix())} is open in another program or write-protected, so nothing was merged. "
+                          "Close it there and merge again")
+
     def current(path: Path) -> bytes | None:
-        return path.read_bytes() if path.is_file() else None
+        try:
+            return path.read_bytes() if path.is_file() else None
+        except PermissionError as exc:   # the other program does not even let it be read
+            raise in_use(path) from exc
 
     plan, blocked = [], []
     for rel, (before, after) in changes.items():
@@ -328,16 +340,25 @@ def merge(work: str | Path, edited: list[str], review: str, chosen: list[int] | 
                 raise ValueError(f"{path.name} changed while merging; nothing was merged")
             done.append((path, now))
             _atomic_write(path, after, project=True)
-    except BaseException:
-        for path, now in reversed(done):
-            if now is None:
-                path.unlink(missing_ok=True)
-            else:
-                _atomic_write(path, now, project=True)
+    except BaseException as exc:
+        stuck = []
+        for path, now in reversed(done):   # every one, also when one of them cannot be written
+            try:
+                if now is None:
+                    path.unlink(missing_ok=True)
+                elif current(path) != now:
+                    _atomic_write(path, now, project=True)
+            except (OSError, ValueError):
+                stuck.append(_shown(path.relative_to(top).as_posix()))
         for folder in sorted(new_folders, key=lambda d: len(d.parts), reverse=True):
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()
+        if stuck:   # the record for Undo stays: it holds what these files were
+            raise ValueError(f"the merge failed ({exc}), and these files could not be put back: {', '.join(stuck)}. "
+                             "Close them in other programs, then use Undo changes") from exc
         _forget_undo(_home(work).name, list(changes))
+        if isinstance(exc, PermissionError):   # from writing the last one
+            raise in_use(done[-1][0]) from exc
         raise
     if len(changes) == len(names):
         _remove(_home(work))

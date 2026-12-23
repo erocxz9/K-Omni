@@ -94,7 +94,8 @@ def _python() -> tuple[Path, Path, list[Path]]:
         raise SandboxUnavailable("no Python found to run the project's code")
     code = "import sys,site;print(sys.executable);print(sys.base_prefix);print('\\n'.join(p for p in sys.path if p.endswith('-packages')))"
     from agent import containment
-    out = subprocess.run([exe, "-I", "-c", code], capture_output=True, text=True, timeout=30, env=containment.clean_env())
+    out = subprocess.run([exe, "-I", "-c", code], capture_output=True, text=True, timeout=30, env=containment.clean_env(),
+                         creationflags=containment.NO_WINDOW)
     lines = out.stdout.splitlines()
     if out.returncode or len(lines) < 2:
         raise SandboxUnavailable("the Python for project code could not be started")
@@ -211,7 +212,7 @@ def _windows_python() -> Path:
         (part / "Lib" / "site-packages" / "sitecustomize.py").write_text(SITECUSTOMIZE, encoding="utf-8")
         # sandboxed programs cannot store compiled files there, and compiling on every start takes a minute
         subprocess.run([str(part / "python.exe"), "-I", "-m", "compileall", "-q", "-j", "4", str(part / "Lib")],
-                       capture_output=True, timeout=300, env=containment.clean_env())
+                       capture_output=True, timeout=300, env=containment.clean_env(), creationflags=containment.NO_WINDOW)
         let_sandboxes_read(part)
         (part / "ready").touch()
         try:

@@ -179,6 +179,11 @@ class App(QObject):
                     self._told, self._notified = True, "tray"
                     self.tray.showMessage("OMNI keeps working", "A task is still running. Open OMNI from this icon.", self.qt.windowIcon())
                 return True
+            self.window._poll.stop()
+            try:   # signed out, it holds no approvals: the next window may take over its task at once (D-051)
+                self.window.client.post("session/end", timeout=2)
+            except CoreError:
+                pass
             self.end()
         if obj is self.starting and event.type() == QEvent.Type.Close and not self._ending:
             self.end()   # closed while starting: do not open the main window after all

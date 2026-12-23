@@ -19,6 +19,9 @@ _KEEP = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "P
          "PROGRAMDATA", "HOME", "HOMEDRIVE", "HOMEPATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
          "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
 
+# For every program OMNI starts itself: the core has no console, so Windows would open a terminal window for it.
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
 
 def refuse(reason: str) -> None:
     if ACTIVE:
