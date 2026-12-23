@@ -31,7 +31,15 @@ jobs:
         run: uv sync --frozen --python 3.12 --extra tui
       - name: Textual app imports (its tests must run, not skip)
         run: uv run --python 3.12 python -c "import textual, agent.tui_app.app"
+      - name: Sandbox for the escape tests (Linux)
+        # Ubuntu lets only listed programs make user namespaces, which bubblewrap needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run test suite
+        env:
+          OMNI_REQUIRE_SANDBOX: "1" # the escape tests must run here, not skip
         run: uv run --python 3.12 pytest -q
       - name: Benchmark with scripted fake model (AC-12)
         run: uv run --python 3.12 python -m benchmarks --fake --set full --no-store
