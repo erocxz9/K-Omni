@@ -1,8 +1,17 @@
 # Task state
 
-## Containment (2026-12-22, owner approved; branch `hygiene-1`, not committed)
+## Repository consolidation (2026-12-23, owner approved; local `main`, not pushed)
+- **One repository, one worktree.** `main` is the integration branch. `hygiene-1` is merged into it and kept only as the branch for the pull request; every other local branch was already in `main` and was deleted. Dropped stashes are kept as `refs/archive/2026-12-23/*`.
+- **Commits:** `38effb2` containment, `e6d072e` audit 1-3, `eb2dff9` audit 4-9, `2769ea6` Linux permissions, `20e7e07` CI, `70cb489` legacy and dependencies, `185921d` docs, merge `c6b714d`. The full Windows suite passed on each of the first six and on the merge.
+- **Merged `main`, Windows:** 755 passed/30 skipped (25 of them need Linux), package built, packaged app 23 of 23 live checks, CLI, UI type check, real Anthropic SDK against a local server 2 of 2.
+- **Kali:** the same code passed before the merge (769 passed/16 skipped, packaged 27 of 27). **Not done yet:** a run on the merged `main`, and tidying the test clones there.
+- **CI has not run.** It needs a push.
+- **Still open:** A1-A6 are switched off, not fixed; approval ownership (finding 5); no OS sandbox.
+
+
+## Containment (2026-12-22, owner approved; merged locally 2026-12-23)
 - **Done:** commands, tests, git and isolated tasks are off (`agent/containment.py`, D-048); environment allowlist; project folder re-checked for queued and running tasks. Windows: 654 passed/6 skipped; Kali: 646 passed/14 skipped on identical content. CI not run.
-- **Audit findings 1-12 and three containment texts (owner approved, not committed):**
+- **Audit findings 1-12 and three containment texts (owner approved, merged locally 2026-12-23):**
   - 1-3: remote endpoint check, stoppable searches, damaged history (`tests/test_audit_1_to_3.py`).
   - 4-9: audit entry size, settings file, tool-call limit, Claude client, backups, chat retries (`tests/test_audit_4_to_9.py`).
   - 10-12: release workflow, legacy code removed (D-049), dependencies (`tests/test_product_boundary.py`).
