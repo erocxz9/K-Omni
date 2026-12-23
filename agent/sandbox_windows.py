@@ -154,6 +154,11 @@ def launch(argv: list[str], work: Path, env: dict[str, str], out, why_stop, max_
     hr = _NewProfile(name, name, "OMNI task", None, 0, ctypes.byref(sid))
     _check(hr == 0, f"profile {hr & 0xffffffff:#x}")
     try:
+        # Windows points a container's TEMP here, whatever TEMP says, and does not always make the folder
+        temp = Path(env["LOCALAPPDATA"]) / "Packages" / name / "AC" / "Temp"
+        if not temp.resolve().is_relative_to(work):   # an earlier program may have left a link on the way
+            raise ValueError("the task's .omni folder leads outside its copy")
+        temp.mkdir(parents=True, exist_ok=True)
         token, logon = _restricted_token()
         for who in (_text(sid), logon):
             _icacls(work, "/grant", f"*{who}:(OI)(CI)M")

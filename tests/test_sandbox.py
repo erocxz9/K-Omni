@@ -170,6 +170,13 @@ def test_ordinary_work_still_runs(copy):
 
 
 @needs_sandbox
+def test_the_temp_folder_exists_and_is_inside_the_copy(copy):
+    r = py(copy, "import os, tempfile\nd = os.environ.get('TEMP') or os.environ['TMPDIR']\nopen(os.path.join(d, 'f'), 'w').close()\nprint(d)")
+    assert r.returncode == 0, r.output
+    assert os.name != "nt" or Path(r.output.strip()).resolve().is_relative_to(copy.resolve())
+
+
+@needs_sandbox
 @pytest.mark.parametrize("how", ["ends", "times out", "is stopped"])
 def test_nothing_outlives_the_run(copy, how):
     child = "import time\nwhile True:\n    open('beat.txt', 'a').write('.')\n    time.sleep(0.05)\n"
