@@ -71,7 +71,9 @@ def uninstall() -> None:
     except FileNotFoundError:
         pass
     if folder().is_dir():
-        # this program runs from that folder, so it can only go once this process has ended
-        subprocess.Popen(f'"{_system32("cmd.exe")}" /d /c ""{_system32("ping.exe")}" -n 4 127.0.0.1 >nul & rmdir /s /q "%OMNI_DIR%""',
+        # this program runs from that folder, so it can only go once this process has ended, message box included:
+        # try every 3 seconds for up to an hour, and stop as soon as the folder is gone
+        subprocess.Popen(f'"{_system32("cmd.exe")}" /d /c "for /l %i in (1,1,1200) do @if exist "%OMNI_DIR%" '
+                         f'("{_system32("ping.exe")}" -n 4 127.0.0.1 >nul & rmdir /s /q "%OMNI_DIR%")"',
                          env={**os.environ, "OMNI_DIR": str(folder())}, cwd=os.environ.get("SYSTEMROOT", r"C:\Windows"),
                          creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -25,7 +25,7 @@ from pathlib import Path, PurePosixPath
 
 from agent import containment
 from agent.settings import config_dir
-from agent.tools import Toolbox, _atomic_write
+from agent.tools import Toolbox, _atomic_write, visible
 
 MIN_GIT = (2, 17)
 OLD_COPY = ("this task's copy was made by an older OMNI and shares your repository's .git folder, so OMNI no longer "
@@ -49,8 +49,11 @@ def _git(*args: str, timeout: int = 60, home: Path | None = None) -> bytes:
     env = {**containment.clean_env(), "HOME": str(home or root()), "XDG_CONFIG_HOME": str(home or root()),
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
            "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "LC_ALL": "C"}
-    p = subprocess.run(["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args],
-                       capture_output=True, timeout=timeout, cwd=str(home or config_dir()), env=env)
+    try:
+        p = subprocess.run(["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args],
+                           capture_output=True, timeout=timeout, cwd=str(home or config_dir()), env=env)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"git {args[0]} did not finish within {timeout} s") from None
     if p.returncode:
         raise RuntimeError(f"git {args[0]} failed: {(p.stderr or p.stdout).decode('utf-8', 'replace').strip()[:300]}")
     return p.stdout
@@ -202,7 +205,7 @@ def _review_id(work: str | Path, changes: dict[str, tuple[bytes | None, bytes]])
 
 def _shown(rel: str) -> str:
     """A file name as text: Linux allows names that are not valid UTF-8, which JSON cannot carry."""
-    return rel.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    return visible(rel.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
 
 
 def _diff(rel: str, before: bytes | None, after: bytes) -> str:
@@ -211,7 +214,7 @@ def _diff(rel: str, before: bytes | None, after: bytes) -> str:
     except UnicodeDecodeError:
         return f"{rel}: binary file, {len(after)} bytes\n"
     lines = difflib.unified_diff(old.splitlines(), new.splitlines(), "/dev/null" if before is None else f"a/{rel}", f"b/{rel}", lineterm="")
-    return "\n".join(lines) + "\n"
+    return visible("\n".join(lines)) + "\n"
 
 
 def status(work: str | Path, edited: list[str]) -> dict:
@@ -225,6 +228,8 @@ def status(work: str | Path, edited: list[str]) -> dict:
 def merge(work: str | Path, edited: list[str], review: str) -> list[str]:
     """Write the reviewed changes into the user's folder. Nothing is written unless every file can be."""
     changes, top = _changes(work, edited), repo_of(work)
+    if not (top / ".git").exists():   # never write into (or create) a folder that only has the old name
+        raise ValueError(f"your project is no longer at {top}, so nothing was merged. The task's copy is kept")
     if not review or review != _review_id(work, changes):
         raise ValueError("the task's files are not the ones you reviewed; look at the review again before merging")
     if not changes:

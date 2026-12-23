@@ -6,7 +6,9 @@ so nothing is refused up front: the search gets a time limit, and Stop ends it. 
 starts no other program.
 """
 import multiprocessing
+import os
 import re
+import stat
 import threading
 import time
 
@@ -45,8 +47,13 @@ def _search(files: list[tuple[str, str, str]], glob: str, pattern: str | None, i
         return [shown for shown, _ in names]
     hits: list[str] = []
     for shown, path in names:
-        with open(path, "rb") as f:
-            data = f.read(MAX_FILE_BYTES + 1)
+        try:
+            if not stat.S_ISREG(os.stat(path).st_mode):   # opening a pipe would wait for ever
+                continue
+            with open(path, "rb") as f:
+                data = f.read(MAX_FILE_BYTES + 1)
+        except OSError:   # not readable, locked, or a link to nothing: search the others
+            continue
         if len(data) > MAX_FILE_BYTES or b"\0" in data[:1024]:
             continue
         for n, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):

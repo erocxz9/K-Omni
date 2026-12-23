@@ -48,6 +48,8 @@ export default function Home() {
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamAbort = useRef<AbortController | null>(null);
+  const starting = useRef(false);      // a second Enter while a task is being started must not start another one
+  const wanted = useRef("");           // the task clicked last: a slower answer for an earlier click is dropped
 
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 3500); };
 
@@ -134,6 +136,7 @@ export default function Home() {
     const s = await api.start(text, draft.conversation_id);
     setDraft(null);
     setView("tasks");
+    wanted.current = s.id;
     setCurrent(s);
     setEvents([]);
     follow(s, []);
@@ -205,7 +208,10 @@ export default function Home() {
   }, [events.length]);
 
   async function open(id: string) {
-    const s = await api.session(id);
+    wanted.current = id;
+    let s;
+    try { s = await api.session(id); } catch (e) { flash((e as Error).message); refreshSessions(); return; }
+    if (wanted.current !== id) return;
     setCurrent(s);
     setEvents(s.events);
     if (ACTIVE.has(s.status)) follow(s, s.events);
@@ -213,6 +219,7 @@ export default function Home() {
   }
 
   function newTask() {
+    wanted.current = "";
     streamAbort.current?.abort();
     setCurrent(null);
     setEvents([]);
@@ -220,9 +227,11 @@ export default function Home() {
 
   async function send() {
     const text = task.trim();
-    if (!text) return;
+    if (!text || starting.current) return;
+    starting.current = true;
     try {
       const s = await api.start(text, "", isolated, workflow);
+      wanted.current = s.id;
       setTask("");
       setCurrent(s);
       setEvents([]);
@@ -231,7 +240,12 @@ export default function Home() {
     } catch (e) {
       flash((e as Error).message);
       if (/model|folder/i.test((e as Error).message)) setShowSettings(true);
-    }
+    } finally { starting.current = false; }
+  }
+
+  async function stop() {
+    if (!current) return;
+    try { await api.stop(current.id); } catch (e) { flash((e as Error).message); }
   }
 
   async function answer(a: "yes" | "no" | "always", approvalId: string) {
@@ -249,8 +263,8 @@ export default function Home() {
   }
 
   async function quickSet(patch: Partial<Settings>) {
-    if (!settings) return;
-    try { await saveSettings({ ...settings, ...patch }); } catch (e) { flash((e as Error).message); }
+    // from what is stored now: this window's copy may be older than a change made in another window
+    try { await saveSettings({ ...(await api.getSettings()), ...patch }); } catch (e) { flash((e as Error).message); }
   }
 
   async function openSettings() {
@@ -262,8 +276,8 @@ export default function Home() {
   async function changeFolder() {
     try {
       if (!(await api.capabilities()).folder_picker) { await openSettings(); return; }
-      const folder = await api.pickFolder();
-      if (folder && settings) await saveSettings({ ...settings, workspace: folder });
+      const folder = await api.pickFolder(settings?.workspace);
+      if (folder) await quickSet({ workspace: folder });
     } catch (e) { flash((e as Error).message); }
   }
 
@@ -272,7 +286,7 @@ export default function Home() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || document.querySelector(".overlay")) return;
       const act = { n: view === "chat" ? newChat : newTask, k: () => searchRef.current?.focus(), ",": openSettings }[e.key.toLowerCase()];
-      if (act) { e.preventDefault(); act(); }
+      if (act) { e.preventDefault(); if (!e.repeat) act(); }   // held down: once, not a new chat per repeat
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -372,7 +386,7 @@ export default function Home() {
 
         {view === "chat" ? (
           currentChat ? (
-            <ChatView conversation={currentChat} onChanged={() => refreshConversations(chatSearch)}
+            <ChatView key={currentChat.id} conversation={currentChat} onChanged={() => refreshConversations(chatSearch)}
               onPromote={promote} onError={flash} />
           ) : (
             <div className="scroll">
@@ -436,7 +450,7 @@ export default function Home() {
               rows={2}
               disabled={!!running || backendDown}
               onChange={(e) => setTask(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
             />
             <div className="bar">
               <select className="pill" value={settings?.model ?? ""} disabled={!settings || (settings.provider ?? "ollama") !== "ollama"}
@@ -460,7 +474,7 @@ export default function Home() {
               </label>
               <span className="spacer" />
               {running ? (
-                <button className="send stop" onClick={() => api.stop(current!.id)} title="Stop" aria-label="Stop">■</button>
+                <button className="send stop" onClick={stop} title="Stop" aria-label="Stop">■</button>
               ) : (
                 <button className="send" onClick={send} disabled={!task.trim() || backendDown} title="Send" aria-label="Send">↑</button>
               )}

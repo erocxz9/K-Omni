@@ -82,7 +82,7 @@ export function SettingsDrawer({ settings, models, health, onSave, onClose, onMo
   async function chooseFolder() {
     setError("");
     try {
-      const folder = await api.pickFolder();
+      const folder = await api.pickFolder(draft.workspace);
       if (folder) set("workspace", folder);
     } catch (e) {
       setError((e as Error).message);

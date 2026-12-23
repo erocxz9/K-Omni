@@ -20,7 +20,7 @@
   | Dependency | Notes |
   |---|---|
   | WebView2 (Windows) | Checked at start |
-  | GTK WebKit2 (Linux) | Hint printed if missing |
+  | GTK 3, WebKit2GTK and `python3-gi` of the distribution (Linux) | Checked at start; without them OMNI opens in the browser and prints the hint |
   | Ollama or another model server | Checked in Settings |
   | NVIDIA driver | Optional, only for GPU detection |
 - **Not done:**

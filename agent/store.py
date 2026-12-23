@@ -7,6 +7,7 @@ transactional) and the error is raised, so the old data is never half-converted.
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -166,6 +167,11 @@ UNFINISHED = ("queued", "running", "waiting")
 TERMINAL = tuple(s for s in LIFECYCLE if s not in UNFINISHED)   # the one state list (R1): a terminal status never changes
 
 
+def _text(value: str) -> str:
+    """SQLite stores UTF-8 only; a model's reply or a Linux file name can hold half characters."""
+    return re.sub("[\ud800-\udfff]", "\ufffd", value)
+
+
 class MigrationError(RuntimeError):
     pass
 
@@ -265,7 +271,7 @@ class Store:
         with self._lock:
             seq = self._db.execute("SELECT count(*) FROM task_transitions WHERE session_id=?", (session_id,)).fetchone()[0]
             self._db.execute("INSERT INTO task_transitions VALUES (?,?,?,?,?)",
-                             (session_id, seq, LIFECYCLE.get(status, status), reason[:300], now))
+                             (session_id, seq, LIFECYCLE.get(status, status), _text(reason[:300]), now))
             self._db.execute("UPDATE sessions SET status=?, updated=? WHERE id=?", (status, now, session_id))
             self._db.commit()
 
@@ -277,9 +283,9 @@ class Store:
         """After a restart, tasks that were running are marked interrupted (blocked). They are never resumed or
         replayed automatically; the user decides what to do next."""
         from agent.proclock import task_is_live   # another OMNI process (core, CLI, terminal app) may be running it
-        ids = [r["id"] for r in self._all(f"SELECT id FROM sessions WHERE status IN {UNFINISHED}")
-               if not task_is_live(r["id"])]
-        for sid in ids:
+        folders = {r["id"]: r["workspace"] for r in self._all(f"SELECT id, workspace FROM sessions WHERE status IN {UNFINISHED}")
+                   if not task_is_live(r["id"])}
+        for sid, folder in folders.items():
             events = self.events(sid)
             seq = (max((e["seq"] for e in events), default=-1)) + 1
             finished = {e["data"].get("op_id") for e in events if e["kind"] == "op_finished"}
@@ -291,11 +297,12 @@ class Store:
                                                 "closed. Check the files before running it again."})
                 seq += 1
             msg = "interrupted: OMNI was closed while this task was running. It was not resumed automatically."
-            result = {"status": "interrupted", "summary": msg, "changed_files": [], "uncertain_ops": uncertain}
+            result = {"status": "interrupted", "summary": msg, "changed_files": _files_written(events, folder, sid),
+                      "uncertain_ops": uncertain}
             self.add_event(sid, {"seq": seq, "kind": "end", "message": msg, "time": time.time(), "data": result})
             self._exec("UPDATE sessions SET result_json=? WHERE id=?", (json.dumps(result), sid))
             self.transition(sid, "interrupted", "app restarted")
-        return ids
+        return list(folders)
 
     def session(self, session_id: str) -> dict[str, Any] | None:
         rows = self._all("SELECT * FROM sessions WHERE id=?", (session_id,))
@@ -321,15 +328,17 @@ class Store:
         sql = "SELECT id, title, created, updated, archived FROM conversations WHERE archived=?"
         params: list[Any] = [1 if archived else 0]
         if query:
-            sql += (" AND (title LIKE ? OR id IN (SELECT conversation_id FROM messages WHERE content LIKE ?))")
-            params += [f"%{query}%", f"%{query}%"]
+            sql += (" AND (title LIKE ? ESCAPE '\\' OR id IN (SELECT conversation_id FROM messages WHERE content LIKE ? ESCAPE '\\'))")
+            params += ["%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"] * 2
         return self._all(sql + " ORDER BY updated DESC LIMIT ?", (*params, limit))
 
     def add_message(self, cid: str, role: str, content: str, model: str = "") -> None:
         now = time.time()
         with self._lock:
+            if not self._db.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone():
+                raise KeyError(cid)   # deleted while the model was answering: a deleted chat must leave no text behind
             seq = self._db.execute("SELECT count(*) FROM messages WHERE conversation_id=?", (cid,)).fetchone()[0]
-            self._db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (cid, seq, role, content, model, now))
+            self._db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (cid, seq, role, _text(content), model, now))
             self._db.execute("UPDATE conversations SET updated=? WHERE id=?", (now, cid))
             self._db.commit()
 
@@ -415,7 +424,7 @@ class Store:
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
-            cur = self._db.execute(sql, params)
+            cur = self._db.execute(sql, tuple(_text(p) if isinstance(p, str) else p for p in params))
             self._db.commit()
             return cur
 
@@ -476,6 +485,25 @@ class Store:
         for r in rows:
             r["metrics"] = json.loads(r.pop("metrics_json") or "{}")
         return rows
+
+
+def _files_written(events: list[dict[str, Any]], folder: str, sid: str) -> list[str]:
+    """The files an interrupted task changed, from its journal. A write that was cut off counts if the file's backup was
+    made, or in the task's own copy, where a review compares with the starting commit anyway."""
+    from agent import worktrees
+    from agent.tools import resolve_inside
+    root, out = Path(folder).resolve(), []
+    ended = {e["data"].get("op_id"): e["data"].get("ok") for e in events if e["kind"] == "op_finished"}
+    for d in (e["data"] for e in events if e["kind"] == "op_started" and e["data"].get("tool") in ("edit_file", "write_file")):
+        try:
+            path = resolve_inside(d.get("target", ""), root)
+            rel = path.relative_to(root).as_posix()
+            wrote = ended.get(d.get("op_id"), (root / ".omni" / "backups" / sid / rel).is_file() or worktrees.owns(root))
+            if wrote and path.is_file() and rel not in out:
+                out.append(rel)
+        except (OSError, ValueError):
+            continue
+    return out
 
 
 def _split_sql(sql: str) -> list[str]:

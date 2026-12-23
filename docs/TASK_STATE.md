@@ -1,11 +1,24 @@
 # Task state
 
+## Native window on Linux, real app runs on both systems (2026-12-23, owner request; on `native-desktop`, not pushed)
+- **Linux window (D-054):** the packaged app opens its own GTK/WebKit window; same code as on Windows. Checked on Kali (XFCE, X11): icon, folder dialog, attention flag, close, reopen in place, minimised and maximised, two windows on one core, message after a killed core, fallback without a display. A real task with a local model (`qwen3.5:4b`): own copy, approval, review, merge.
+- **Found by using it:** WebKit on Linux held back the end of a burst of events, so an approval could show 15 s late. The core now sends five quick keep-alives after a burst: 40 of 40 approvals within 0.33 s (before: 2 of 4 stalled; with one keep-alive 2 of 12). Also: window taller than a small screen, buttons offered after a merge, a stream that could close before the last event.
+- **Evidence, same code:** Windows 864 passed/41 skipped, Kali 880 passed/25 skipped. Click-through of the installed app: Windows 25 of 25, Kali 15 of 15, both with a stand-in for Ollama (too little free memory on the Windows machine for a real model).
+- **Open:** once, on Windows, the test process itself crashed (access violation in Python's asyncio, in `test_audit_4_to_9.py`) with little memory free. It did not happen again in 4 runs of that group and 12 of that file (6 on the code before these changes). Cause unknown.
+- **Not tested:** other distributions, Wayland, CI. **R3 left:** AppImage, Tauri trial, code signing.
+
+## Unusual use: 27 faults found and fixed (2026-12-23, owner request; on `native-desktop`, not pushed)
+- **How:** every feature tried the way careless or unlucky use goes: a crash mid-task, files held open, odd file names, double presses, moved folders, two windows. Each fault has a test that failed first (`tests/test_unusual_use.py`); the five in the web UI were found by reading the code and their fixes checked in the running UI, without an automated test.
+- **Most serious:** after a crash or an error a task said it had changed nothing, so its own copy looked safe to discard; an approval showed only the first 15 lines of a new file; text could disguise itself in a review (direction overrides, terminal codes); a second Enter started a second task; a merge into a moved project recreated the old folder; a deleted chat could keep its answer.
+- **CI:** the Windows failure on pull request 15 (`420a9ce`) is one of them: renaming in the instant a task ends. The fix is here, not yet on that branch.
+- **Evidence:** Windows 858 passed/34 skipped, then the affected tests again after two later edits (595 passed); Kali 867 passed/25 skipped with one wrong assertion in a new test, corrected and rerun there (24 passed; the same 24 fail on the old code). UI type check on both. Packages built, installed and updated on both in scratch folders.
+- **Owner decision:** a task with **Own copy** started in a folder inside a repository sees the whole repository. It now says so; limiting it to the chosen folder would be a design change.
+
 ## Native desktop, slice B (2026-12-23, owner: "move with development of the native desktop and UI"; branch `native-desktop`, not pushed)
 - **Native (R3):** per-user install, update and uninstall on Windows (D-053), OMNI's own icon, remembered window, taskbar flash.
 - **UI:** changes view for every task, task search, keyboard shortcuts, light theme, folder switch in the top bar, "review" mark on tasks whose copy is not merged, Settings opens at once, no more text saying that OMNI runs tests.
 - **Tried in the packaged app on Windows:** install, open, move, reopen, maximise, refused uninstall while open, uninstall. UI clicked through with a scripted model in both themes.
 - **Evidence:** Windows 836 passed/32 skipped, UI type check, package built. Not run on Kali or CI yet; the flash was called on a real window but not watched by eye.
-- **R3 left:** native Linux window and AppImage, Tauri trial, code signing.
 
 ## Protection first: isolated tasks back, sandbox built (2026-12-23, owner approved; branch `safe-task-copies`, pull request 15)
 - **On again:** isolated tasks, on separate clones with a reviewed-bytes merge (D-050); in the desktop app too, with a workflow picker (R4 slice A).

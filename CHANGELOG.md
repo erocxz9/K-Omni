@@ -4,6 +4,7 @@
 ### Added
 - **Install on Windows:** unzip and run `Install OMNI.cmd`. OMNI gets a Start menu entry and appears in Windows' list of apps; no administrator rights. Run it again to update. Uninstalling keeps your settings and history.
 - **Desktop app:** OMNI's own icon, a light theme that follows Windows, **View changes** for every finished task, task search, Ctrl+N / Ctrl+K / Ctrl+, shortcuts, and the project folder can be changed from the top bar.
+- **Linux: OMNI opens in its own window** with the same interface as on Windows, using the GTK and WebKit of your system (`python3-gi`, `gir1.2-webkit2-4.1`; already there on Kali). Without them it opens in the browser as before.
 - The window remembers its size and place, and its taskbar button flashes when a task needs you.
 - **Isolated tasks are back, and in the desktop app:** tick **Own copy**, and the task works in its own clone of your last commit. **Review and merge…** shows the whole diff; merging writes exactly that into your folder as uncommitted changes. OMNI no longer makes a merge commit.
 - **Workflows in the desktop app:** choose one under the task box.
@@ -34,6 +35,20 @@
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- **A task that was cut off by a crash or an error lists the files it changed**, so they can be viewed, reviewed and merged. It used to say it changed nothing.
+- **An approval shows the whole new file**, not its first 15 lines, and characters that hide or reorder text are written out in approvals and reviews.
+- The window fits small screens: at its usual height, **Merge** and the task box could be below the edge.
+- After a merge or discard, a task no longer offers View changes and Undo. The folder dialog starts in the current project.
+- A finished task cannot be left showing "working" because its last event was missed.
+- Undo restores the other files when one is in use, and can be repeated for that one. View changes says when a task's copy is gone.
+- Editing keeps each line's ending, and replacing a whole file keeps Windows line endings.
+- A merge is refused when the project folder was moved, instead of creating the old folder again.
+- One unreadable file no longer ends a search, a pipe no longer blocks it, and large skipped folders such as `node_modules` are not walked at the start of a task.
+- File names and model text that are not valid Unicode no longer make a task impossible to open.
+- Desktop app: a second Enter does not start a second task; Enter that confirms a typed character (Japanese, Chinese, Korean input) does not send; an answer stays in its own chat; a held Ctrl+N makes one chat; changing one setting no longer undoes a change made in another window.
+- Stop says so when a task runs in another OMNI window or terminal. A task can be renamed or deleted the moment it ends.
+- A chat deleted while the model answers leaves nothing behind; chat without a model says to choose one; chat search takes `%` and `_` literally.
+- Closing a minimised window keeps its remembered size. Uninstalling on Windows also works when the last message stays open. The Linux installer refuses while OMNI runs and keeps the old version until the new copy is complete.
 - Settings opens at once; with Ollama off it took over four seconds.
 - The app no longer says it runs your project's tests: commands and tests are off in this version.
 - On Linux, a file OMNI edits keeps its permissions (an executable script stays executable) and a new file gets the usual ones; both used to become readable by you only.

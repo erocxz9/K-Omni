@@ -16,7 +16,7 @@ from agent.loop import Agent, AgentResult, ApprovalRequest, tests_ok
 from agent import containment
 from agent.settings import Settings, validate_workspace
 from agent.store import UNFINISHED
-from agent.tools import Toolbox
+from agent.tools import Toolbox, visible
 
 APPROVAL_TIMEOUT_S = 1800
 # D-038: while a task waits for the user's approval it does not need the model, so it lends the model lock to
@@ -56,6 +56,8 @@ class Session:
         with self._cond:
             event = {"seq": len(self.events), "kind": kind, "message": message, "data": data, "time": time.time()}
             self.events.append(event)
+            if kind == "end":   # over and its last event in one step: a stream closes as soon as the task is over
+                self.status = data.get("status", self.status)
             self._cond.notify_all()
         if self.on_event:
             try:
@@ -120,7 +122,10 @@ class SessionManager:
         self.sessions[s.id] = s
         self._save(s, "running", "started")
         if isolated:
-            s.push("info", "this task works in its own copy of your last commit; uncommitted changes in your folder are not in it")
+            whole = worktrees.repo_of(root)
+            s.push("info", "this task works in its own copy of your last commit; uncommitted changes in your folder are not in it"
+                   + ("" if whole == Path(settings.workspace).resolve() else f". The copy holds the whole repository {whole}, "
+                      "not only the folder you chose"))
 
         def run() -> None:
             try:
@@ -248,7 +253,6 @@ class SessionManager:
                 self._free_folder(s)
 
     def _end_stopped(self, s: Session, summary: str) -> None:
-        s.status = "stopped"
         s.result = {"status": "stopped", "summary": summary, "changed_files": []}
         s.push("end", summary, **s.result)
         self._persist(s)
@@ -308,17 +312,15 @@ class SessionManager:
                            stage_status=result.status)
                 if result.status not in ("done", "needs_review"):
                     break   # a failed, stopped or out-of-budget stage ends the workflow there
-            s.status = result.status
             s.result = {"status": result.status, "summary": result.summary, **total}
             if wf:
                 s.result["workflow"] = {"id": wf["id"], "version": wf["version"], "stages": done}
         except (_Stopped, LLMCancelled):
-            s.status = "stopped"
             s.result = {"status": "stopped", "summary": "stopped by user",
                         "changed_files": list(s.toolbox.changed) if s.toolbox else []}
         except Exception as exc:  # surface any failure to the UI instead of a dead thread
-            s.status = "error"
-            s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}", "changed_files": []}
+            s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}",
+                        "changed_files": list(s.toolbox.changed) if s.toolbox else []}
         s.push("end", s.result["summary"], **s.result)
         self._persist(s)
 
@@ -487,8 +489,11 @@ class SessionManager:
         s = self.get(sid)
         if s.status in UNFINISHED:
             raise ValueError("stop the task first")
-        if task_is_live(sid):   # its thread (here or in another OMNI process) is still writing its last events
-            raise ValueError("the task is still finishing; try again in a moment")
+        end = time.monotonic() + 2
+        while task_is_live(sid):   # its thread (here or in another OMNI process) is still writing its last events
+            if time.monotonic() > end:
+                raise ValueError("the task is still finishing; try again in a moment")
+            time.sleep(0.02)
         return s
 
     def rename_task(self, sid: str, title: str) -> str:
@@ -542,6 +547,12 @@ class SessionManager:
 
     def stop(self, sid: str) -> None:
         s = self.get(sid)
+        if s.stored and sid not in self.sessions and s.status in UNFINISHED:
+            from agent.proclock import task_is_live
+            if task_is_live(sid):
+                raise ValueError("this task runs in another OMNI window or terminal; stop it there")
+            self.store.interrupt_unfinished()   # the program that ran it is gone
+            return
         s._stop = True
         s.cancel_event.set()
         if s.status == "waiting":
@@ -553,6 +564,8 @@ class SessionManager:
         import difflib
         s = self.get(sid)
         root = Path(s.workspace).resolve()
+        if not root.is_dir():
+            raise ValueError("the task's files are no longer there: its own copy was merged or discarded, or the folder was moved")
         backups = (root / ".omni" / "backups" / s.id).resolve()
         changed = list((s.result or {}).get("changed_files") or (s.toolbox.changed if s.toolbox else []))
         out = []
@@ -564,7 +577,7 @@ class SessionManager:
             old = before.read_text(encoding="utf-8", errors="replace") if before.is_file() else ""
             new = now.read_text(encoding="utf-8", errors="replace") if now.is_file() else ""
             diff = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{rel}", f"b/{rel}"))
-            out.append({"path": rel, "diff": diff or "(same as before the task now)"})
+            out.append({"path": rel, "diff": visible(diff) or "(same as before the task now)"})
         return out
 
     def _worktree(self, sid: str, change: bool = True) -> Session:
@@ -633,7 +646,7 @@ class SessionManager:
         skipped = s.toolbox.undo_skipped if s.toolbox else []
         s.push("info", f"undid changes to {len(restored)} file(s)", restored=restored)
         if skipped:
-            s.push("warn", f"kept {len(skipped)} file(s) that changed after the task: {', '.join(skipped)}",
+            s.push("warn", f"kept {len(skipped)} file(s) that changed after the task or are in use: {', '.join(skipped)}",
                    skipped=skipped)
         return restored
 

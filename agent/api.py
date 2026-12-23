@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -58,7 +59,14 @@ def require_local_client(request: Request) -> None:
         raise HTTPException(403, "missing X-OMNI-Request header")
 
 
-router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)])
+class AsciiJSON(JSONResponse):
+    """File names and model replies can hold half characters, which UTF-8 cannot carry but JSON escapes can."""
+    def render(self, content: Any) -> bytes:
+        return json.dumps(content, allow_nan=False, separators=(",", ":")).encode("ascii")
+
+
+router = APIRouter(prefix="/api/agent", tags=["agent"], dependencies=[Depends(require_local_client)],
+                   default_response_class=AsciiJSON)
 
 
 class SettingsIn(BaseModel):
@@ -425,6 +433,8 @@ def send_message(cid: str, body: MessageIn) -> dict[str, Any]:
         return _chat().send(cid, body.text, settings_store.load())
     except ChatBusy as exc:
         raise HTTPException(409, str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(404, "this chat was deleted") from exc
     except (LLMError, ValueError) as exc:
         raise _bad(exc) from exc
 
@@ -532,7 +542,7 @@ def start_session(body: TaskIn, request: Request) -> dict[str, Any]:
                              workflow=body.workflow, owner=_window(request)).summary()
     except KeyError as exc:
         raise HTTPException(404, "no such conversation") from exc
-    except (ValueError, RuntimeError) as exc:   # RuntimeError: git could not make the task's own copy
+    except (ValueError, RuntimeError, OSError) as exc:   # git or the disk could not make the task's own copy
         raise _bad(exc) from exc
 
 
@@ -562,6 +572,8 @@ def task_changes(sid: str) -> dict[str, Any]:
     _session(sid)
     try:
         return {"files": manager.review(sid)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except OSError as exc:
         raise HTTPException(409, f"the files could not be read: {exc}") from exc
 
@@ -595,7 +607,8 @@ def _session(sid: str):
 def get_session(sid: str) -> dict[str, Any]:
     s = _session(sid)
     from agent import worktrees
-    return {**s.summary(), "events": s.events, "kept_copy": bool(s.workspace) and worktrees.owns(s.workspace)}
+    return {**s.summary(), "events": s.events, "kept_copy": bool(s.workspace) and worktrees.owns(s.workspace),
+            "folder_gone": not Path(s.workspace).is_dir()}
 
 
 @router.get("/sessions/{sid}/events")
@@ -609,9 +622,12 @@ async def session_events(sid: str, after: int = 0, format: str = "raw") -> Strea
     adapter = Adapter(sid, last=max(after, 0) - 1)
 
     async def stream():
-        seq = max(after, 0)
+        seq, nudges = max(after, 0), 0
         while True:
-            batch = await asyncio.to_thread(s.wait_events, seq, 15.0)
+            batch = await asyncio.to_thread(s.wait_events, seq, 0.2 if nudges else 15.0)
+            # WebKit on Linux keeps the end of a burst until more data arrives, sometimes more than once: a few quick
+            # keep-alives push it through (measured: without them an approval could show 15 s late)
+            nudges = 5 if batch else max(nudges - 1, 0)
             out = [e.to_dict() for e in adapter.feed(batch)] if format == "envelope" else batch
             for ev in out:
                 yield f"data: {json.dumps(ev, default=str)}\n\n"
@@ -652,7 +668,10 @@ def take_over(sid: str, request: Request) -> dict[str, Any]:
 @router.post("/sessions/{sid}/stop")
 def stop(sid: str) -> dict[str, Any]:
     _session(sid)
-    manager.stop(sid)
+    try:
+        manager.stop(sid)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 

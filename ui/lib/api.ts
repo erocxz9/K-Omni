@@ -106,6 +106,7 @@ export interface SessionSummary {
   status: "queued" | "running" | "waiting" | "done" | "error" | "max_steps" | "stopped" | "interrupted" | "time_limit" | "needs_review";
   result: { status: string; summary: string; changed_files: string[] } | null;
   created: number;
+  folder_gone?: boolean;       // merged, discarded or moved: there is nothing to compare or undo any more
   kept_copy?: boolean;         // an isolated task whose own copy is still there: review, merge or discard it
   access?: TaskAccess | null;  // captured when the task started (OMNI-CHAT-005); null for tasks from history
 }
@@ -249,9 +250,9 @@ export const api = {
   restoreBackup: () => call<{ restored: boolean; previous_file_kept_as: string }>("recovery/restore-backup", { method: "POST" }),
   capabilities: async () =>
     (await nativeApi()) ? { folder_picker: true } : call<{ folder_picker: boolean }>("capabilities"),
-  pickFolder: async () => {
+  pickFolder: async (start = "") => {
     const native = await nativeApi();
-    if (native) return (await native.pick_folder("")) ?? null;
+    if (native) return (await native.pick_folder(start)) ?? null;
     return call<{ folder: string | null }>("pick-folder", { method: "POST" }).then((r) => r.folder);
   },
 };

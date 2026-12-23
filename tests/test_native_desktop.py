@@ -49,6 +49,17 @@ def test_a_damaged_file_gives_the_default_window(text):
     assert saved(text) == DEFAULT
 
 
+@pytest.mark.parametrize("text", ["{}", json.dumps({"width": 1280, "height": 840, "x": 0, "y": 0})])
+def test_the_window_fits_a_small_screen(monkeypatch, text):
+    """At 840 high on a 768 screen, Merge and the task box were below the edge (seen on Kali, 2026-12-23)."""
+    if sys.platform == "win32":
+        import ctypes
+        monkeypatch.setattr(ctypes.windll.user32, "GetDpiForSystem", lambda: 96)
+    monkeypatch.setitem(globals(), "SCREENS", [SimpleNamespace(x=0, y=0, width=1366, height=768)])
+    got = saved(text)
+    assert got["width"] == 1280 and got["height"] == 678
+
+
 @pytest.mark.parametrize("w, h", [(10, 10), (99999, 700), (-5, 700)])
 def test_an_unusable_size_is_ignored(w, h):
     got = saved(json.dumps({"width": w, "height": h, "x": 0, "y": 0}))

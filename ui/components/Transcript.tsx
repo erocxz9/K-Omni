@@ -149,7 +149,7 @@ export function Transcript({ session, events, onAnswer, onUndo, onRerun, onAsk, 
                 {files.length > 0 && <span>· changed {files.map((f) => <code key={f}>{f}</code>)}</span>}
                 <span className="spacer" />
                 {onReview ? <button className="btn primary" onClick={onReview}>Review and merge…</button>
-                  : files.length > 0 && (<>
+                  : files.length > 0 && !session.folder_gone && (<>
                     <button className="btn" onClick={onChanges}>View changes</button>
                     <button className="btn" onClick={onUndo}>Undo changes</button>
                   </>)}
