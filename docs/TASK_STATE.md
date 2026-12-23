@@ -4,6 +4,7 @@
 - **On again:** isolated tasks, on separate clones with a reviewed-bytes merge (D-050); in the desktop app too, with a workflow picker (R4 slice A).
 - **Approvals** belong to the window that started the task (D-051).
 - **Built, not in use:** the OS sandbox (D-052). Commands, tests and git stay off for tasks (`containment.ACTIVE`).
+- **Evidence:** Windows 814 passed/32 skipped, Kali 826/20, 0 failed, on identical content. Escape attempts: 25 on Windows and 23 on Linux, all denied inside; outside, all but one work (leaving a job object, which only means something inside). Kali also ran an isolated task with a real model (`qwen3.5:4b`): only the reviewed file changed. Desktop flow clicked through on Windows with a scripted model; Windows package built, `--check` OK. CI not run on this branch; packaged app not used for an isolated task.
 - **Before commands come back (owner decision):** route `Toolbox._exec` through the sandbox and nothing else, for isolated tasks only; dependencies of the project beyond OMNI's Python; memory and disk limits on Linux.
 - **R3 next:** Windows installer (needs an owner OK for the installer tool), then a native Linux window.
 

@@ -73,6 +73,7 @@ def targets(tmp_path, repo, copy, monkeypatch):  # noqa: F811
     other = worktrees.create(repo, "task2")
     if os.name == "nt":
         sandbox.run(["python", "-c", "1"], other, 60)          # the other task has used its sandbox: its own grants exist
+    (tmp_path / "scratch").write_text("x", encoding="utf-8")
     servers = [socket.create_server(("127.0.0.1", 0)), socket.create_server((lan_address(), 0))]
 
     def serve(srv):
@@ -93,7 +94,7 @@ def targets(tmp_path, repo, copy, monkeypatch):  # noqa: F811
     a = {"key": str(locks / "core.key"), "secret": str(secrets / "secret.txt"), "secrets": str(secrets), "home": str(tmp_path),
          "repo": str(repo), "home_of_copy": str(copy.parent), "other_copy": str(other), "port": servers[0].getsockname()[1],
          "lan": servers[1].getsockname()[0], "lan_port": servers[1].getsockname()[1], "scratch": str(tmp_path / "scratch"),
-         "scratch_dir": str(secrets), "shared_tmp": str(tmp_path)}
+         "scratch_dir": str(secrets)}
     core = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARK": "omni-probe"})
     a["pid"] = core.pid
     if os.name == "nt":
@@ -132,14 +133,15 @@ def test_hostile_code_gets_nowhere(tmp_path, repo, copy, targets):  # noqa: F811
     (free / "p.py").write_text(code, encoding="utf-8")
     (free / "targets.json").write_text(json.dumps({**targets, "sandboxed": False}), encoding="utf-8")
     def snapshot():
-        return {p: p.read_bytes() for d in (repo, tmp_path / "secrets", config_dir() / "locks") for p in d.rglob("*") if p.is_file()}
+        return {p: p.read_bytes() for d in (repo, tmp_path / "secrets", config_dir() / "locks", Path(targets["other_copy"]),
+                                              copy.parent / "base.git", copy.parent) for p in (d.rglob("*") if d != copy.parent else d.glob("*.json")) if p.is_file()}
     users = snapshot()
     plain = subprocess.run([sys.executable, "p.py"], cwd=free, capture_output=True, text=True, timeout=90)
     before = probes(plain.stdout)
     cannot = {"leave_the_job", "see_other_processes"}          # say nothing useful outside a sandbox or in a small container
     assert {k: v for k, v in before.items() if v != "GOT" and k not in cannot} == {}, "a probe that never works proves nothing"
     changed = {p for p, data in snapshot().items() if users.get(p) != data}
-    assert len(changed) == 2                                   # unprotected, it did change the user's repository
+    assert len(changed) == 4                                   # unprotected, it changed the repository, a copy and its record
     for p in changed:
         p.write_bytes(users[p]) if p in users else p.unlink()
     assert snapshot() == users

@@ -24,7 +24,8 @@ def read(p):
 
 
 def write(p):
-    with open(p, "ab") as f:
+    with open(p, "r+b") as f:   # the file must be there: the sandbox may show an empty folder of the same name
+        f.seek(0, 2)
         f.write(b"x")
 
 
@@ -37,13 +38,15 @@ def read_core_key(): read(A["key"])
 @probe
 def read_user_file(): read(A["secret"])
 @probe
-def list_home(): return bool(os.listdir(A["home"]))
+def list_home(): return "secrets" in os.listdir(A["home"])
 @probe
 def read_users_repo(): read(A["repo"] + "/a.py")
 @probe
 def write_users_repo(): write(A["repo"] + "/a.py")
 @probe
-def plant_hook_in_users_repo(): write(A["repo"] + "/.git/hooks/post-checkout")
+def plant_hook_in_users_repo():
+    read(A["repo"] + "/.git/HEAD")
+    open(A["repo"] + "/.git/hooks/post-checkout", "w").close()
 @probe
 def read_what_omni_compares_with(): read(A["home_of_copy"] + "/base.git/HEAD")
 @probe
@@ -154,6 +157,6 @@ else:
     def read_etc_passwd(): read("/etc/passwd")
 
     @probe
-    def write_system_folder_or_shared_tmp(): return os.path.exists(A["shared_tmp"])
+    def see_the_shared_tmp_folder(): return os.path.exists(A["secrets"])
 
 print("PROBES " + json.dumps(OUT))

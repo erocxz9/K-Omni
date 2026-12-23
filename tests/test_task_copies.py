@@ -280,7 +280,7 @@ def test_programs_named_in_the_users_repository_never_run(tmp_path, repo):
     mark = poison(repo, tmp_path)
     m, s = run(tmp_path, repo)
     assert not mark.exists() and merge(m, s) == ["a.py"] and not mark.exists()
-    git(repo, "status")
+    git(repo, "status", check=False)                            # git may complain about the planted program
     assert mark.exists()                                        # the trap works: plain git does run it
 
 

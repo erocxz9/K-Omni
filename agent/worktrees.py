@@ -200,6 +200,11 @@ def _review_id(work: str | Path, changes: dict[str, tuple[bytes | None, bytes]])
     return h.hexdigest()
 
 
+def _shown(rel: str) -> str:
+    """A file name as text: Linux allows names that are not valid UTF-8, which JSON cannot carry."""
+    return rel.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
 def _diff(rel: str, before: bytes | None, after: bytes) -> str:
     try:
         old, new = ("" if before is None else _lf(before).decode("utf-8")), _lf(after).decode("utf-8")
@@ -212,9 +217,9 @@ def _diff(rel: str, before: bytes | None, after: bytes) -> str:
 def status(work: str | Path, edited: list[str]) -> dict:
     """What the task changed, for the user to review. `review` stands for exactly these bytes: merge() wants it back."""
     changes, info = _changes(work, edited), _info(work)
-    return {"path": str(work), "repo": info["repo"], "commit": info["commit"], "files": list(changes),
-            "flagged": [f for f in changes if CONTROL.search(f)],
-            "diff": "".join(_diff(rel, *c) for rel, c in changes.items()), "review": _review_id(work, changes)}
+    return {"path": str(work), "repo": info["repo"], "commit": info["commit"], "files": [_shown(f) for f in changes],
+            "flagged": [_shown(f) for f in changes if CONTROL.search(f)],
+            "diff": "".join(_diff(_shown(rel), *c) for rel, c in changes.items()), "review": _review_id(work, changes)}
 
 
 def merge(work: str | Path, edited: list[str], review: str) -> list[str]:
@@ -242,7 +247,7 @@ def merge(work: str | Path, edited: list[str], review: str) -> list[str]:
         plan.append((path, now, after))
     if blocked:
         raise ValueError("these files in your folder are not as they were in the commit the task started from, so nothing was merged: "
-                         + ", ".join(blocked) + ". The task's copy is kept.")
+                         + ", ".join(map(_shown, blocked)) + ". The task's copy is kept.")
     new_folders = {d for path, _, _ in plan for d in path.parents if not d.exists()}
     done = []
     try:
@@ -262,7 +267,7 @@ def merge(work: str | Path, edited: list[str], review: str) -> list[str]:
                 folder.rmdir()
         raise
     _remove(_home(work))
-    return list(changes)
+    return [_shown(f) for f in changes]
 
 
 def discard(work: str | Path) -> None:
