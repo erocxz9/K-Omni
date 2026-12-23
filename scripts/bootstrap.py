@@ -1,7 +1,8 @@
-"""Set up OMNI in user space: Python env (via uv), UI dependencies and UI build.
+"""Set up OMNI in user space: the Python environment (via uv), which includes the native window.
 
 Never runs privileged commands and never installs system software; it tells you what is missing.
-Usage: python scripts/bootstrap.py [--skip-ui]
+Usage: python scripts/bootstrap.py [--web]
+`--web` also builds the earlier web page (scripts/start.py --web), which needs Node.js.
 """
 import os
 import sys
@@ -15,15 +16,17 @@ def main(argv: list[str]) -> int:
     if not uv:
         say("ERR", "uv is required: https://docs.astral.sh/uv/getting-started/installation/")
         return 1
-    if run([uv, "sync", "--frozen", "--python", PYTHON_VERSION], cwd=ROOT) != 0:
+    web = "--web" in argv
+    if run([uv, "sync", "--frozen", "--python", PYTHON_VERSION, *(["--extra", "web"] if web else [])], cwd=ROOT) != 0:
         say("ERR", "Python dependency install failed")
         return 1
     say("OK", "Python environment ready")
-    if "--skip-ui" in argv:
+    if not web:
+        say("OK", "Next: python scripts/doctor.py, then start OMNI with scripts/start")
         return 0
     npm = which("npm")
     if not npm:
-        say("ERR", "Node.js 20+ (with npm) is required for the UI: https://nodejs.org")
+        say("ERR", "Node.js 20+ (with npm) is required for the web page: https://nodejs.org")
         return 1
     env = child_env()
     lock = UI_DIR / "package-lock.json"

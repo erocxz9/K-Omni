@@ -8,7 +8,7 @@
 - **Provider:** model source picker. Remote providers are locked until "Allow remote models" is on, and Settings shows whether the key variable is set.
 - **Hardware:** GPU name and VRAM (NVIDIA), with a recommended context for the chosen model.
 
-## Current: first-run wizard (v0.6, branch `v0.6-first-run-wizard`)
+## Current: first-run wizard (v0.6; native since D-055, `agent/qt_app/dialogs.py`)
 - **When it shows:** on start, if `setup_done` is false and no model and folder are set yet (`GET /api/agent/setup` → `needed`). Users who already set a model and folder never see it.
 - **Steps:**
   1. Welcome

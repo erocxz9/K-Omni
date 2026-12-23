@@ -43,8 +43,29 @@ def test_start_review_and_merge(desk):
     assert (repo / "a.py").read_bytes() == b"x = 1\n"
     assert c.post(f"{A}/sessions/{sid}/worktree/merge", json={"review": st["review"]}).json() == {"merged": ["a.py"]}
     assert (repo / "a.py").read_bytes() == b"x = 2\n" and c.get(f"{A}/sessions/{sid}").json()["kept_copy"] is False
-    undo = c.post(f"{A}/sessions/{sid}/undo")                  # its copy is gone: undo must not bring the folder back
-    assert undo.status_code == 400 and not list((m.store.path.parent).glob("**/work"))
+    assert c.get(f"{A}/sessions/{sid}").json()["can_undo"] is True
+    assert c.post(f"{A}/sessions/{sid}/undo").json() == {"restored": ["a.py"]} and (repo / "a.py").read_bytes() == b"x = 1\n"
+    assert not list((m.store.path.parent).glob("**/work"))      # its copy is gone: undo does not bring that back
+
+
+def test_every_task_that_may_write_gets_its_own_copy_whatever_the_client_says(desk):
+    m, c, start, repo = desk  # noqa: F811
+    for mode, body in (("auto", {}), ("auto", {"isolated": False}), ("ask", {"isolated": False})):
+        save(Settings(model="m", workspace=str(repo), mode=mode))
+        sid = c.post(f"{A}/sessions", json={"task": "change x", **body}).json()["id"]
+        assert m.get(sid).workspace != str(repo) and (repo / "a.py").read_bytes() == b"x = 1\n"
+        c.post(f"{A}/sessions/{sid}/stop")
+    save(Settings(model="m", workspace=str(repo), mode="readonly"))
+    _, sid = start(isolated=True)
+    assert m.get(sid).workspace == str(repo) and (repo / "a.py").read_bytes() == b"x = 1\n"
+
+
+def test_merging_some_files_over_the_api(desk):
+    m, c, start, repo = desk  # noqa: F811
+    _, sid = start()
+    review = c.get(f"{A}/sessions/{sid}/worktree").json()["review"]
+    assert c.post(f"{A}/sessions/{sid}/worktree/merge", json={"review": review, "files": []}).status_code == 409
+    assert c.post(f"{A}/sessions/{sid}/worktree/merge", json={"review": review, "files": [0]}).json() == {"merged": ["a.py"]}
 
 
 def test_discard(desk):
@@ -57,7 +78,9 @@ def test_discard(desk):
 
 def test_refusals_carry_the_cores_reason(desk):
     m, c, start, repo = desk  # noqa: F811
+    save(Settings(model="m", workspace=str(repo), mode="readonly"))
     _, plain = start()
+    save(Settings(model="m", workspace=str(repo), mode="auto"))
     assert "no copy" in c.get(f"{A}/sessions/{plain}/worktree").json()["detail"]
     assert c.get(f"{A}/sessions/nope/worktree").status_code == 404
     (repo / "a.py").write_bytes(b"x = 1\n")
@@ -88,9 +111,11 @@ def test_the_terminal_app_sees_the_same_review(desk):
     assert tui.worktree("status") == c.get(f"{A}/sessions/{sid}/worktree").json()
 
 
-def test_isolated_needs_a_repository_and_says_so(desk, tmp_path):
+def test_a_folder_without_git_is_copied_too(desk, tmp_path):
     m, c, start, repo = desk  # noqa: F811
-    (tmp_path / "plain").mkdir()
-    save(Settings(model="m", workspace=str(tmp_path / "plain"), mode="auto"))
-    r, _ = start(isolated=True)
-    assert r.status_code == 400 and "git repository" in r.json()["detail"]
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "a.py").write_bytes(b"x = 1\n")
+    save(Settings(model="m", workspace=str(plain), mode="auto"))
+    _, sid = start()
+    assert c.get(f"{A}/sessions/{sid}/worktree").json()["files"] == ["a.py"] and (plain / "a.py").read_bytes() == b"x = 1\n"

@@ -4,7 +4,8 @@
 
 ## Current
 - **pytest:** 138 passed, 1 skipped (2026-12-05), offline, with fakes for models and Docker. Runs in CI on Ubuntu and Windows.
-- **UI:** `npm run build` (type check) in CI.
+- **Native window:** `tests/test_qt_app.py` drives real Qt widgets without a display against a real core over its real API; only the model is scripted. The packaged app is also driven from outside through UI Automation (Windows) and AT-SPI (Linux) before a release.
+- **Earlier web page:** `npm run build` (type check) in CI.
 - **Benchmark:** a scripted fake model in CI (harness check). Real-model runs by hand (qwen3:4b, four runs recorded).
 - **Packaging:** exe/tar.gz built and `--check` self-test in CI; the downloaded release is checked by hand.
 - **In-app:** native-window check by hand for v0.4.0.

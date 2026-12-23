@@ -10,7 +10,7 @@ import sys
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _common import ROOT, UI_DIR, is_wsl, say, which  # noqa: E402
+from _common import ROOT, is_wsl, say, which  # noqa: E402
 
 
 def version_of(exe: str, *args: str) -> str:
@@ -70,8 +70,7 @@ def main() -> int:
         say("ERR", "Python 3.11+ is required")
         ok = False
     for tool, required, hint in (("uv", True, "https://docs.astral.sh/uv/ (installs Python 3.12 and dependencies)"),
-                                 ("node", True, "Node.js 20+ from https://nodejs.org (needed for the UI)"),
-                                 ("npm", True, "comes with Node.js"),
+                                 ("node", False, "Node.js 20+ from https://nodejs.org (only for the earlier web page, scripts/start.py --web)"),
                                  ("git", False, "Git for Windows / your distro's git (needed for git tools and undo history)"),
                                  ("ollama", False, "https://ollama.com/download (the API check below is what matters)")):
         exe = which(tool)
@@ -83,9 +82,9 @@ def main() -> int:
     ok = check_ollama() and ok
     venv = ROOT / ".venv"
     say("OK" if venv.exists() else "WARN", "Python environment " + ("present" if venv.exists() else "missing: run scripts/bootstrap"))
-    built = (UI_DIR / ".next" / "BUILD_ID").exists()
-    deps = (UI_DIR / "node_modules").exists()
-    say("OK" if built else "WARN", "UI " + ("built" if built else ("not built: run scripts/bootstrap" if deps else "dependencies missing: run scripts/bootstrap")))
+    import importlib.util
+    qt = importlib.util.find_spec("PySide6") is not None
+    say("OK" if qt else "WARN", "window (Qt) " + ("present" if qt else "missing: run scripts/bootstrap"))
     say("OK" if ok else "ERR", "ready" if ok else "fix the [ERR] items above")
     return 0 if ok else 1
 

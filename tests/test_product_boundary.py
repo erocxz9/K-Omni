@@ -40,10 +40,11 @@ def test_declared_packages_are_exactly_the_ones_the_product_imports():
     dev = names(project["dependency-groups"]["dev"])
     third = set().union(*(imports(p) for p in PRODUCT)) - set(sys.stdlib_module_names) - \
         {"agent", "benchmarks", "_common", "__future__", ""}
-    package_of = {"webview": "pywebview", "markdown_it": "textual", "rich": "textual"}   # textual brings these two
+    package_of = {"webview": "pywebview", "markdown_it": "textual", "rich": "textual",   # textual brings these two
+                  "PySide6": "pyside6-essentials", "shiboken6": "pyside6-essentials"}
     used = {package_of.get(m, m) for m in third}
-    assert used - {"anthropic", "gi"} == runtime | extras["tui"]     # anthropic, gi: installed by the user if wanted
-    assert set(extras) == {"tui"} and "pytest" in dev and not dev & runtime
+    assert used - {"anthropic", "gi"} == runtime | extras["tui"] | extras["web"]     # anthropic, gi: installed by the user if wanted
+    assert set(extras) == {"tui", "web"} and "pytest" in dev and not dev & runtime
 
 
 def test_release_workflow_is_pinned_and_least_privilege():
@@ -55,7 +56,8 @@ def test_release_workflow_is_pinned_and_least_privilege():
     assert text.count("persist-credentials: false") == text.count("actions/checkout@")
     release = text[text.index("\n  release:"):]
     assert "startsWith(github.ref, 'refs/tags/v')" in release and "--verify-tag" in release
-    for asset in ("omni-windows-x64.zip", "omni-linux-x64.tar.gz", "artifacts/omni-Windows/*.zip", "artifacts/omni-Linux/*.tar.gz"):
+    for asset in ("omni-windows-x64-setup.exe", "omni-windows-x64.zip", "omni-linux-x64.AppImage", "omni-linux-x64.tar.gz",
+                  "artifacts/omni-Windows/*", "artifacts/omni-Linux/*"):
         assert asset in release
     package = text[text.index("\n  package:"):text.index("\n  release:")]
     assert "enable-cache: false" in package and "cache: npm" not in package   # a poisoned cache must not reach users

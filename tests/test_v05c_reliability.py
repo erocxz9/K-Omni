@@ -212,9 +212,10 @@ def test_stale_or_missing_approval_id_is_rejected_and_action_not_run(env) -> Non
     assert client.post(url, json={"answer": "yes", "approval_id": good}).status_code == 200
     wait_status(manager, sid, {"done", "waiting"})
     end = time.time() + 5
-    while time.time() < end and (project / "app.py").read_text(encoding="utf-8") != "x = 2\n":
+    edited = Path(manager.get(sid).workspace) / "app.py"   # its own copy (D-056)
+    while time.time() < end and edited.read_text(encoding="utf-8") != "x = 2\n":
         time.sleep(0.05)
-    assert (project / "app.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert edited.read_text(encoding="utf-8") == "x = 2\n" and (project / "app.py").read_text(encoding="utf-8") == "x = 1\n"
     client.post(f"/api/agent/sessions/{sid}/stop")
 
 

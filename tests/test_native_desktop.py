@@ -165,6 +165,17 @@ def test_the_source_run_does_not_install(capsys):
 
 
 # ---------------------------------------------------------------- package
+def test_the_packaged_app_has_no_web_page_to_fall_back_to(monkeypatch, tmp_path, capsys):
+    """The build leaves ui/out and pywebview out; asked for the web page all the same, the app refuses and opens nothing."""
+    build = (ROOT / "scripts" / "build_app.py").read_text(encoding="utf-8")
+    assert "ui/out" not in build and '"--exclude-module", "webview"' in build
+    monkeypatch.setattr(omni_desktop, "bundle_root", lambda: tmp_path)
+    monkeypatch.setattr(omni_desktop.webbrowser, "open", lambda *a: pytest.fail("opened a browser"))
+    monkeypatch.setattr(omni_desktop, "core_url", lambda *a: pytest.fail("started a core"))
+    for option in ("--web", "--no-window"):
+        assert omni_desktop.main([option]) == 1 and "UI files missing" in capsys.readouterr().err
+
+
 def test_the_package_has_omnis_own_icon_and_an_installer():
     build = (ROOT / "scripts" / "build_app.py").read_text(encoding="utf-8")
     assert '"--icon", "ui/app/favicon.ico"' in build and "Install OMNI.cmd" in build and "Icon=$DEST" in build

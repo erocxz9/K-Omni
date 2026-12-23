@@ -2,6 +2,7 @@
 signed-in client cannot, even with the right approval id; it can take over only after that window is gone, and that is
 audited."""
 import time
+from pathlib import Path
 
 import pytest
 from tests.conftest import AUTH
@@ -46,7 +47,7 @@ def world(tmp_path, monkeypatch):
     end = time.time() + 20
     while not m.get(sid).pending_approval and time.time() < end:
         time.sleep(0.02)
-    yield m, m.get(sid), mine, window, tmp_path / "p" / "a.txt"
+    yield m, m.get(sid), mine, window, Path(m.get(sid).workspace) / "a.txt"   # in the task's own copy (D-056)
     m.stop(sid)
 
 
@@ -70,6 +71,13 @@ def test_another_window_with_the_right_id_cannot_answer(world, answer):
     assert any(e["kind"] == "approval_refused" and e["decision"] == "deny" for e in m.store.audit_entries(s.id))
     assert approve(mine, s).status_code == 200                  # and the refused try did not use the id up
     assert finished(s) == "done" and target.exists()
+
+
+def test_a_session_that_ran_out_cannot_answer(world):
+    m, s, mine, window, target = world
+    session_auth.sessions._sessions.clear()
+    assert approve(mine, s).status_code == 401 and s.status == "waiting" and not target.exists()
+    assert approve(window(), s).status_code == 403           # nor can the next one, without taking over first
 
 
 def test_a_client_inside_the_core_process_is_not_the_window_either(world):

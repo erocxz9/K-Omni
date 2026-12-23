@@ -137,9 +137,10 @@ def test_missing_git_gives_a_clear_error_for_isolated_tasks(tmp_path, monkeypatc
         raise FileNotFoundError("git")
     worktrees.git_version.cache_clear()
     monkeypatch.setattr(worktrees, "_git", no_git)
+    (tmp_path / "p" / ".git").mkdir(parents=True)
     try:
         with pytest.raises(ValueError, match="need git"):
-            worktrees.create(tmp_path, "t1")
+            worktrees.create(tmp_path / "p", "t1")
     finally:
         worktrees.git_version.cache_clear()
 

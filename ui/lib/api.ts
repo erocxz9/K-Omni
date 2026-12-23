@@ -203,8 +203,8 @@ export const api = {
   saveSettings: (s: Settings) => call<Settings>("settings", { method: "PUT", body: JSON.stringify(s) }),
   sessions: (archived = false) => call<{ sessions: SessionSummary[] }>(`sessions?archived=${archived}`).then((r) => r.sessions),
   session: (id: string) => call<SessionSummary & { events: AgentEvent[] }>(`sessions/${id}`),
-  start: (task: string, conversationId = "", isolated = false, workflow = "") =>
-    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId, isolated, workflow }) }),
+  start: (task: string, conversationId = "", workflow = "") =>
+    call<SessionSummary>("sessions", { method: "POST", body: JSON.stringify({ task, conversation_id: conversationId, workflow }) }),
   workflows: () => call<{ workflows: Workflow[] }>("workflows").then((r) => r.workflows),
   changes: (id: string) => call<{ files: { path: string; diff: string }[] }>(`sessions/${id}/changes`).then((r) => r.files),
   worktree: (id: string) => call<WorktreeReview>(`sessions/${id}/worktree`),

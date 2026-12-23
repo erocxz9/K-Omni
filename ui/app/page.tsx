@@ -39,7 +39,6 @@ export default function Home() {
   const [showArchived, setShowArchived] = useState(false);
   const archivedRef = useRef(false);   // read by the refresh callbacks without changing their identity
   const [draft, setDraft] = useState<TaskDraft | null>(null);
-  const [isolated, setIsolated] = useState(false);
   const [workflow, setWorkflow] = useState("");
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [reviewing, setReviewing] = useState(false);
@@ -230,7 +229,7 @@ export default function Home() {
     if (!text || starting.current) return;
     starting.current = true;
     try {
-      const s = await api.start(text, "", isolated, workflow);
+      const s = await api.start(text, "", workflow);
       wanted.current = s.id;
       setTask("");
       setCurrent(s);
@@ -469,9 +468,6 @@ export default function Home() {
                 <option value="">No workflow</option>
                 {workflows.map((w) => <option key={w.id} value={w.id} title={w.use_when}>{w.name}</option>)}
               </select>
-              <label className="pill" title="The task works in its own copy of your last commit. Your folder changes only when you merge.">
-                <input type="checkbox" checked={isolated} onChange={(e) => setIsolated(e.target.checked)} /> Own copy
-              </label>
               <span className="spacer" />
               {running ? (
                 <button className="send stop" onClick={stop} title="Stop" aria-label="Stop">■</button>

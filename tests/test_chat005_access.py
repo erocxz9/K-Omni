@@ -70,12 +70,12 @@ def test_api_shows_the_access_captured_at_start_not_current_settings(env, tmp_pa
     sid = client.post("/api/agent/sessions", json={"task": "look"}).json()["id"]
     client.put("/api/agent/settings", json={"model": "m:2", "workspace": str(project), "mode": "auto"})
     a = client.get(f"/api/agent/sessions/{sid}").json()["access"]
-    assert (a["mode"], a["model"], a["workspace"]) == ("ask", "m:1", str(project.resolve()))
+    assert (a["mode"], a["model"], a["workspace"]) == ("ask", "m:1", manager.get(sid).workspace)   # its own copy (D-056)
     assert a["rules"]["change_files"] == "ask"
     listed = next(x for x in client.get("/api/agent/sessions").json()["sessions"] if x["id"] == sid)
     assert listed["access"] == a
     dumped = json.dumps(a)
-    assert str(tmp_path / "cfg") not in dumped          # no config folder; the workspace is the only path
+    assert dumped.count(json.dumps(a["workspace"])) == 1 and str(project) not in dumped   # the workspace is the only path
     wait_status(manager, sid, {"done", "needs_review", "error", "max_steps"})
 
 

@@ -3,7 +3,6 @@ import difflib
 import hashlib
 import os
 import re
-import subprocess
 import tempfile
 import threading
 import time
@@ -354,17 +353,19 @@ class Toolbox:
         return ToolResult(True, f"wrote {self._rel(path)} ({len(data)} bytes)")
 
     def _exec(self, argv: list[str], timeout: int) -> ToolResult:
-        containment.refuse(containment.COMMANDS)   # every tool that starts a program passes here
-        env = {**containment.clean_env(), "PYTHONIOENCODING": "utf-8", "GIT_TERMINAL_PROMPT": "0"}
+        """The only way a task can start a program: refused while containment is on (it is), and otherwise only inside the
+        OS sandbox, in the task's own copy. No sandbox, no program: there is no other branch."""
+        containment.refuse(containment.COMMANDS)
+        from agent import sandbox
         try:
-            proc = subprocess.run(argv, shell=False, cwd=str(self.root), capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=timeout, env=env)
-        except subprocess.TimeoutExpired:
-            return ToolResult(False, f"error: command timed out after {timeout}s")
+            done = sandbox.run(argv, self.root, timeout, self.cancel)
+        except sandbox.SandboxUnavailable as exc:
+            return ToolResult(False, f"error: nothing was run, because the sandbox could not be started: {exc}")
         except FileNotFoundError:
             return ToolResult(False, f"error: command not found: {argv[0]}")
-        out = f"exit code {proc.returncode}\nstdout:\n{_truncate(proc.stdout)}\nstderr:\n{_truncate(proc.stderr)}"
-        return ToolResult(True, out)
+        if done.returncode is None:
+            return ToolResult(False, f"error: command {done.reason}\n{_truncate(done.output)}")
+        return ToolResult(True, f"exit code {done.returncode}\noutput:\n{_truncate(done.output)}")
 
     def run_command(self, args: dict[str, Any]) -> ToolResult:
         argv, error = parse_command(args["command"])
@@ -391,9 +392,7 @@ class Toolbox:
         return ToolResult(res.ok, _truncate(res.output, 6000))
 
     def _git_identity_args(self) -> list[str]:
-        proc = subprocess.run(["git", "config", "user.email"], shell=False, cwd=str(self.root),
-                              capture_output=True, text=True, timeout=10)
-        if proc.stdout.strip():
+        if "@" in self._exec(["git", "config", "user.email"], 10).output:
             return []
         return ["-c", "user.name=OMNI Agent", "-c", "user.email=omni@local"]
 

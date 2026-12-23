@@ -40,7 +40,8 @@ def env(tmp_path, monkeypatch):
     project = tmp_path / "proj"
     project.mkdir()
     (project / "app.py").write_text("x = 1\n", encoding="utf-8")
-    manager = SessionManager(client_factory=ScriptedLLM)
+    from agent.store import Store
+    manager = SessionManager(client_factory=ScriptedLLM, store=Store(tmp_path / "h.db"))
     monkeypatch.setattr(api_mod, "manager", manager)
     from agent.app import app   # the product backend (scripts/start.py, omni_desktop.py), not the legacy dashboard
     client = TestClient(app, base_url="http://127.0.0.1:8090", headers={**AUTH, "x-omni-token": TOKEN})  # + session (SEC-02)
@@ -130,6 +131,9 @@ def test_session_edit_with_approval_then_undo(env):
     s = wait_status(manager, sid, {"done"})
     assert any("final test check was skipped" in e["message"] for e in s.events)
     assert s.result["changed_files"] == ["app.py"]
+    assert (project / "app.py").read_text(encoding="utf-8") == "x = 1\n"    # in its own copy so far (D-056)
+    review = client.get(f"/api/agent/sessions/{sid}/worktree").json()["review"]
+    assert client.post(f"/api/agent/sessions/{sid}/worktree/merge", json={"review": review}).json() == {"merged": ["app.py"]}
     assert (project / "app.py").read_text(encoding="utf-8") == "x = 2\n"
 
     body = client.get(f"/api/agent/sessions/{sid}/events").text  # finished session: stream ends

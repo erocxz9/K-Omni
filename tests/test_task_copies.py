@@ -364,15 +364,118 @@ def test_a_copy_made_by_an_older_omni_is_kept_and_refused(tmp_path, repo):
     assert (old / "a.py").exists() and not mark.exists()
 
 
-def test_a_folder_without_a_commit_is_refused_and_leaves_nothing(tmp_path):
+def test_a_copy_that_cannot_be_made_starts_no_task_and_leaves_nothing(tmp_path, repo, monkeypatch):
+    (repo / "new.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(worktrees, "MAX_FILES", 0)
+    m = SessionManager(client_factory=model(), store=None)
+    with pytest.raises(ValueError, match="too many files"):
+        m.start("x", Settings(model="m", workspace=str(repo), mode="auto"), isolated=True)
+    assert not m.sessions and not list(worktrees.root().glob("*"))
+
+
+# ---------------------------------------------------------------- the copy is the folder as it is now
+def test_the_copy_holds_uncommitted_work_and_the_merge_builds_on_it(tmp_path, repo):
+    (repo / ".gitignore").write_bytes(b".env\n")
+    (repo / ".env").write_bytes(b"KEY=1\n")
+    (repo / "a.py").write_bytes(b"x = 1\ny = 5\n")          # changed, not committed
+    (repo / "new.py").write_bytes(b"n = 1\n")                # never added
+    (repo / "sub" / "b.txt").unlink()                        # deleted, not committed
+    m, s = run(tmp_path, repo, EDIT, ("write_file", {"path": "sub/b.txt", "content": "again\n"}))
+    work = Path(s.workspace)
+    assert (work / "a.py").read_bytes() == b"x = 2\ny = 5\n" and (work / "new.py").exists() and not (work / ".env").exists()
+    st = m.worktree_status(s.id)
+    assert st["files"] == ["a.py", "sub/b.txt"] and "+y = 5" not in st["diff"] and "/dev/null" in st["diff"]
+    assert merge(m, s) == ["a.py", "sub/b.txt"]
+    assert (repo / "a.py").read_bytes() == b"x = 2\ny = 5\n" and (repo / "sub" / "b.txt").read_bytes() == b"again\n"
+
+
+@pytest.mark.parametrize("kind", ["no git", "no commit"])
+def test_a_folder_without_git_or_a_commit_works_too(tmp_path, kind):
+    plain = tmp_path / "plain"
+    (plain / "node_modules").mkdir(parents=True)
+    (plain / "a.py").write_bytes(b"x = 1\n")
+    (plain / "node_modules" / "big.js").write_bytes(b"1")
+    if kind == "no commit":
+        git(plain, "init", "-q")
+        (plain / ".gitignore").write_bytes(b"node_modules\n")
+    m, s = run(tmp_path, plain)
+    assert (plain / "a.py").read_bytes() == b"x = 1\n" and not (Path(s.workspace) / "node_modules").exists()
+    assert merge(m, s) == ["a.py"] and (plain / "a.py").read_bytes() == b"x = 2\n"
+
+
+def test_links_in_the_users_folder_are_not_copied_or_followed(tmp_path, repo):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("SECRET", encoding="utf-8")
+    _link(repo / "door", outside)
     plain = tmp_path / "plain"
     plain.mkdir()
-    m = SessionManager(client_factory=model(), store=None)
-    for _ in range(2):
-        with pytest.raises(ValueError, match="commit"):
-            m.start("x", Settings(model="m", workspace=str(plain), mode="auto"), isolated=True)
-        git(plain, "init", "-q")
-    assert not m.sessions and not list(worktrees.root().glob("*"))
+    (plain / "a.py").write_bytes(b"x = 1\n")
+    _link(plain / "door", outside)
+    for folder in (repo, plain):
+        work = worktrees.create(folder, f"t-{folder.name}")
+        assert not (work / "door" / "secret.txt").exists() and (work / "a.py").exists()
+        assert not any(p.name == "secret.txt" for p in work.parent.rglob("*"))
+
+
+def test_programs_named_in_the_repository_do_not_run_while_uncommitted_files_are_listed(tmp_path, repo):
+    mark = poison(repo, tmp_path)
+    (repo / "a.py").write_bytes(b"x = 1  # mine\n")
+    m, s = run(tmp_path, repo)
+    assert merge(m, s) == ["a.py"] and not mark.exists()
+
+
+# ---------------------------------------------------------------- only the chosen files; a merge can be undone
+TWO = (EDIT, ("write_file", {"path": "sub/new.txt", "content": "n\n"}))
+
+
+def test_only_the_chosen_files_are_merged_and_the_rest_waits(tmp_path, repo):
+    m, s = run(tmp_path, repo, *TWO)
+    st = m.worktree_status(s.id)
+    assert [c["path"] for c in st["changes"]] == ["a.py", "sub/new.txt"] and "".join(c["diff"] for c in st["changes"]) == st["diff"]
+    for bad in ([], [2], [-1], [0, 7]):
+        with pytest.raises(ValueError, match="choose"):
+            m.worktree_merge(s.id, st["review"], bad)
+    assert m.worktree_merge(s.id, st["review"], [1]) == ["sub/new.txt"]
+    assert (repo / "a.py").read_bytes() == b"x = 1\n" and (repo / "sub" / "new.txt").exists() and Path(s.workspace).exists()
+    with pytest.raises(ValueError, match="review"):          # what is left is a different review
+        m.worktree_merge(s.id, st["review"], [0])
+    assert m.worktree_status(s.id)["files"] == ["a.py"]
+    assert merge(m, s) == ["a.py"] and not Path(s.workspace).exists()
+
+
+def test_a_merge_can_be_undone_also_after_a_restart_but_never_over_later_work(tmp_path, repo):
+    m, s = run(tmp_path, repo, *TWO)
+    before = tree(repo)
+    merge(m, s)
+    assert m.can_undo(s)
+    m = SessionManager(client_factory=model(), store=m.store)   # OMNI was closed and opened again
+    (repo / "a.py").write_bytes(b"x = 3\n")                      # and the user went on working
+    assert m.undo(s.id) == ["sub/new.txt"] and (repo / "a.py").read_bytes() == b"x = 3\n"
+    (repo / "a.py").write_bytes(b"x = 2\n")
+    assert m.undo(s.id) == ["a.py"] and tree(repo) == before and not m.can_undo(m.get(s.id))
+    assert [e["kind"] for e in m.store.audit_entries(s.id)].count("worktree_undo") == 2
+
+
+def test_undoing_part_of_a_merge_lets_it_be_merged_again(tmp_path, repo):
+    m, s = run(tmp_path, repo, *TWO)
+    m.worktree_merge(s.id, m.worktree_status(s.id)["review"], [0])
+    assert m.undo(s.id) == ["a.py"] and m.worktree_status(s.id)["files"] == ["a.py", "sub/new.txt"]
+
+
+def test_an_undo_record_cannot_lead_out_of_the_project(tmp_path, repo):
+    m, s = run(tmp_path, repo)
+    merge(m, s)
+    victim = tmp_path / "victim.txt"
+    victim.write_bytes(b"mine")
+    record = worktrees._undo_home(s.id) / "undo.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    data["files"]["../victim.txt"] = {"kept": "", "merged": __import__("hashlib").sha256(b"mine").hexdigest()}
+    record.write_text(json.dumps(data), encoding="utf-8")
+    assert m.undo(s.id) == ["a.py"] and victim.read_bytes() == b"mine"
+    for sid in ("..", "a/b", ""):
+        with pytest.raises(ValueError):
+            worktrees._undo_home(sid)
 
 
 # ---------------------------------------------------------------- terminal app
@@ -408,3 +511,28 @@ def test_the_terminal_app_shows_the_diff_and_merges_exactly_that():
             await pilot.pause()
             assert app.backend.worktree_calls[-1] == "discard"
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- what a copy leaves behind
+def test_a_task_that_changed_nothing_leaves_no_copy_behind(tmp_path, repo):
+    m, s = run(tmp_path, repo, ("read_file", {"path": "a.py"}))
+    assert s.status in ("done", "needs_review") and not Path(s.workspace).parent.exists()
+    assert not m.listing()[0]["kept_copy"] and any(e["kind"] == "worktree_discard" for e in m.store.audit_entries(s.id))
+    m, s = run(tmp_path, repo)                               # one that did keeps it until the user decides
+    assert Path(s.workspace).exists() and m.listing()[0]["kept_copy"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows: the settings folder's own permissions apply")
+def test_other_accounts_cannot_look_into_a_copy(tmp_path, repo):
+    (repo / "private.txt").write_text("SECRET", encoding="utf-8")
+    (repo / "private.txt").chmod(0o600)
+    work = worktrees.create(repo, "t1")
+    assert (work / "private.txt").exists() and work.parent.stat().st_mode & 0o077 == 0
+
+
+def test_a_copy_from_the_version_before_can_still_be_reviewed_and_merged(tmp_path, repo):
+    m, s = run(tmp_path, repo)
+    record = Path(s.workspace).parent / "task.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    record.write_text(json.dumps({"repo": data["repo"], "commit": data["commit"]}), encoding="utf-8")   # all it stored then
+    assert merge(m, s) == ["a.py"] and (repo / "a.py").read_bytes() == b"x = 2\n"

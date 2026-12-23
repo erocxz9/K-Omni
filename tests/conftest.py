@@ -14,10 +14,24 @@ AUTH = {"x-omni-token": TEST_TOKEN}   # headers for TestClients of the protected
 
 @pytest.fixture
 def uncontained(monkeypatch) -> None:
-    """Containment off, for tests of the command, git and isolated-task code it switches off (kept for when a sandbox
-    exists). Not autouse on purpose: every other test runs OMNI as shipped, with containment on."""
-    from agent import containment
+    """Containment off and programs run directly, for tests of the command rules around them. OMNI itself has no direct
+    way to run a program for a task: Toolbox._exec only knows the sandbox (tests/test_task_sandbox.py). Not autouse on
+    purpose: every other test runs OMNI as shipped, with containment on."""
+    import subprocess
+    from agent import containment, tools
+
+    def direct(self, argv, timeout):
+        env = {**containment.clean_env(), "PYTHONIOENCODING": "utf-8", "GIT_TERMINAL_PROMPT": "0"}
+        try:
+            p = subprocess.run(argv, cwd=str(self.root), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return tools.ToolResult(False, f"error: command timed out after {timeout}s")
+        except FileNotFoundError:
+            return tools.ToolResult(False, f"error: command not found: {argv[0]}")
+        return tools.ToolResult(True, f"exit code {p.returncode}\nstdout:\n{tools._truncate(p.stdout)}\nstderr:\n{tools._truncate(p.stderr)}")
     monkeypatch.setattr(containment, "ACTIVE", False)
+    monkeypatch.setattr(tools.Toolbox, "_exec", direct)
 
 
 @pytest.fixture(autouse=True)

@@ -26,6 +26,9 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
+      - name: Qt's system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - name: Install dependencies
         # tui: the Textual terminal app; its tests importorskip textual, so without it they are silently skipped.
         run: uv sync --frozen --python 3.12 --extra tui
@@ -71,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-22.04, windows-latest]   # the oldest Linux on offer: the app then runs there and on everything newer
     runs-on: ${{ matrix.os }}
     env:
       NEXT_TELEMETRY_DISABLED: "1"
@@ -83,19 +86,45 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: false   # what users download is built without shared caches
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
       - name: Install dependencies
         run: uv sync --frozen --no-dev --python 3.12
-      - name: Build desktop app (UI export + PyInstaller + self-check)
-        run: uv run --frozen --no-dev --python 3.12 python scripts/build_app.py --console
+      - name: Qt's system libraries and the image tool (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xvfb
+      - name: Build desktop app (PyInstaller, self-check, installer or AppImage)
+        run: uv run --frozen --no-dev --python 3.12 python scripts/build_app.py
+      - name: Install, start and remove the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Run($exe) { $p = Start-Process $exe -ArgumentList $args -Wait -PassThru; if ($p.ExitCode) { Get-Content "$env:APPDATA\OMNI\omni.log"; throw "$exe $args ended with $($p.ExitCode)" } }
+          Run (Get-Item dist\*-setup.exe).FullName --quiet
+          $app = "$env:LOCALAPPDATA\Programs\OMNI\omni.exe"
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\OMNI.lnk")) { throw "no Start menu entry" }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Run $app --check
+          Get-Content "$env:APPDATA\OMNI\omni.log"
+          Run $app --uninstall --quiet
+      - name: Start the AppImage on its own on five distributions
+        if: runner.os == 'Linux'
+        run: |
+          app=$(ls "$PWD"/dist/*.AppImage)
+          QT_QPA_PLATFORM=xcb xvfb-run -a "$app" --appimage-extract-and-run --check
+          try() { echo "== $1"; docker run --rm -v "$app:/omni:ro" "$1" sh -c "($2) >/dev/null 2>&1; QT_QPA_PLATFORM=xcb xvfb-run -a /omni --appimage-extract-and-run --check"; }
+          deb='apt-get update && apt-get install -y xvfb xauth libegl1 libgl1 libfontconfig1 libdbus-1-3 libxkbcommon-x11-0'
+          try debian:12 "$deb"
+          try ubuntu:24.04 "$deb"
+          try kalilinux/kali-rolling "$deb"
+          try fedora:latest 'dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth mesa-libEGL mesa-libGL fontconfig dbus-libs libxkbcommon-x11 util-linux which'
+          try archlinux:latest 'pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth mesa libglvnd fontconfig dbus libxkbcommon-x11 which'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: omni-${{ runner.os }}
           path: |
             dist/*.zip
+            dist/*-setup.exe
             dist/*.tar.gz
+            dist/*.AppImage
   release:
     # Push a tag like v0.3.1 to publish the packaged apps on the Releases page.
     if: startsWith(github.ref, 'refs/tags/v')
@@ -110,7 +139,9 @@ jobs:
       - name: Add stable file names for the README download links
         run: |
           cp artifacts/omni-Windows/*-windows-x64.zip omni-windows-x64.zip
+          cp artifacts/omni-Windows/*-setup.exe omni-windows-x64-setup.exe
           cp artifacts/omni-Linux/*-linux-*.tar.gz omni-linux-x64.tar.gz
+          cp artifacts/omni-Linux/*.AppImage omni-linux-x64.AppImage
           ls -l omni-*
       - name: Publish the release
         # GitHub's own CLI, already on the runner. Running it again for the same tag replaces the files, as before.
@@ -119,7 +150,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          files=(omni-windows-x64.zip omni-linux-x64.tar.gz artifacts/omni-Windows/*.zip artifacts/omni-Linux/*.tar.gz)
+          files=(omni-windows-x64-setup.exe omni-windows-x64.zip omni-linux-x64.AppImage omni-linux-x64.tar.gz
+                 artifacts/omni-Windows/* artifacts/omni-Linux/*)
           ls -l "${files[@]}"
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
@@ -129,8 +161,10 @@ jobs:
 
           | System | File |
           |---|---|
-          | **Windows 10/11** | **omni-windows-x64.zip**: unzip, open the `omni` folder, run `omni.exe` |
-          | **Linux** | **omni-linux-x64.tar.gz**: extract, run `./install.sh` (per-user, no sudo) |
+          | **Windows 10/11** | **omni-windows-x64-setup.exe**: run it (installs for your user, no administrator rights) |
+          | **Linux** | **omni-linux-x64.AppImage**: `chmod +x`, then run it |
+
+          Also: omni-windows-x64.zip (run `omni.exe` from the `omni` folder) and omni-linux-x64.tar.gz (`./install.sh`, per-user, no sudo).
 
           Needs [Ollama](https://ollama.com) with a model pulled, e.g. `ollama pull qwen3:4b`.
           The files named *omni-0.x.y-…* are the same builds with the version in the name.

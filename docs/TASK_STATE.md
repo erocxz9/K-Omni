@@ -1,5 +1,18 @@
 # Task state
 
+## v0.6: native window, mandatory own copies, installer and AppImage (2026-12-23, owner directive; branch `native-qt`, from `main` at `1b9150c`)
+- **Baseline:** pull request 16 merged as `1b9150c` with every check green; it contained pull request 15, which closed with it.
+- **Native window (R3, D-055):** Qt 6 widgets on Windows and Linux (`agent/qt_app/`), one more client of the background core. No web view, no browser fallback. The web page stays in source (`--web`) until the owner accepts the native window.
+- **Own copies (D-056):** the core gives every desktop task that may write its own copy, uncommitted changes included, with or without git. Merge takes the ticked files; a merge can be undone.
+- **Sandbox in the task path (D-056):** `Toolbox._exec` has no other way to start a program. Commands stay off (`containment.ACTIVE`). Wiring it in found a fault the stand-alone tests could not: the project's Python was not recognised.
+- **Packages:** Windows setup program and zip; Linux AppImage and tar.gz. None needs Node.js.
+- **Review before the pull request:** four faults found by reading the code and fixed: unchanged copies stayed on disk, two starts at the same moment opened two windows, copies were readable by other accounts on Linux, packages were built but never installed or started on a clean machine.
+- **Evidence:** Windows, final code: 912 passed/42 skipped/0 failed; app installed from the setup program and driven from outside 20 of 20. Kali, before those four fixes: 922/25/0, AppImage driven from outside 19 of 19, one real task with `qwen3.5:4b` 4 of 4. Linux with the final code: CI, see the pull request.
+- **A failed driven run, explained:** once the driver did not find the task after reopening. A dump of the process showed the app healthy; the driver had taken hold of the "Starting OMNI" window, which had the same title. It has its own title now, and closing it cancels the start.
+- **Not tested:** Wayland, a person with a screen reader, a real model in the Windows app (too little free memory), a real online provider.
+- **Known limits, classified:** [SECURITY_MODEL.md](SECURITY_MODEL.md). None blocks v0.6 while commands are off.
+- **Waiting for the owner:** review and merge of the pull request; removing the old web window; turning commands on; whether `omni-agent run` and the classic terminal app should use own copies too; code signing.
+
 ## Native window on Linux, real app runs on both systems (2026-12-23, owner request; on `native-desktop`, not pushed)
 - **Linux window (D-054):** the packaged app opens its own GTK/WebKit window; same code as on Windows. Checked on Kali (XFCE, X11): icon, folder dialog, attention flag, close, reopen in place, minimised and maximised, two windows on one core, message after a killed core, fallback without a display. A real task with a local model (`qwen3.5:4b`): own copy, approval, review, merge.
 - **Found by using it:** WebKit on Linux held back the end of a burst of events, so an approval could show 15 s late. The core now sends five quick keep-alives after a burst: 40 of 40 approvals within 0.33 s (before: 2 of 4 stalled; with one keep-alive 2 of 12). Also: window taller than a small screen, buttons offered after a merge, a stream that could close before the last event.

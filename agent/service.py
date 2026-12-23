@@ -123,7 +123,7 @@ class SessionManager:
         self._save(s, "running", "started")
         if isolated:
             whole = worktrees.repo_of(root)
-            s.push("info", "this task works in its own copy of your last commit; uncommitted changes in your folder are not in it"
+            s.push("info", "this task works in its own copy of your folder as it is now; your folder changes only when you merge"
                    + ("" if whole == Path(settings.workspace).resolve() else f". The copy holds the whole repository {whole}, "
                       "not only the folder you chose"))
 
@@ -252,8 +252,20 @@ class SessionManager:
             if writes:
                 self._free_folder(s)
 
+    def _drop_unused_copy(self, s: Session) -> None:
+        """A task that changed nothing has nothing to review: its own copy of the whole project is not kept."""
+        from agent import worktrees
+        if self.store is None or self._edited(s) or not worktrees.owns(s.workspace):
+            return
+        try:
+            worktrees.discard(s.workspace)
+            self._audit(s.id, "worktree_discard", "allow", {"path": s.workspace, "reason": "the task changed nothing"})
+        except (OSError, ValueError):
+            pass   # in use, or made by an older version: it stays, and Diagnostics lists it
+
     def _end_stopped(self, s: Session, summary: str) -> None:
         s.result = {"status": "stopped", "summary": summary, "changed_files": []}
+        self._drop_unused_copy(s)
         s.push("end", summary, **s.result)
         self._persist(s)
 
@@ -321,6 +333,7 @@ class SessionManager:
         except Exception as exc:  # surface any failure to the UI instead of a dead thread
             s.result = {"status": "error", "summary": f"{type(exc).__name__}: {exc}",
                         "changed_files": list(s.toolbox.changed) if s.toolbox else []}
+        self._drop_unused_copy(s)
         s.push("end", s.result["summary"], **s.result)
         self._persist(s)
 
@@ -515,6 +528,7 @@ class SessionManager:
             raise ValueError("this task still has its own copy: merge or discard it first")
         self.store.audit(sid, "history_delete", "", "allow", {"task": s.task[:120]})
         self.store.delete_session(sid)
+        worktrees.forget(sid)
         self.sessions.pop(sid, None)
 
     def answer(self, sid: str, answer: str, approval_id: str = "", owner: str = "") -> None:
@@ -600,9 +614,10 @@ class SessionManager:
     def _edited(s: Session) -> list[str]:
         return sorted(set((s.result or {}).get("changed_files") or []) | set(s.toolbox.changed if s.toolbox else []))
 
-    def worktree_merge(self, sid: str, review: str) -> list[str]:
+    def worktree_merge(self, sid: str, review: str, chosen: list[int] | None = None) -> list[str]:
         """Write an isolated task's changes into the user's folder. `review` is the id worktree_status gave with the diff the
-        user saw: anything else is refused. Callers ask the user first; this writes the audit entry."""
+        user saw: anything else is refused. `chosen`: only these of its `changes`, by position. Callers ask the user first;
+        this writes the audit entry."""
         from agent import worktrees
         from agent.proclock import folder_lock
         s = self._worktree(sid)
@@ -611,7 +626,7 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
-            files = worktrees.merge(s.workspace, self._edited(s), review)
+            files = worktrees.merge(s.workspace, self._edited(s), review, chosen)
         except Exception as exc:
             self._audit(sid, "worktree_merge", "error", {"error": str(exc)[:300]})
             raise
@@ -633,10 +648,40 @@ class SessionManager:
         if self.store is not None:
             self.store.audit(sid, kind, "git", decision, detail)
 
+    def can_undo(self, s: Session) -> bool:
+        from agent import worktrees
+        if s.status in UNFINISHED:
+            return False
+        if worktrees.merged_repo(s.id):
+            return True
+        return bool(s.toolbox and s.toolbox._originals) and Path(s.workspace).is_dir() and not worktrees.owns(s.workspace)
+
+    def _undo_merge(self, s: Session, repo: Path) -> list[str]:
+        from agent import worktrees
+        from agent.proclock import folder_lock
+        if self.store is None:
+            raise ValueError("history (the audit log) is unavailable, so a merge cannot be undone")
+        lock = folder_lock(str(repo))
+        if not lock.try_acquire():
+            raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
+        try:
+            restored, skipped = worktrees.undo_merge(s.id)
+        finally:
+            lock.release()
+        self._audit(s.id, "worktree_undo", "allow", {"repo": str(repo), "files": restored, "kept": skipped})
+        s.push("info", f"undid the merge of {len(restored)} file(s)", restored=restored)
+        if skipped:
+            s.push("warn", f"kept {len(skipped)} file(s) that changed after the merge or are in use: {', '.join(skipped)}", skipped=skipped)
+        return restored
+
     def undo(self, sid: str) -> list[str]:
+        from agent import worktrees
         s = self.get(sid)
         if s.status in UNFINISHED:
             raise ValueError("stop the session before undoing its changes")
+        repo = worktrees.merged_repo(sid)
+        if repo:
+            return self._undo_merge(s, repo)
         if s.toolbox is None and s.stored:
             raise ValueError("one-click undo is only available while OMNI is still open after the task; the original "
                              f"files are kept in {s.workspace}/.omni/backups/{s.id}")

@@ -1,9 +1,9 @@
-"""Start OMNI: Python backend + Next.js UI on loopback only, then open the app window.
+"""Start OMNI from source: the native window (omni_desktop.py).
 
-A fresh random token is generated each launch and shared only with the two child processes,
+`--web`, `--dev` and `--no-window` start the earlier web page instead: Python backend + Next.js UI on loopback only. A fresh random token is generated each launch and shared only with the two child processes,
 so other programs and web pages cannot drive the agent API.
 
-Usage: python scripts/start.py [--dev] [--no-window] [--port 3210] [--backend-port 8090]
+Usage: python scripts/start.py [--web] [--dev] [--no-window] [--port 3210] [--backend-port 8090]
 Environment: OMNI_UI_PORT, OMNI_BACKEND_PORT, OLLAMA_API_BASE.
 """
 import argparse
@@ -85,11 +85,14 @@ def stop(procs: list[subprocess.Popen]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Start OMNI")
+    ap.add_argument("--web", action="store_true", help="the earlier window, which shows a web page (needs Node.js and the web extra)")
     ap.add_argument("--dev", action="store_true", help="run the UI in development mode (hot reload)")
     ap.add_argument("--no-window", action="store_true", help="open in the default browser instead of a window")
     ap.add_argument("--port", type=int, default=int(os.environ.get("OMNI_UI_PORT", "3210")))
     ap.add_argument("--backend-port", type=int, default=int(os.environ.get("OMNI_BACKEND_PORT", "8090")))
     args = ap.parse_args()
+    if not (args.web or args.dev or args.no_window):
+        return subprocess.call([sys.executable, str(ROOT / "omni_desktop.py")])
 
     for port in (args.port, args.backend_port):
         if not port_free(port):

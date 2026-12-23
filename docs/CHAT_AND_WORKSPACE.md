@@ -28,14 +28,15 @@
   (at the front, because those lists cut titles at 40 and 60 characters); open the task, then
   `/worktree status | merge | discard`. In the desktop app, open the task and choose **Review and merge…**.
   Diagnostics list kept copies under "task copies", including copies whose task is no longer in history.
-- **Isolated tasks (2026-12-23, D-050):** tick **Own copy** in the desktop app (or `/isolate on` in the terminal app). The
-  task works in its own clone of your last commit; uncommitted changes in your folder are not in it. Your folder needs git
-  and at least one commit.
-- **Review and merge:** the review shows the whole diff of the files the task's tools edited. Merge writes exactly that into
+- **Isolated tasks (2026-12-23, D-050, D-056):** every desktop task that may write works in its own copy of your folder as it
+  is now, uncommitted changes included; folders without git work too. The terminal app does the same (`/isolate off` turns it
+  off there). Ignored files are not in the copy.
+- **Review and merge:** the review shows the whole diff of the files the task's tools edited; untick what you do not want, and
+  it stays in the task's copy. **Undo changes** puts back what a merge replaced. Merge writes exactly the ticked files into
   your folder as ordinary uncommitted changes: OMNI makes no commit, so `git diff` shows them and you commit when you
-  like. If one of those files is no longer as it was in the starting commit, nothing is merged and the files are named;
-  the task's copy is kept. API: `POST /sessions` with `isolated`, `GET /sessions/{id}/worktree`,
-  `POST /sessions/{id}/worktree/merge` with the `review` id, `POST /sessions/{id}/worktree/discard`.
+  like. If one of those files is no longer as it was when the task started, nothing is merged and the files are named;
+  the task's copy is kept. API: `POST /sessions`, `GET /sessions/{id}/worktree`,
+  `POST /sessions/{id}/worktree/merge` with the `review` id and optionally `files` (positions in `changes`), `POST /sessions/{id}/worktree/discard`.
 - **Workflows in the desktop app:** the picker next to the mode; `GET /workflows` lists them.
 - **Approvals belong to the window that started the task (D-051).** Another window can take over only once that one is gone.
 

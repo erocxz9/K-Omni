@@ -5,13 +5,17 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.165.1",
     "pydantic>=2.14.4",
-    "pywebview>=6.2.1",
+    "pyside6-essentials>=6.12.1,<7",
     "uvicorn>=0.55.0",
 ]
 
 [project.optional-dependencies]
 tui = [
     "textual>=8.2,<9",
+]
+# The earlier web-page window (`omni_desktop.py --web`), kept until the native window has been accepted (D-055).
+web = [
+    "pywebview>=6.2.1",
 ]
 # Installed by a plain `uv sync`, never by `uv sync --no-dev` or in the packaged app.
 [dependency-groups]
