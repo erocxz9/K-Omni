@@ -1,5 +1,14 @@
 # Task state
 
+## Audit of 2026-12-24: findings 1 to 6 (owner approved; 2 is in `main`, the others on branch `audit-fixes`)
+- **1, old tasks:** a task that still has its own copy is always in the list of both apps; the desktop's task search asks the history too (`GET /sessions?q=`). The terminal app has no task search.
+- **2, long tasks:** fixed with pull request 20 (next section).
+- **3, slow answers:** a timeout of an OpenAI-compatible server is a timeout, so the step is tried once more.
+- **4, merge and audit log:** `requested` is written before merge, discard and undo; without it nothing is changed. The result follows; if that fails, the task shows a warning instead of an error.
+- **5, wrong task after a right click:** the list the click came from is cleared, not the one on screen.
+- **6, OpenAI:** `max_completion_tokens` for api.openai.com only; no empty tool list. **Open:** never tried with the real service; its reasoning models may also refuse the temperature OMNI sends.
+- **Tests:** 16 new, 13 of them failed first (`tests/test_audit_2026_12_24.py`, `tests/test_qt_app.py`). Windows: suite 960 passed/43 skipped/0 failed; the installed app was not built. Linux (Kali): suite 974 passed/29 skipped/0 failed; new AppImage 42 of 42 cases on a virtual screen.
+
 ## A context that fits the computer (2026-12-24, owner approved steps 1 to 3 of the context plan; branch `context-size`)
 - **One read fits the context:** a file read, list or search may take about 40% of it. A longer file comes in parts with the line to go on with. Before, one read could be up to 200 KB and push the task itself out.
 - **Trimming counts what is sent:** written files and edits are counted and shortened when they are old, for Ollama and OpenAI-compatible servers. History and review keep the full text. Not counted: Claude's own reply blocks.

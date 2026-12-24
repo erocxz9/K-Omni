@@ -481,19 +481,23 @@ class SessionManager:
             e["seq"] = i
         return s
 
-    def listing(self, limit: int = 100, archived: bool = False) -> list[dict[str, Any]]:
-        """Sessions of this run plus earlier ones from history (newest first). Archived ones are listed apart."""
+    def listing(self, limit: int = 100, archived: bool = False, q: str = "") -> list[dict[str, Any]]:
+        """Sessions of this run plus earlier ones from history (newest first). Archived ones are listed apart. Beyond the
+        limit: tasks that still have a copy of their own (work to merge), and with `q` older ones with that text."""
+        from agent import worktrees
         hidden = set() if self.store is None else {r["id"] for r in self.store.sessions(10_000, archived=True)}
         live = {s.id: s.summary() for s in list(self.sessions.values()) if (s.id in hidden) == archived}
         past = [] if self.store is None else self.store.sessions(limit, archived)
-        for r in past:
+        found = self.store.sessions(limit, archived, q) if q and self.store else []
+        kept = [r for r in map(self.store.session, worktrees.kept()) if r and (r["id"] in hidden) == archived] if self.store else []
+        for r in past + found + kept:
             live.setdefault(r["id"], {"id": r["id"], "task": r["task"], "model": r["model"], "workspace": r["workspace"],
                                       "status": r["status"], "result": r["result"], "created": r["created"] or 0,
                                       "events": 0, "access": None, "title": r.get("title") or ""})
-        from agent import worktrees
         for r in live.values():   # a stopped isolated task whose copy was never merged or discarded
             r["kept_copy"] = r["status"] not in UNFINISHED and bool(r.get("workspace")) and worktrees.owns(r["workspace"])
-        return sorted(live.values(), key=lambda x: x["created"], reverse=True)[:limit]
+        rows, wanted = sorted(live.values(), key=lambda x: x["created"], reverse=True), {r["id"] for r in found}
+        return [r for n, r in enumerate(rows) if n < limit or r["kept_copy"] or r["id"] in wanted]
 
     def _finished_for_history(self, sid: str) -> Session:
         if self.store is None:
@@ -626,13 +630,15 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
-            files = worktrees.merge(s.workspace, self._edited(s), review, chosen)
-        except Exception as exc:
-            self._audit(sid, "worktree_merge", "error", {"error": str(exc)[:300]})
-            raise
+            self._audit_request(sid, "worktree_merge", {"repo": str(repo), "review": review, "chosen": chosen})
+            try:
+                files = worktrees.merge(s.workspace, self._edited(s), review, chosen)
+            except Exception as exc:
+                self._audit_result(s, "worktree_merge", "error", {"error": str(exc)[:300]})
+                raise
         finally:
             lock.release()
-        self._audit(sid, "worktree_merge", "allow", {"repo": str(repo), "files": files, "review": review})
+        self._audit_result(s, "worktree_merge", "allow", {"repo": str(repo), "files": files, "review": review})
         s.push("info", f"merged {len(files)} file(s) into {repo}", merged=files)
         return files
 
@@ -640,13 +646,28 @@ class SessionManager:
         """Delete an isolated task's own copy. Callers ask the user first; this writes the audit entry."""
         from agent import worktrees
         s = self._worktree(sid)
+        self._audit_request(sid, "worktree_discard", {"path": s.workspace})
         worktrees.discard(s.workspace)
-        self._audit(sid, "worktree_discard", "allow", {"path": s.workspace})
+        self._audit_result(s, "worktree_discard", "allow", {"path": s.workspace})
         s.push("info", "discarded the task's copy")
 
     def _audit(self, sid: str, kind: str, decision: str, detail: dict[str, Any]) -> None:
         if self.store is not None:
             self.store.audit(sid, kind, "git", decision, detail)
+
+    def _audit_request(self, sid: str, kind: str, detail: dict[str, Any]) -> None:
+        """Before files are changed: what cannot be logged is not done."""
+        try:
+            self._audit(sid, kind, "requested", detail)
+        except sqlite3.DatabaseError as exc:
+            raise ValueError(f"nothing was changed, because the audit log cannot be written: {self.history_failed(exc)}") from exc
+
+    def _audit_result(self, s: Session, kind: str, decision: str, detail: dict[str, Any]) -> None:
+        """Afterwards the files are what they are: a log that fails now must not make it look otherwise."""
+        try:
+            self._audit(s.id, kind, decision, detail)
+        except sqlite3.DatabaseError as exc:
+            s.push("warn", f"the result could not be written to the audit log, only the request: {self.history_failed(exc)}")
 
     def can_undo(self, s: Session) -> bool:
         from agent import worktrees
@@ -665,10 +686,11 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
+            self._audit_request(s.id, "worktree_undo", {"repo": str(repo)})
             restored, skipped = worktrees.undo_merge(s.id)
         finally:
             lock.release()
-        self._audit(s.id, "worktree_undo", "allow", {"repo": str(repo), "files": restored, "kept": skipped})
+        self._audit_result(s, "worktree_undo", "allow", {"repo": str(repo), "files": restored, "kept": skipped})
         s.push("info", f"undid the merge of {len(restored)} file(s)", restored=restored)
         if skipped:
             s.push("warn", f"kept {len(skipped)} file(s) that changed after the merge or are in use: {', '.join(skipped)}", skipped=skipped)

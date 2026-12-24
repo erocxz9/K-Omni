@@ -83,6 +83,11 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
 
 
+def _like(query: str) -> str:
+    """For LIKE ... ESCAPE '\\': texts that contain exactly these characters."""
+    return "%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"
+
+
 def _shorten(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(k): _shorten(v) for k, v in value.items()}
@@ -331,7 +336,7 @@ class Store:
         params: list[Any] = [1 if archived else 0]
         if query:
             sql += (" AND (title LIKE ? ESCAPE '\\' OR id IN (SELECT conversation_id FROM messages WHERE content LIKE ? ESCAPE '\\'))")
-            params += ["%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"] * 2
+            params += [_like(query)] * 2
         return self._all(sql + " ORDER BY updated DESC LIMIT ?", (*params, limit))
 
     def add_message(self, cid: str, role: str, content: str, model: str = "") -> None:
@@ -446,9 +451,12 @@ class Store:
                        (s["id"], e["seq"], e["kind"], e["message"], json.dumps(e.get("data", {}), default=str),
                         e["time"]))
 
-    def sessions(self, limit: int = 100, archived: bool = False) -> list[dict[str, Any]]:
-        rows = self._all("SELECT * FROM sessions WHERE coalesce(archived, 0)=? ORDER BY created DESC LIMIT ?",
-                         (1 if archived else 0, limit))
+    def sessions(self, limit: int = 100, archived: bool = False, query: str = "") -> list[dict[str, Any]]:
+        sql, params = "SELECT * FROM sessions WHERE coalesce(archived, 0)=?", [1 if archived else 0]
+        if query:
+            sql += " AND (title LIKE ? ESCAPE '\\' OR task LIKE ? ESCAPE '\\')"
+            params += [_like(query)] * 2
+        rows = self._all(sql + " ORDER BY created DESC LIMIT ?", (*params, limit))
         for r in rows:
             r["result"] = json.loads(r.pop("result_json") or "null")
         return rows

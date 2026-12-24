@@ -13,6 +13,7 @@ import os
 import socket
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -119,13 +120,18 @@ class OpenAICompatClient:
         except urllib.error.HTTPError as exc:
             body = _redact(exc.read().decode("utf-8", errors="replace"), self._key)
             raise LLMError(f"{self.base_url} returned HTTP {exc.code}: {body[:400]}") from exc
+        except TimeoutError as exc:  # raised while waiting for the answer; connect failures arrive as URLError
+            raise LLMTimeout(f"the model did not answer within {self.timeout}s") from exc
         except (urllib.error.URLError, OSError) as exc:
             raise LLMError(f"cannot reach {self.base_url} ({exc})") from exc
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatReply:
         import time
-        payload: dict[str, Any] = {"model": self.model, "messages": messages, "tools": tools,
-                                   "max_tokens": self.max_tokens}
+        # OpenAI's newer models refuse the old name of the limit; other servers may not know the new one
+        limit = "max_completion_tokens" if urllib.parse.urlsplit(self.base_url).hostname == "api.openai.com" else "max_tokens"
+        payload: dict[str, Any] = {"model": self.model, "messages": messages, limit: self.max_tokens}
+        if tools:
+            payload["tools"] = tools
         if self.temperature is not None:
             payload["temperature"] = self.temperature
         if self.seed is not None:
