@@ -8,6 +8,7 @@
 - **5, wrong task after a right click:** the list the click came from is cleared, not the one on screen.
 - **6, OpenAI:** `max_completion_tokens` for api.openai.com only; no empty tool list. **Open:** never tried with the real service; its reasoning models may also refuse the temperature OMNI sends.
 - **Tests:** 16 new, 13 of them failed first (`tests/test_audit_2026_12_24.py`, `tests/test_qt_app.py`). Windows: suite 960 passed/43 skipped/0 failed; the installed app was not built. Linux (Kali): suite 974 passed/29 skipped/0 failed; new AppImage 42 of 42 cases on a virtual screen.
+- **App cases made patient:** W06, W11 and W28 failed once in CI on a slow machine. They clicked while the review was still saving, or closed the window before it showed the task as finished. Reproduced here by holding the history's write lock (the build without these fixes fails W06 and W28 the same way); the cases now wait for what a person sees.
 
 ## A context that fits the computer (2026-12-24, owner approved steps 1 to 3 of the context plan; branch `context-size`)
 - **One read fits the context:** a file read, list or search may take about 40% of it. A longer file comes in parts with the line to go on with. Before, one read could be up to 200 KB and push the task itself out.

@@ -26,7 +26,7 @@ def line_endings(app: App) -> None:
     app.check("the review shows the change", app.reads("+        return 0", window="Review changes"))
     app.check("and no line that only looks changed", not app.reads("-def total", window="Review changes", seconds=1)
               and not app.reads("-    return sum", window="Review changes", seconds=1))
-    app.press("Merge", window="Review changes")
+    app.merge_ticked()
     app.check("the merged file keeps Windows line endings",
               app.wait(lambda: app.read("prices.py") == mine.replace("    return sum", "    if not items:\r\n        return 0\r\n    return sum")),
               repr(app.read("prices.py")))

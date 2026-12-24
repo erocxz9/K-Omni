@@ -272,6 +272,13 @@ class App:
         self.approve(approvals)
         if not self.finished():
             raise Missing(f"the task did not finish; it is '{self.status()}'")
+        self.settled()
+
+    def settled(self) -> None:
+        """The list says that no task is at work. The history knows it a moment earlier than the window, and a person goes by
+        the window: closed before that, it stays by the clock for the task it still believes in."""
+        if any(not self.gone(state, "item") for state in ("Waiting to start", "Working", "Needs your approval")):
+            raise Missing("the window did not notice that the task is over")
 
     def review(self) -> None:
         self.press("Review and merge")
@@ -280,7 +287,11 @@ class App:
 
     def merge(self) -> None:
         self.review()
-        self.press("Merge", window="Review changes")
+        self.merge_ticked()
+
+    def merge_ticked(self, button: str = "Merge") -> None:
+        """Merge, and wait until the review closes: before that the window behind it takes no click."""
+        self.press(button, window="Review changes")
         if not self.gone("Review changes", "window"):
             raise Missing("the review stayed open after Merge")
 
