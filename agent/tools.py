@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +103,14 @@ def native_tool_schemas() -> list[dict[str, Any]]:
             if not (containment.ACTIVE and s["name"] in containment.BLOCKED_TOOLS)]
 
 
+def _fit(text: str, limit: int) -> str:
+    """The start of a list, whole lines only, if it is longer than one answer may be (0 = no limit)."""
+    if not limit or len(text) <= limit:
+        return text
+    kept = text[:limit].rpartition("\n")[0] or text[:limit]
+    return kept + "\n[the rest is not shown: too long for the model's context; ask for less]"
+
+
 def _truncate(text: str, limit: int = MAX_OUTPUT) -> str:
     return text if len(text) <= limit else "...[truncated]...\n" + text[-limit:]
 
@@ -146,6 +155,7 @@ class Toolbox:
         self._written: dict[Path, str] = {}   # SHA-256 of what this session last wrote, per file
         self.undo_skipped: list[str] = []
         self.cancel: threading.Event | None = None   # the task's Stop; ends a running search
+        self.max_read = 0   # most characters of one read, list or search; the agent sets it from the model's context
 
     # ---- helpers
     def _path(self, rel: str) -> Path:
@@ -305,9 +315,17 @@ class Toolbox:
         lines = self._read_text(path).split("\n")
         start = max(int(args.get("start_line", 1)), 1)
         limit = max(int(args.get("max_lines", 200)), 1)
-        chunk = lines[start - 1:start - 1 + limit]
+        chunk, note = lines[start - 1:start - 1 + limit], ""
+        if self.max_read and len("\n".join(chunk)) > self.max_read:
+            kept = sum(end <= self.max_read for end in accumulate(len(line) + 1 for line in chunk))
+            if kept:
+                chunk = chunk[:kept]
+                note = f"\n[more follows: read again with start_line={start + kept}]"
+            else:
+                chunk = [chunk[0][:self.max_read]]
+                note = f"\n[line {start} is {len(lines[start - 1])} characters long; the rest of it is not shown, use grep]"
         header = f"[{self._rel(path)} lines {start}-{start + len(chunk) - 1} of {len(lines)}]"
-        return ToolResult(True, header + "\n" + "\n".join(chunk))
+        return ToolResult(True, header + "\n" + "\n".join(chunk) + note)
 
     def list_files(self, args: dict[str, Any]) -> ToolResult:
         limit = int(args.get("max_results", 200))
@@ -315,7 +333,7 @@ class Toolbox:
         found = search(self._files(self.root, pattern), pattern.replace("\\", "/"), cancel=self.cancel)
         shown = found[:limit]
         note = f"\n[{len(found) - limit} more not shown]" if len(found) > limit else ""
-        return ToolResult(True, ("\n".join(shown) or "(no matching files)") + note)
+        return ToolResult(True, _fit("\n".join(shown) or "(no matching files)", self.max_read) + note)
 
     def grep(self, args: dict[str, Any]) -> ToolResult:
         base = self._path(args.get("path", "."))
@@ -326,7 +344,7 @@ class Toolbox:
         hits = search(self._files(base, glob), glob.replace("\\", "/"), args["pattern"], bool(args.get("ignore_case")),
                       limit, self.cancel)
         note = f"\n[stopped at {limit} results]" if len(hits) >= limit else ""
-        return ToolResult(True, ("\n".join(hits) or "(no matches)") + note)
+        return ToolResult(True, _fit("\n".join(hits) or "(no matches)", self.max_read) + note)
 
     def edit_file(self, args: dict[str, Any]) -> ToolResult:
         path, _before, after = self._plan_edit(args)

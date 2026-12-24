@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from agent import cli
+from agent import cli, gpu
 from agent.commands import parse_command
 from agent.demo import DEMO_TASK, create_demo_project
 from agent.llm import ChatReply, LLMError, OllamaClient, ToolCall, ToolsUnsupported, parse_json_reply, strip_think
@@ -481,7 +481,7 @@ class CliTests(unittest.TestCase):
 
     def test_parser_defaults(self) -> None:
         args = cli.build_parser().parse_args(["run", "do it", "-w", "x"])
-        self.assertEqual((args.num_ctx, args.tool_mode, args.max_steps, args.yes), (4096, "auto", 25, False))
+        self.assertEqual((args.num_ctx, args.tool_mode, args.max_steps, args.yes), (gpu.default_ctx(), "auto", 25, False))
         self.assertIsInstance(args, argparse.Namespace)
 
 

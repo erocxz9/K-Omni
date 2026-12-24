@@ -69,13 +69,30 @@ class AgentResult:
     changed_files: list[str] = field(default_factory=list)
 
 
+def message_chars(m: dict[str, Any]) -> int:
+    """What a message takes in the request: its text and the tool calls in it (a written file is one of their arguments).
+    shortcut: Claude's own reply blocks are not counted, they must go back unchanged; matters when its 200,000 run out."""
+    return len(str(m.get("content") or "")) + (len(json.dumps(m["tool_calls"], default=str)) if m.get("tool_calls") else 0)
+
+
+def _short_calls(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same calls with long texts cut. New objects: history and the review keep the full ones."""
+    out = []
+    for call in calls:
+        args = call["function"]["arguments"]
+        short = {k: v[:200] + " [older text trimmed]" if isinstance(v, str) and len(v) > 300 else v
+                 for k, v in (json.loads(args) if isinstance(args, str) else args).items()}
+        out.append({**call, "function": {**call["function"], "arguments": json.dumps(short) if isinstance(args, str) else short}})
+    return out
+
+
 def compact_messages(messages: list[dict[str, Any]], budget_chars: int, target: float = 0.6) -> bool:
-    """When the conversation exceeds the budget, shrink the oldest tool outputs until it is down to target * budget.
+    """When the conversation exceeds the budget, shrink the oldest tool outputs and edits until it is down to target * budget.
 
     Trimming well below the budget in one go (instead of one message per step) keeps the start of the conversation
     identical for the next several steps, so the model server can reuse its cached prompt (PF-04). Returns True if
     anything was trimmed."""
-    total = sum(len(str(m.get("content", ""))) for m in messages)
+    total = sum(map(message_chars, messages))
     if total <= budget_chars:
         return False
     goal = int(budget_chars * target)
@@ -83,10 +100,13 @@ def compact_messages(messages: list[dict[str, Any]], budget_chars: int, target: 
     for msg in messages[2:-1]:  # never the newest message: the model needs the latest result in full
         if total <= goal:
             return trimmed
-        text = str(msg.get("content", ""))
+        text, before = str(msg.get("content") or ""), message_chars(msg)
         if msg["role"] in ("tool", "user") and len(text) > 300 and not text.startswith("[older output trimmed]"):
             msg["content"] = "[older output trimmed] " + text[:200]
-            total -= len(text) - len(msg["content"])
+        if msg.get("tool_calls"):
+            msg["tool_calls"] = _short_calls(msg["tool_calls"])
+        if (after := message_chars(msg)) < before:
+            total -= before - after
             trimmed = True
     return trimmed
 
@@ -127,6 +147,7 @@ class Agent:
         self.max_seconds = max_seconds  # wall-clock budget for the whole task (PF-08); None = no limit
         self.overview = overview
         self.llm, self.toolbox, self.mode = llm, toolbox, mode
+        toolbox.max_read = int((getattr(llm, "num_ctx", 0) or 0) * 3 * 0.4)   # about 3 characters a token; the rest is for everything else
         self.system_extra = system_extra
         self.invalid_calls = 0
         self.approver, self.sink, self.max_steps = approver, sink, max_steps
@@ -268,7 +289,7 @@ class Agent:
                 reply = self.llm.chat(messages, tools)
                 bad_output_retries = 0  # the budget is per bad streak, not per task
                 self._metrics(step, reply, time.perf_counter() - started,
-                              sum(len(str(m.get("content", ""))) for m in messages) // 3)
+                              sum(map(message_chars, messages)) // 3)
             except LLMCancelled:
                 raise  # the session turns this into "stopped" (P-4)
             except LLMTimeout as exc:

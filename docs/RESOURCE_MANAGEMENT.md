@@ -9,6 +9,10 @@
   - estimate = model file + KV cache (layers × KV heads × head dim × 4 bytes per token) + 0.35 GB
   - largest context fitting 95% of VRAM minus 0.2 GB is recommended
   - on the 4 GB RTX 3050 this recommends 4096 for qwen3:4b and flags 8192 and qwen3:8b as spilling
+  - without an NVIDIA card it plans with normal memory (free memory minus 1 GB) and suggests at most 16384
+  - models that keep only every n-th layer for each token (`full_attention_interval`, qwen3.5) are counted that way
+- **Default context (D-059):** 16384 without an NVIDIA card and with 12 GB of memory or more, else 4096. A saved value stays.
+- **One read fits the context:** a file read, list or search may take about 40% of it. A longer file comes in parts, whole lines, with the line to go on with.
 - **Observed metrics:**
   - tokens/s from Ollama timings (wall time for remote providers)
   - GPU share of loaded models from `/api/ps`
@@ -17,8 +21,17 @@
   - steps (25)
   - tokens per step (4096, doubling to 16384 after a cut-off)
   - request timeout (600 s, one retry)
-  - context compaction at about 70% of context
+  - context compaction at about 70% of context; it counts and shortens older edits too, not only tool output
 - **Measured** (qwen3:4b, 4096): 30–33 tok/s; 3/6 tasks in 58 min.
+
+## Measured: what a larger context costs (2026-12-24, Kali, i5-8500, 6 cores, no graphics card, 15.6 GB)
+| Model | Memory at 4096 | 8192 | 16384 | 32768 | Writing, empty context | Reading new text |
+|---|---|---|---|---|---|---|
+| qwen3.5:4b | 3.47 GB | 3.50 | 3.80 | 4.09 | 8.6-8.8 tokens/s at every size | 31-32 tokens/s |
+| qwen3:1.7b | 1.79 GB | 2.24 | 3.11 | 4.86 | 21-22 tokens/s at every size | 73 tokens/s |
+
+- **The size itself costs memory, not speed. Filling it costs time:** 2,522 new tokens took qwen3.5:4b 78 s, 6,022 took 195 s, and writing fell from 8.7 to 6.7 and 5.6 tokens/s. Text the model has already seen in the same task is not read again.
+- One run for each figure.
 
 ## Tiers (planning, not promises)
 | Tier | Profile | Behaviour |

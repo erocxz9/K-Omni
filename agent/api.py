@@ -73,7 +73,7 @@ class SettingsIn(BaseModel):
     model: str = ""
     workspace: str = ""
     mode: str = "ask"
-    num_ctx: int = 4096
+    num_ctx: int = settings_store.Settings.num_ctx
     temperature: float = 0.2
     tool_mode: str = "auto"
     max_steps: int = 25
@@ -328,11 +328,11 @@ def gpu_plan(model: str, num_ctx: int = 0) -> dict[str, Any]:
         loaded = ollama_admin.running()
     except (OSError, ValueError):
         loaded = []
-    usable = gpu.usable_vram(card, loaded)
+    usable, ram = gpu.usable_vram(card, loaded), gpu.detect_memory()
     out = gpu.plan(shape["size_bytes"], gpu.kv_bytes_per_token(shape["model_info"]),
-                   usable, shape["context_length"], num_ctx or None)
+                   usable, shape["context_length"], num_ctx or None,
+                   ram=ram["available_bytes"] + sum(m["size_bytes"] for m in loaded) if ram else None)   # Ollama frees those
     out["vram_usable_bytes"] = usable
-    ram = gpu.detect_memory()
     return {"model": model, "gpu": card, "ram": ram, "ram_advice": gpu.memory_advice(shape["size_bytes"], ram), **out}
 
 
