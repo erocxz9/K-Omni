@@ -52,7 +52,7 @@ def names_that_differ_in_case(app: App) -> None:
     app.run_task("Update both readme files")
     app.review()
     app.check("both files are listed", app.shows("Readme.md", "item", window="Review changes") and app.shows("readme.md", "item", window="Review changes"))
-    app.press("Merge", window="Review changes")
+    app.merge_ticked()
     app.check("each file got its own change", app.wait(lambda: (app.read("Readme.md"), app.read("readme.md")) == ("My shop\n", "new notes\n")))
     app.press("Undo changes")
     app.press("Yes")

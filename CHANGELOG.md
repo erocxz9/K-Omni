@@ -44,6 +44,11 @@
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- **Work you have not merged stays in the task list**, however old the task is. After 100 newer tasks (50 in the terminal app) it used to vanish. The task search in the desktop app now also finds older tasks.
+- **A merge that worked is no longer shown as failed** when the audit log cannot be written at that moment. Merge, discard and undo are now logged before they change anything; if that fails, nothing is changed.
+- **A slow answer from LM Studio, llama.cpp and similar servers** is tried once more, as with Ollama. The task used to end with "cannot reach".
+- **OpenAI:** the answer limit is sent under the name newer models ask for, and an empty tool list is left out. Not tested with the real service.
+- **A task or chat that does not load** can no longer leave its menu pointing at the one open before, also after changing the tab.
 - **A long file no longer pushes the task out of the model's context.** One read could be up to 200 KB; it now comes in parts that fit, and the model is told how to go on.
 - **Long tasks no longer overflow the context unnoticed.** Trimming counted only texts, not the files the model had written; it now counts and shortens older edits too, and the context shown in the window includes them.
 - **A task that was cut off by a crash or an error lists the files it changed**, so they can be viewed, reviewed and merged. It used to say it changed nothing.

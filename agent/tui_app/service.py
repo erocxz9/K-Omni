@@ -158,14 +158,15 @@ class CoreBackend:
 
     def sessions(self, limit: int = 50) -> list[dict]:
         """Past and current tasks and saved chats, newest first (same history database as the GUI)."""
-        items = [{"kind": "task", "id": r["id"], "status": r["status"], "created": r["created"],
+        items = [{"kind": "task", "id": r["id"], "status": r["status"], "created": r["created"], "kept_copy": r.get("kept_copy", False),
                   "title": ("[copy kept] " if r.get("kept_copy") else "") + (r.get("title") or r["task"])}   # first: lists cut titles at 40
                  for r in self.manager.listing(limit)]
         st = self.manager.store
         if st is not None:
             items += [{"kind": "chat", "id": c["id"], "title": c["title"] or "untitled chat", "status": "chat",
                        "created": c["updated"] or c["created"] or 0} for c in st.conversations(limit=limit)]
-        return sorted(items, key=lambda x: x["created"] or 0, reverse=True)[:limit]
+        items.sort(key=lambda x: x["created"] or 0, reverse=True)
+        return [i for n, i in enumerate(items) if n < limit or i.get("kept_copy")]   # work to merge is never left out
 
     def open(self, item: dict) -> list[Envelope]:
         """Switch to a past session and return its transcript. Chats continue; tasks are shown read-only."""

@@ -194,7 +194,7 @@ class MainWindow(QMainWindow):
         self.side.currentChanged.connect(self._tab)
         self.task_list.new.clicked.connect(self.new_task)
         self.chat_list.new.clicked.connect(self.new_chat)
-        self.task_list.search.textChanged.connect(lambda _: self._fill_tasks())
+        self.task_list.search.textChanged.connect(lambda _: (self._fill_tasks(), self.refresh_tasks()))
         self.chat_list.search.textChanged.connect(lambda _: self.refresh_chats())
         self.task_list.archived.toggled.connect(lambda _: self.refresh_tasks())
         self.chat_list.archived.toggled.connect(lambda _: self.refresh_chats())
@@ -359,6 +359,7 @@ class MainWindow(QMainWindow):
     def refresh_tasks(self) -> None:
         self._list_calls["tasks"] += 1
         mine, archived = self._list_calls["tasks"], self.task_list.archived.isChecked()
+        q = self.task_list.search.text().strip()   # adds older tasks to the list; _fill_tasks shows what matches
 
         def have(found: list[dict[str, Any]]) -> None:
             if mine != self._list_calls["tasks"]:
@@ -367,7 +368,7 @@ class MainWindow(QMainWindow):
                 self._notify(found)
             self.tasks = found
             self._fill_tasks()
-        call(self, lambda: self.client.get("sessions", archived=archived)["sessions"], have, self._poll_failed)
+        call(self, lambda: self.client.get("sessions", archived=archived, q=q)["sessions"], have, self._poll_failed)
 
     def _fill_tasks(self) -> None:
         want = self.task_list.search.text().strip().lower()
@@ -463,15 +464,16 @@ class MainWindow(QMainWindow):
             self._use_task(s, s["events"])
             self._opened(sid)
         call(self, lambda: self.client.get(f"sessions/{sid}"), have,
-             lambda exc: (self._opened(sid, False), self._failed(exc), self.refresh_tasks()))
+             lambda exc: (self._opened(sid, self.task_list), self._failed(exc), self.refresh_tasks()))
 
-    def _opened(self, which: str, shown: bool = True) -> None:
-        """The task or chat clicked last is on the screen, or cannot be shown. A menu opened by a right click on it is waiting."""
+    def _opened(self, which: str, failed_in: ListPage | None = None) -> None:
+        """The task or chat clicked last is on the screen, or cannot be shown: then `failed_in` is the list it was clicked in.
+        A menu opened by a right click on it is waiting."""
         if self._opening == which:
             self._opening = ""
-            if not shown:   # the one open before is still there: nothing may look like a choice for the one clicked
+            if failed_in:   # the one open before is still there: nothing may look like a choice for the one clicked
                 self.item_menu.close()
-                (self.chat_list if self.side.currentIndex() == CHATS else self.task_list).items.setCurrentItem(None)
+                failed_in.items.setCurrentItem(None)
             elif self.item_menu.isVisible():
                 self._enable()
 
@@ -648,7 +650,7 @@ class MainWindow(QMainWindow):
                 self._show_chat()
                 self._opened(cid)
         call(self, lambda: self.client.get(f"conversations/{cid}"), have,
-             lambda exc: (self._opened(cid, False), self._failed(exc), self.refresh_chats()))
+             lambda exc: (self._opened(cid, self.chat_list), self._failed(exc), self.refresh_chats()))
 
     def _show_chat(self) -> None:
         c = self.chat

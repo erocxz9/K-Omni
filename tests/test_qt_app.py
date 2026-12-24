@@ -620,6 +620,46 @@ def test_a_right_click_on_a_task_that_does_not_load_never_acts_on_the_one_open_b
         assert not win.item_menu.isVisible()
 
 
+def test_a_task_that_does_not_load_is_no_choice_even_after_a_change_of_the_tab(win, core, said, monkeypatch):
+    start(win)
+    finish(win)
+    clicked = win.task["id"]
+    win.new_task()
+    start(win)
+    finish(win)
+    until(lambda: win.task_list.items.count() == 2)
+    get, go = win.client.get, threading.Event()
+
+    def broken(path, **query):
+        if path == f"sessions/{clicked}":
+            go.wait(10)
+            raise window_module.CoreError("OMNI's core does not answer (timed out)")
+        if path == "sessions":   # the list is not drawn again meanwhile
+            raise window_module.CoreError("OMNI's core does not answer (timed out)")
+        return get(path, **query)
+    monkeypatch.setattr(win.client, "get", broken)
+    items = win.task_list.items
+    items.setCurrentRow(next(i for i in range(2) if items.item(i).data(window_module.ID) == clicked))
+    win.side.setCurrentIndex(window_module.CHATS)   # before the answer is there
+    go.set()
+    until(lambda: not win._opening)
+    assert items.currentItem() is None
+
+
+def test_the_task_search_asks_the_core_for_older_tasks(win, core):
+    start(win)
+    finish(win)
+    core.store.save_session({"id": "old", "task": "tidy the attic", "model": "m", "workspace": "", "status": "done", "created": 1.0})
+    for i in range(101):
+        core.store.save_session({"id": f"n{i}", "task": f"newer {i}", "model": "m", "workspace": "", "status": "done", "created": 2.0 + i})
+    win.refresh_tasks()
+    until(lambda: win.task_list.items.count() >= 100)
+    win.task_list.search.setText("attic")
+    until(lambda: win.task_list.items.count() == 1 and win.task_list.items.item(0).data(window_module.ID) == "old")
+    win.task_list.search.setText("")
+    until(lambda: win.task_list.items.count() >= 100)
+
+
 def test_the_window_notices_that_ollama_was_started_after_it(win, monkeypatch):
     from agent import ollama_admin
 

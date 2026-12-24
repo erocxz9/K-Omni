@@ -499,8 +499,8 @@ def project_languages() -> dict[str, Any]:
 
 
 @router.get("/sessions")
-def list_sessions(archived: bool = False) -> dict[str, Any]:
-    return {"sessions": manager.listing(archived=archived)}
+def list_sessions(archived: bool = False, q: str = "") -> dict[str, Any]:
+    return {"sessions": manager.listing(archived=archived, q=q.strip())}
 
 
 @router.post("/sessions/{sid}/archive")

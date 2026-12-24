@@ -532,7 +532,7 @@ def test_a_merge_can_be_undone_also_after_a_restart_but_never_over_later_work(tm
     assert m.undo(s.id) == ["sub/new.txt"] and (repo / "a.py").read_bytes() == b"x = 3\n"
     (repo / "a.py").write_bytes(b"x = 2\n")
     assert m.undo(s.id) == ["a.py"] and tree(repo) == before and not m.can_undo(m.get(s.id))
-    assert [e["kind"] for e in m.store.audit_entries(s.id)].count("worktree_undo") == 2
+    assert [e["decision"] for e in m.store.audit_entries(s.id) if e["kind"] == "worktree_undo"] == ["allow", "requested"] * 2
 
 
 def test_undoing_part_of_a_merge_lets_it_be_merged_again(tmp_path, repo):
