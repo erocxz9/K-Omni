@@ -1,5 +1,18 @@
 # Task state
 
+## A context that fits the computer (2026-12-24, owner approved steps 1 to 3 of the context plan; branch `context-size`)
+- **One read fits the context:** a file read, list or search may take about 40% of it. A longer file comes in parts with the line to go on with. Before, one read could be up to 200 KB and push the task itself out.
+- **Trimming counts what is sent:** written files and edits are counted and shortened when they are old, for Ollama and OpenAI-compatible servers. History and review keep the full text. Not counted: Claude's own reply blocks.
+- **Planning (D-059):** without an NVIDIA card Settings plan with normal memory, at most 16384; the estimate is right for models like qwen3.5, which keep text only in every fourth layer.
+- **Default:** 16384 without an NVIDIA card and with 12 GB or more, else 4096. Saved values stay.
+- **Windows:** suite 944 passed/43 skipped/0 failed. The installed app was not built or tried again.
+- **Linux (Kali):** suite 958 passed/29 skipped/0 failed; new AppImage 42 of 42 cases on a virtual screen; the core picks 16384 there. qwen3.5:4b corrected a function near the end of a 240-line file with 16384 and with 4096.
+- **Real models in the apps (Kali, build before this change):** qwen3.5:4b and qwen3:1.7b in the terminal app, four models in the desktop app: edit, approval, merge, undo and chat work.
+- **Found by that, not fixed:** the terminal app's greeting says tasks run "in your folder"; its list says "[copy kept]" until the next refresh after a merge; its review does not say how to merge (`/worktree merge`); the desktop app shows a search without the word searched for.
+- **Open: the packaged Linux app can crash while it closes after `--check`** (memory fault, 1 of 150 with the build before this change, once with the new build, which then passed 176 times). The check itself was correct. Cause unknown; it can make a build fail.
+- **Timing repeated** with a corrected script (Kali, context 16384, Automatic): qwen3.5:4b, five small tasks twice, 144 s in the middle, 123 to 174 s, all ten edits correct by reading. qwen3:1.7b was stopped after three runs: one correct (224 s), one at the 10-minute limit, one ended with empty replies. One function in a 240-line file: 285 s with 16384, 185 s with 4096, one run each, both edits correct.
+- **Next (proposed):** let the 200-line default grow with the context and share the space between reading and writing; summarise older steps.
+
 ## Test cases for the installed app, separate for Windows and Linux (2026-12-23, owner approved; branch `app-scenarios`, from `main` at `f5fb3fd`)
 - **Two lists** (D-057): `tests/app/cases_windows.py` (40) and `cases_linux.py` (42). 34 in each are what people do on any system, 6 and 8 what only users of that system meet. Each system has its own expectations, results and verdict; they are not compared (owner instruction, it replaces the shared list with a comparison). How: [TEST_STRATEGY.md](TEST_STRATEGY.md).
 - **Like a person (owner request):** the first version pressed buttons and filled fields through the accessibility interface, which works even for a control nobody could click. Now every step is a mouse click at the control's place or a typed key, Enter sends, the X closes, and approval modes are chosen in the window. Setup now ends with a first finished task; new are Approve all, changing the project in the folder dialog, finding an old task again, and two tasks at once.

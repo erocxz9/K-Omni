@@ -15,6 +15,14 @@ GB = 1024 ** 3
 OVERHEAD_BYTES = int(0.35 * GB)   # compute graph and buffers
 RESERVE_BYTES = int(0.2 * GB)     # left for the desktop / other apps
 CANDIDATES = (2048, 4096, 8192, 16384, 32768)
+CPU_CTX = 16384   # most that is suggested without a card: measured on Kali, qwen3.5:4b reads new text at 32 tokens/s
+
+
+def default_ctx() -> int:
+    """Context before the user chooses one. 4096 suits an 8 GB computer with a 4 GB card; without a card and with memory
+    to spare, more costs little. shortcut: does not know the model, the plan in Settings does."""
+    ram = detect_memory()
+    return CPU_CTX if ram and ram["total_bytes"] >= 12 * GB and not shutil.which("nvidia-smi") else 4096
 
 
 def detect_gpu() -> dict[str, Any] | None:
@@ -55,6 +63,7 @@ def kv_bytes_per_token(model_info: dict[str, Any]) -> int | None:
         head_dim = emb // heads if emb and heads else None
     if not (layers and kv_heads and head_dim):
         return None
+    layers //= get(".full_attention_interval") or 1   # qwen3.5: only every fourth layer keeps something for each token
     return 2 * layers * kv_heads * head_dim * 2
 
 
@@ -63,10 +72,18 @@ def estimate_bytes(weights: int, kv_per_token: int, num_ctx: int) -> int:
 
 
 def plan(weights: int, kv_per_token: int | None, vram_total: int | None, max_ctx: int | None = None,
-         current_ctx: int | None = None) -> dict[str, Any]:
-    """Largest candidate context that fits in VRAM; 4096 is the fallback when anything is unknown."""
+         current_ctx: int | None = None, ram: int | None = None) -> dict[str, Any]:
+    """Largest candidate context that fits in VRAM, or without a card in `ram` (bytes a model can use); 4096 is the
+    fallback when anything is unknown. `fits` and `current_fits` speak of the card only."""
     result: dict[str, Any] = {"weights_bytes": weights, "vram_bytes": vram_total, "recommended_ctx": 4096,
                               "fits": None, "estimate_bytes": None, "current_fits": None, "reason": ""}
+    if not vram_total and ram and kv_per_token and weights:
+        fitting = [c for c in CANDIDATES if c <= min(max_ctx or CPU_CTX, CPU_CTX)
+                   and estimate_bytes(weights, kv_per_token, c) <= ram - GB]   # 1 GB stays free for other programs
+        best = max(fitting, default=CANDIDATES[0])
+        result.update(recommended_ctx=best, estimate_bytes=estimate_bytes(weights, kv_per_token, best),
+                      reason="chosen for this computer's memory; a processor reads long texts slowly, so more is rarely better")
+        return result
     if not vram_total or not kv_per_token or not weights:
         result["reason"] = "GPU memory or model shape unknown; 4096 is a safe default for 8 GB RAM / 4 GB GPU"
         return result

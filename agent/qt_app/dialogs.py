@@ -281,7 +281,7 @@ class SettingsDialog(QDialog):
             elif plan["current_fits"]:
                 text += "This context fits on the GPU. "
             text += f"Recommended: {best}."
-            text += f"\n{plan['reason']}" if plan["fits"] is False else ""
+            text += f"\n{plan['reason']}" if plan["fits"] is False or not card else ""
             self.plan_note.setText(text + (f"\n{plan['ram_advice']}" if plan.get("ram_advice") else ""))
             self.use_plan.setText(f"&Use {best}")
             self.use_plan.setProperty("tokens", best)

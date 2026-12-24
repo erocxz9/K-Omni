@@ -19,6 +19,8 @@
 - **Kept own copies are visible:** the task list marks stopped tasks whose own worktree was never merged or discarded (`kept_copy`); the terminal app's session lists start such a task's title with `[copy kept]`.
 
 ### Changed
+- **Larger context where there is room for it:** a computer without an NVIDIA card and with 12 GB of memory or more now starts with 16,384 tokens instead of 4,096. Others keep 4,096. A size you saved is not changed.
+- **Settings suggest a context without an NVIDIA card too**, from the computer's normal memory. The estimate for models like `qwen3.5` was about four times too high.
 - Running OMNI needs nine fewer packages: `pytest`, `httpx`, `pyyaml` and what they brought along are no longer installed with it. `uv sync` still installs the test tools; `uv sync --no-dev` does not.
 - The window closes after Quit, and shows a message if the core crashes.
 - "Waiting for the model" is shown only when another task really holds the model.
@@ -42,6 +44,8 @@
 - **Git through the shell tool:** `git add`, `git commit` and every other git command that changes state are now asked even in Auto mode (only `status`, `diff`, `log`, `show` run freely) and refused inside a task's own copy. Command wrappers such as `env` and `wsl` are blocked. A merge carries only the files the task's tools edited: commits the task made itself, generated files and `.omni/` undo backups stay out.
 
 ### Fixed
+- **A long file no longer pushes the task out of the model's context.** One read could be up to 200 KB; it now comes in parts that fit, and the model is told how to go on.
+- **Long tasks no longer overflow the context unnoticed.** Trimming counted only texts, not the files the model had written; it now counts and shortens older edits too, and the context shown in the window includes them.
 - **A task that was cut off by a crash or an error lists the files it changed**, so they can be viewed, reviewed and merged. It used to say it changed nothing.
 - **An approval shows the whole new file**, not its first 15 lines, and characters that hide or reorder text are written out in approvals and reviews.
 - **A merge while one of the files is open in another program** left the other files in your project and then refused every further merge. Now nothing is changed, the message names the file, also if the other program does not let it be read, and merging works once it is closed.

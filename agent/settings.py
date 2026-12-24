@@ -8,6 +8,7 @@ import time
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from agent.gpu import default_ctx
 from agent.policy import MODES
 
 
@@ -41,7 +42,7 @@ class Settings:
     model: str = ""                # empty until the user picks one of the installed models
     workspace: str = ""            # project folder the agent is jailed to
     mode: str = "ask"              # ask | auto | readonly
-    num_ctx: int = 4096
+    num_ctx: int = default_ctx()
     temperature: float = 0.2
     tool_mode: str = "auto"        # auto | native | json
     max_steps: int = 25

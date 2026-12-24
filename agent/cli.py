@@ -9,6 +9,7 @@ from typing import Any
 
 from agent.demo import DEMO_TASK, create_demo_project
 from agent.events import Event
+from agent.gpu import default_ctx
 from agent.llm import LLMError, OllamaClient, resolve_model
 
 
@@ -124,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     def common(p: argparse.ArgumentParser) -> None:
         p.allow_abbrev = False   # "--mode readonly" must not quietly become "--model readonly"
         p.add_argument("--model", help="Ollama model (default: OMNI_MODEL or qwen3.5:4b)")
-        p.add_argument("--num-ctx", type=int, default=4096, help="context window in tokens")
+        p.add_argument("--num-ctx", type=int, default=default_ctx(), help="context window in tokens")
         p.add_argument("--tool-mode", choices=["auto", "native", "json"], default="auto")
 
     def runopts(p: argparse.ArgumentParser) -> None:
