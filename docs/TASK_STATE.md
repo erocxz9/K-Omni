@@ -10,7 +10,7 @@
 - **Real models in the apps (Kali, build before this change):** qwen3.5:4b and qwen3:1.7b in the terminal app, four models in the desktop app: edit, approval, merge, undo and chat work.
 - **Found by that, not fixed:** the terminal app's greeting says tasks run "in your folder"; its list says "[copy kept]" until the next refresh after a merge; its review does not say how to merge (`/worktree merge`); the desktop app shows a search without the word searched for.
 - **Open: the packaged Linux app can crash while it closes after `--check`** (memory fault, 1 of 150 with the build before this change, once with the new build, which then passed 176 times). The check itself was correct. Cause unknown; it can make a build fail.
-- **Timing repeated** with a corrected script (Kali, context 16384, Automatic): qwen3.5:4b, five small tasks twice, 144 s in the middle, 123 to 174 s. One function in a 240-line file: 285 s with 16384, 185 s with 4096, one run each, both edits correct. **Open:** qwen3:1.7b was still running; the edits of the five tasks are not judged yet.
+- **Timing repeated** with a corrected script (Kali, context 16384, Automatic): qwen3.5:4b, five small tasks twice, 144 s in the middle, 123 to 174 s, all ten edits correct by reading. qwen3:1.7b was stopped after three runs: one correct (224 s), one at the 10-minute limit, one ended with empty replies. One function in a 240-line file: 285 s with 16384, 185 s with 4096, one run each, both edits correct.
 - **Next (proposed):** let the 200-line default grow with the context and share the space between reading and writing; summarise older steps.
 
 ## Test cases for the installed app, separate for Windows and Linux (2026-12-23, owner approved; branch `app-scenarios`, from `main` at `f5fb3fd`)
