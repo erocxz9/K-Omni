@@ -171,3 +171,90 @@ def test_a_refusal_keeps_its_reason_when_the_log_fails_too(tmp_path, repo, monke
     _log_fails(m, monkeypatch, "error")
     with pytest.raises(ValueError, match="reviewed"):
         m.worktree_merge(s.id, "not what was shown")
+
+
+@pytest.mark.parametrize("kind", ["worktree_discard", "worktree_undo"])
+def test_a_failed_discard_or_undo_has_its_result_in_the_log(tmp_path, repo, monkeypatch, kind):  # noqa: F811
+    from agent import worktrees
+    m, s = run(tmp_path, repo)
+    if kind == "worktree_undo":
+        merge(m, s)
+
+    def in_use(*a):
+        raise OSError("in use by another program")
+    monkeypatch.setattr(worktrees, "discard" if kind == "worktree_discard" else "undo_merge", in_use)
+    with pytest.raises(OSError, match="in use"):
+        m.worktree_discard(s.id) if kind == "worktree_discard" else m.undo(s.id)
+    assert _entries(m, s, kind) == ["requested", "error"]
+    assert "in use" in next(e for e in m.store.audit_entries(s.id) if e["kind"] == kind)["detail"]["error"]
+
+
+def test_a_task_that_changed_nothing_ends_well_when_the_log_is_locked(tmp_path, repo, monkeypatch):  # noqa: F811
+    """Its unused copy goes by itself, but like every deletion only if that can be logged."""
+    from agent.service import SessionManager
+    from agent.settings import Settings
+    from agent.store import Store
+    from tests.test_task_copies import model
+    m = SessionManager(client_factory=model(), store=Store(tmp_path / "h.db"))
+    with monkeypatch.context() as mp:
+        _log_fails(m, mp, "requested", "allow")
+        s = m.start("look only", Settings(model="m", workspace=str(repo), mode="auto"), isolated=True)
+        end = time.time() + 20
+        while s.status in ("queued", "running", "waiting") and time.time() < end:
+            time.sleep(0.02)
+    assert s.status in ("done", "needs_review") and Path(s.workspace).exists() and _entries(m, s, "worktree_discard") == []
+    m.worktree_discard(s.id)   # and it can still be removed by hand
+    assert not Path(s.workspace).exists()
+
+
+@pytest.mark.parametrize("app", ["desktop", "terminal"])
+def test_a_chat_is_deleted_only_if_that_can_be_logged(tmp_path, monkeypatch, app):
+    from agent import api
+    from agent.service import SessionManager
+    from agent.store import Store
+    m = SessionManager(store=Store(tmp_path / "h.db"))
+    cid = m.store.create_conversation("plans")
+    monkeypatch.setattr(api, "manager", m)
+    tui = CoreBackend("m", str(tmp_path), manager=m)
+    tui.chat, tui.conversation = True, cid
+    delete = tui.delete if app == "terminal" else lambda: api.delete_conversation(cid)
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+    with monkeypatch.context() as mp:
+        mp.setattr(m.store, "audit", locked)
+        with pytest.raises(sqlite3.OperationalError):
+            delete()
+        assert m.store.conversation(cid)
+    delete()
+    assert not m.store.conversation(cid) and [e["kind"] for e in m.store.audit_entries()] == ["history_delete"]
+
+
+@pytest.mark.parametrize("save", [
+    lambda st, cid: st.delete_conversation(cid), lambda st, cid: st.delete_session("t"),
+    lambda st, cid: st.add_message(cid, "user", "hello"), lambda st, cid: st.transition("t", "done"),
+    lambda st, cid: st.rename_conversation(cid, "new name")], ids=["delete chat", "delete task", "message", "status", "rename"])
+def test_a_save_that_failed_does_not_happen_later(tmp_path, save):
+    """Another program reads the history file at the moment of saving. The error shown must stay true, and a second window
+    must be able to read again."""
+    from agent.store import Store
+    st = Store(tmp_path / "h.db")
+    cid = st.create_conversation("plans")
+    st.save_session({"id": "t", "task": "x", "model": "m", "workspace": "", "status": "running"})
+    st._db.execute("PRAGMA busy_timeout=100")
+    other = sqlite3.connect(tmp_path / "h.db", isolation_level=None, timeout=0.1)
+
+    def content():
+        return [other.execute(f"SELECT * FROM {t}").fetchall() for t in ("conversations", "messages", "sessions", "task_transitions")]
+    other.execute("BEGIN")
+    before = content()
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        save(st, cid)
+    other.execute("COMMIT")
+    assert content() == before
+    st.add_event("t", {"seq": 0, "kind": "info", "message": "the next save", "time": 1.0})
+    assert content() == before
+    save(st, cid)   # and trying again works
+    assert content() != before
+    other.close()
+    st.close()

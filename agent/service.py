@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -258,10 +259,11 @@ class SessionManager:
         if self.store is None or self._edited(s) or not worktrees.owns(s.workspace):
             return
         try:
-            worktrees.discard(s.workspace)
-            self._audit(s.id, "worktree_discard", "allow", {"path": s.workspace, "reason": "the task changed nothing"})
+            with self._audited(s, "worktree_discard", why := {"path": s.workspace, "reason": "the task changed nothing"}):
+                worktrees.discard(s.workspace)
+            self._audit_result(s, "worktree_discard", "allow", why)
         except (OSError, ValueError):
-            pass   # in use, or made by an older version: it stays, and Diagnostics lists it
+            pass   # in use, or the log cannot be written: it stays, and Diagnostics lists it
 
     def _end_stopped(self, s: Session, summary: str) -> None:
         s.result = {"status": "stopped", "summary": summary, "changed_files": []}
@@ -535,6 +537,11 @@ class SessionManager:
         worktrees.forget(sid)
         self.sessions.pop(sid, None)
 
+    def delete_chat(self, cid: str) -> None:
+        """Delete a chat and its messages. The audit entry comes first: no entry, no deletion."""
+        self.store.audit("", "history_delete", "chat", "allow", {"conversation": cid})
+        self.store.delete_conversation(cid)
+
     def answer(self, sid: str, answer: str, approval_id: str = "", owner: str = "") -> None:
         """`owner` is the signed-in window that answers; a front end running inside this process has none."""
         if answer not in ("yes", "no", "always"):
@@ -630,12 +637,8 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
-            self._audit_request(sid, "worktree_merge", {"repo": str(repo), "review": review, "chosen": chosen})
-            try:
+            with self._audited(s, "worktree_merge", {"repo": str(repo), "review": review, "chosen": chosen}):
                 files = worktrees.merge(s.workspace, self._edited(s), review, chosen)
-            except Exception as exc:
-                self._audit_result(s, "worktree_merge", "error", {"error": str(exc)[:300]})
-                raise
         finally:
             lock.release()
         self._audit_result(s, "worktree_merge", "allow", {"repo": str(repo), "files": files, "review": review})
@@ -646,8 +649,8 @@ class SessionManager:
         """Delete an isolated task's own copy. Callers ask the user first; this writes the audit entry."""
         from agent import worktrees
         s = self._worktree(sid)
-        self._audit_request(sid, "worktree_discard", {"path": s.workspace})
-        worktrees.discard(s.workspace)
+        with self._audited(s, "worktree_discard", {"path": s.workspace}):
+            worktrees.discard(s.workspace)
         self._audit_result(s, "worktree_discard", "allow", {"path": s.workspace})
         s.push("info", "discarded the task's copy")
 
@@ -655,12 +658,19 @@ class SessionManager:
         if self.store is not None:
             self.store.audit(sid, kind, "git", decision, detail)
 
-    def _audit_request(self, sid: str, kind: str, detail: dict[str, Any]) -> None:
-        """Before files are changed: what cannot be logged is not done."""
+    @contextmanager
+    def _audited(self, s: Session, kind: str, detail: dict[str, Any]):
+        """Around a change of files. Before it: what cannot be logged is not done. If it fails, the log says so too. The
+        caller writes the good result, because only it knows what was done."""
         try:
-            self._audit(sid, kind, "requested", detail)
+            self._audit(s.id, kind, "requested", detail)
         except sqlite3.DatabaseError as exc:
             raise ValueError(f"nothing was changed, because the audit log cannot be written: {self.history_failed(exc)}") from exc
+        try:
+            yield
+        except Exception as exc:
+            self._audit_result(s, kind, "error", {"error": str(exc)[:300]})
+            raise
 
     def _audit_result(self, s: Session, kind: str, decision: str, detail: dict[str, Any]) -> None:
         """Afterwards the files are what they are: a log that fails now must not make it look otherwise."""
@@ -686,8 +696,8 @@ class SessionManager:
         if not lock.try_acquire():
             raise ValueError("another OMNI task is changing files in your folder; try again when it ends")
         try:
-            self._audit_request(s.id, "worktree_undo", {"repo": str(repo)})
-            restored, skipped = worktrees.undo_merge(s.id)
+            with self._audited(s, "worktree_undo", {"repo": str(repo)}):
+                restored, skipped = worktrees.undo_merge(s.id)
         finally:
             lock.release()
         self._audit_result(s, "worktree_undo", "allow", {"repo": str(repo), "files": restored, "kept": skipped})
