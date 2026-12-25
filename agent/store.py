@@ -275,12 +275,11 @@ class Store:
     def transition(self, session_id: str, status: str, reason: str = "") -> None:
         """Record a status change and keep the session row's status current."""
         now = time.time()
-        with self._lock:
+        with self._lock, self._db:
             seq = self._db.execute("SELECT count(*) FROM task_transitions WHERE session_id=?", (session_id,)).fetchone()[0]
             self._db.execute("INSERT INTO task_transitions VALUES (?,?,?,?,?)",
                              (session_id, seq, LIFECYCLE.get(status, status), _text(reason[:300]), now))
             self._db.execute("UPDATE sessions SET status=?, updated=? WHERE id=?", (status, now, session_id))
-            self._db.commit()
 
     def transitions(self, session_id: str) -> list[dict[str, Any]]:
         return self._all("SELECT seq, state, reason, time FROM task_transitions WHERE session_id=? ORDER BY seq",
@@ -341,13 +340,12 @@ class Store:
 
     def add_message(self, cid: str, role: str, content: str, model: str = "") -> None:
         now = time.time()
-        with self._lock:
+        with self._lock, self._db:
             if not self._db.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone():
                 raise KeyError(cid)   # deleted while the model was answering: a deleted chat must leave no text behind
             seq = self._db.execute("SELECT count(*) FROM messages WHERE conversation_id=?", (cid,)).fetchone()[0]
             self._db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (cid, seq, role, _text(content), model, now))
             self._db.execute("UPDATE conversations SET updated=? WHERE id=?", (now, cid))
-            self._db.commit()
 
     def messages(self, cid: str) -> list[dict[str, Any]]:
         return self._all("SELECT seq, role, content, model, time FROM messages WHERE conversation_id=? ORDER BY seq",
@@ -361,11 +359,10 @@ class Store:
 
     def delete_conversation(self, cid: str) -> None:
         """Remove a chat and its messages. Tasks started from it stay; they just lose the link."""
-        with self._lock:
+        with self._lock, self._db:
             self._db.execute("DELETE FROM messages WHERE conversation_id=?", (cid,))
             self._db.execute("DELETE FROM conversations WHERE id=?", (cid,))
             self._db.execute("UPDATE sessions SET conversation_id=NULL WHERE conversation_id=?", (cid,))
-            self._db.commit()
 
     def rename_session(self, sid: str, title: str) -> None:
         self._exec("UPDATE sessions SET title=? WHERE id=?", (title or None, sid))
@@ -375,10 +372,9 @@ class Store:
 
     def delete_session(self, sid: str) -> None:
         """Remove a task's record, events and state history. The audit log is append-only and keeps its entries."""
-        with self._lock:
+        with self._lock, self._db:
             for table, col in (("events", "session_id"), ("task_transitions", "session_id"), ("sessions", "id")):
                 self._db.execute(f"DELETE FROM {table} WHERE {col}=?", (sid,))
-            self._db.commit()
 
     def tasks_for_conversation(self, cid: str) -> list[dict[str, Any]]:
         return self._all("SELECT id, task, status, created FROM sessions WHERE conversation_id=? ORDER BY created",
@@ -430,9 +426,9 @@ class Store:
         self._db.close()
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
-        with self._lock:
+        # `with self._db` saves, or takes everything back: a change left open would be saved later and lock other windows out
+        with self._lock, self._db:
             cur = self._db.execute(sql, tuple(_text(p) if isinstance(p, str) else p for p in params))
-            self._db.commit()
             return cur
 
     def _all(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:

@@ -46,6 +46,10 @@
 ### Fixed
 - **Work you have not merged stays in the task list**, however old the task is. After 100 newer tasks (50 in the terminal app) it used to vanish. The task search in the desktop app now also finds older tasks.
 - **A merge that worked is no longer shown as failed** when the audit log cannot be written at that moment. Merge, discard and undo are now logged before they change anything; if that fails, nothing is changed.
+- **A task that changed nothing could stay "running" for ever,** and keep OMNI from quitting, if the audit log could not be written at its end. It now ends normally.
+- **A discard or an undo that fails** now has its result in the audit log, not only the request.
+- **Nothing is deleted without an entry in the audit log:** a chat, and the unused copy of a task that changed nothing, used to go first and be logged afterwards. If the log cannot be written, they now stay.
+- **A change to the history that was reported as failed no longer happens later.** If another program was reading the history file at that moment, a deleted chat could still vanish with the next save, and other OMNI windows could not read the history until then.
 - **A slow answer from LM Studio, llama.cpp and similar servers** is tried once more, as with Ollama. The task used to end with "cannot reach".
 - **OpenAI:** the answer limit is sent under the name newer models ask for, and an empty tool list is left out. Not tested with the real service.
 - **A task or chat that does not load** can no longer leave its menu pointing at the one open before, also after changing the tab.

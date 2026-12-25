@@ -457,8 +457,7 @@ def archive_conversation(cid: str, archived: bool = True) -> dict[str, Any]:
 def delete_conversation(cid: str) -> dict[str, bool]:
     """Delete a chat and its messages; tasks started from it stay. The UI asks first."""
     _conversation_or_404(cid)
-    manager.store.delete_conversation(cid)
-    manager.store.audit("", "history_delete", "chat", "allow", {"conversation": cid})
+    manager.delete_chat(cid)
     return {"deleted": True}
 
 

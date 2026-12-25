@@ -256,8 +256,7 @@ class CoreBackend:
         """Delete the open chat or finished task from history. Project files and the audit log are untouched."""
         kind, item = self._open_item()
         if kind == "chat":
-            self.manager.store.delete_conversation(item)
-            self.manager.store.audit("", "history_delete", "chat", "allow", {"conversation": item})
+            self.manager.delete_chat(item)
         else:
             self.manager.delete_task(item)
         self.new()

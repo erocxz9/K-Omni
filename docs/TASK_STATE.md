@@ -1,6 +1,13 @@
 # Task state
 
-## Audit of 2026-12-24: findings 1 to 6 (owner approved; 2 is in `main`, the others on branch `audit-fixes`)
+## Audit log: a result for every request (2026-12-24, owner approved; branch `audit-log-results`)
+- A discard or undo that fails is logged as `error`; before, only `requested` stayed. One place (`_audited`) now serves merge, discard and undo.
+- **Found with it:** a task that changed nothing stayed "running" for ever if the log was locked when its unused copy was removed. It now ends normally.
+- **Logged first, then deleted** (review of this change): the unused copy, and a chat in both apps. If the log cannot be written they stay.
+- **A failed save is taken back** (second review; older fault): `agent/store.py` left the change open, so it was saved later and locked other windows out. All five ways of saving are fixed. Both apps now delete a chat through one function, `SessionManager.delete_chat`.
+- 10 new tests, all failed first. Windows (25 December): suite 970 passed/43 skipped/0 failed; the installed app was not built. Linux (Kali, 25 December): suite 984 passed/29 skipped/0 failed; new AppImage 42 of 42 cases on virtual screens.
+
+## Audit of 2026-12-24: findings 1 to 6 (owner approved; in `main` since pull requests 20 and 21)
 - **1, old tasks:** a task that still has its own copy is always in the list of both apps; the desktop's task search asks the history too (`GET /sessions?q=`). The terminal app has no task search.
 - **2, long tasks:** fixed with pull request 20 (next section).
 - **3, slow answers:** a timeout of an OpenAI-compatible server is a timeout, so the step is tried once more.
